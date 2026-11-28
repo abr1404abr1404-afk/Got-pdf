@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from tools.ocr_preprocessing_benchmark import build_variants, extract_surya_lines, summarize
+from tools.ocr_preprocessing_benchmark import build_variants, extract_surya_lines, summarize, recommend_category_winners
 
 
 class FakeOCR:
@@ -46,6 +46,29 @@ class OCRPreprocessingBenchmarkTests(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["samples"], 2)
         self.assertEqual(result[0]["mean_cer"], 0.15)
+
+    def test_category_winner_requires_five_distinct_clean_samples(self):
+        insufficient = [{
+            "sample_id": f"sample-{i}", "category": "printed_arabic",
+            "engine": "tesseract", "preprocessing": "clahe",
+            "cer": 0.02, "wer": 0.03, "seconds": 1.0,
+            "prediction": "نص عربي", "error": None,
+        } for i in range(4)]
+        self.assertEqual(
+            recommend_category_winners(insufficient)[0]["status"],
+            "insufficient_samples",
+        )
+
+        sufficient = [{
+            "sample_id": f"sample-{i}", "category": "printed_arabic",
+            "engine": "tesseract", "preprocessing": "clahe",
+            "cer": 0.02, "wer": 0.03, "seconds": 1.0,
+            "prediction": "نص عربي", "error": None,
+        } for i in range(5)]
+        winner = recommend_category_winners(sufficient)[0]
+        self.assertEqual(winner["status"], "candidate")
+        self.assertEqual(winner["preprocessing"], "clahe")
+        self.assertFalse(winner["production_change"])
 
 
 if __name__ == "__main__":
