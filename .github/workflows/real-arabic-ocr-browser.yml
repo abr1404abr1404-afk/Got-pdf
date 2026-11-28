@@ -50,6 +50,8 @@ jobs:
           done
           cat /tmp/got-pdf-http.log
           exit 1
+      - name: Audit every visible enabled button and exercise core actions
+        run: node tests/e2e/button-audit.spec.cjs
       - name: Test real PDF and image OCR through the browser UI
         run: node tests/e2e/real-arabic-ocr.spec.cjs
       - name: Test mobile zoom, floating text toolbar, and bottom-page dragging
@@ -63,6 +65,7 @@ jobs:
           name: real-arabic-ocr-browser-results
           path: |
             browser-ocr-e2e-results.json
+            button-audit-results.json
             tests/e2e/artifacts/real-pdf-to-docx-results.json
             tests/e2e/artifacts/*.docx
             /tmp/got-pdf-http.log
