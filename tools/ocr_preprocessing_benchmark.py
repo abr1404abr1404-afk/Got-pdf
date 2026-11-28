@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Compare Arabic OCR preprocessing variants against a consented ground-truth manifest.
+
+Run in the same Python environment as main.py:
+  python tools/ocr_preprocessing_benchmark.py --manifest benchmarks/my-set/manifest.json
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from ocr_benchmark import error_rate, normalize_text, _extract_text
+
+
+def build_variants(image: np.ndarray, ocr) -> dict[str, np.ndarray]:
+    """Build same-coordinate variants; these are experiments, not production defaults."""
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)
+    adaptive = cv2.adaptiveThreshold(
+        clahe, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 11
+    )
+    otsu = cv2.threshold(clahe, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
+    blur = cv2.GaussianBlur(clahe, (0, 0), 1.0)
+    sharpen = cv2.addWeighted(clahe, 1.4, blur, -0.4, 0)
+    to_bgr = lambda value: cv2.cvtColor(value, cv2.COLOR_GRAY2BGR)
+    return {
+        "source": image.copy(),
+        "production": ocr._preprocess(image),
+        "clahe": to_bgr(clahe),
+        "adaptive": to_bgr(adaptive),
+        "otsu": to_bgr(otsu),
+        "sharpen": to_bgr(sharpen),
+    }
+
+
+def summarize(rows: list[dict]) -> list[dict]:
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for row in rows:
+        groups.setdefault((row["engine"], row["preprocessing"]), []).append(row)
+    result = []
+    for (engine, preprocessing), items in sorted(groups.items()):
+        result.append({
+            "engine": engine,
+            "preprocessing": preprocessing,
+            "samples": len(items),
+            "failures": sum(bool(item["error"]) for item in items),
+            "mean_cer": round(sum(item["cer"] for item in items) / len(items), 4),
+            "mean_wer": round(sum(item["wer"] for item in items) / len(items), 4),
+            "mean_seconds": round(sum(item["seconds"] for item in items) / len(items), 3),
+        })
+    return result
+
+
+def run(manifest_path: Path, engines: list[str], selected: list[str]) -> dict:
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    samples = manifest.get("samples")
+    if not isinstance(samples, list) or not samples:
+        raise ValueError("manifest.samples must contain at least one sample")
+    allowed_variants = {"source", "production", "clahe", "adaptive", "otsu", "sharpen"}
+    if not selected or any(item not in allowed_variants for item in selected):
+        raise ValueError(f"preprocessing variants must be selected from {sorted(allowed_variants)}")
+    if not engines or any(item not in {"tesseract", "paddleocr"} for item in engines):
+        raise ValueError("engines must contain tesseract and/or paddleocr")
+
+    import main as ocr
+
+    rows = []
+    for sample in samples:
+        sample_id = str(sample.get("id") or sample.get("image") or "sample")
+        image_path = (manifest_path.parent / sample["image"]).resolve()
+        if not image_path.is_file():
+            raise FileNotFoundError(f"{sample_id}: image not found: {image_path}")
+        reference = str(sample.get("reference", ""))
+        language = str(sample.get("language") or manifest.get("language") or "ara")
+        category = str(sample.get("category") or "uncategorized")
+        image = ocr._decode_image(image_path.read_bytes())
+        variants = build_variants(image, ocr)
+
+        for variant in selected:
+            for engine in engines:
+                started = time.perf_counter()
+                error = None
+                try:
+                    if engine == "tesseract":
+                        psm = 6 if variant in {"adaptive", "otsu"} else 11
+                        lines, error = ocr._tesseract(variants[variant], language, psm)
+                    else:
+                        lines, error = ocr._paddle(variants[variant], language)
+                    prediction = _extract_text(ocr._reading_order(lines))
+                except Exception as exc:
+                    prediction = ""
+                    error = f"{type(exc).__name__}: {exc}"
+                rows.append({
+                    "sample_id": sample_id,
+                    "category": category,
+                    "engine": engine,
+                    "preprocessing": variant,
+                    "cer": error_rate(reference, prediction, "characters"),
+                    "wer": error_rate(reference, prediction, "words"),
+                    "seconds": round(time.perf_counter() - started, 4),
+                    "reference": reference,
+                    "prediction": prediction,
+                    "error": error,
+                })
+
+    category_summary = []
+    categories = sorted({row["category"] for row in rows})
+    for category in categories:
+        category_summary.extend(summarize([row for row in rows if row["category"] == category]))
+    return {
+        "schema_version": 1,
+        "manifest": str(manifest_path),
+        "warning": "Preprocessing winners are corpus-specific; do not change production defaults from a small sample.",
+        "summary": summarize(rows),
+        "category_summary": category_summary,
+        "results": rows,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--output", type=Path, default=Path("benchmarks/preprocessing-report.json"))
+    parser.add_argument("--engines", default="tesseract,paddleocr")
+    parser.add_argument("--preprocessing", default="source,production,clahe,adaptive,otsu,sharpen")
+    args = parser.parse_args()
+    report = run(
+        args.manifest,
+        [value.strip() for value in args.engines.split(",") if value.strip()],
+        [value.strip() for value in args.preprocessing.split(",") if value.strip()],
+    )
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report["summary"], ensure_ascii=False, indent=2))
+    print(f"Full report: {args.output}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
