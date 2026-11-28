@@ -124,6 +124,61 @@ def extract_surya_lines(page) -> list[dict]:
     return output
 
 
+
+def recommend_category_winners(rows: list[dict], minimum_samples: int = 5) -> list[dict]:
+    """Recommend category-specific OCR settings only with enough clean paired samples.
+
+    Recommendations are advisory: the production OCR route is never modified here.
+    """
+    recommendations = []
+    categories = sorted({row["category"] for row in rows})
+    for category in categories:
+        category_rows = [row for row in rows if row["category"] == category]
+        sample_ids = {row["sample_id"] for row in category_rows}
+        if len(sample_ids) < minimum_samples:
+            recommendations.append({
+                "category": category,
+                "status": "insufficient_samples",
+                "samples": len(sample_ids),
+                "minimum_samples": minimum_samples,
+                "production_change": False,
+            })
+            continue
+        candidates = []
+        for item in summarize(category_rows):
+            matching = [row for row in category_rows
+                        if row["engine"] == item["engine"]
+                        and row["preprocessing"] == item["preprocessing"]]
+            if (item["failures"] or item["empty_predictions"]
+                    or item["samples"] < minimum_samples):
+                continue
+            candidates.append(item)
+        if not candidates:
+            recommendations.append({
+                "category": category,
+                "status": "no_reliable_candidate",
+                "samples": len(sample_ids),
+                "production_change": False,
+            })
+            continue
+        winner = min(candidates, key=lambda item: (
+            item["mean_cer"], item["mean_wer"], item["mean_seconds"]
+        ))
+        recommendations.append({
+            "category": category,
+            "status": "candidate",
+            "samples": len(sample_ids),
+            "engine": winner["engine"],
+            "preprocessing": winner["preprocessing"],
+            "mean_cer": winner["mean_cer"],
+            "mean_wer": winner["mean_wer"],
+            "mean_seconds": winner["mean_seconds"],
+            "production_change": False,
+            "note": "مرشح للاختبار البصري؛ لا يعتمد تلقائيًا في الإنتاج.",
+        })
+    return recommendations
+
+
 def run(manifest_path: Path, engines: list[str], selected: list[str]) -> dict:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     samples = manifest.get("samples")
@@ -193,6 +248,7 @@ def run(manifest_path: Path, engines: list[str], selected: list[str]) -> dict:
         "warning": "Preprocessing winners are corpus-specific; do not change production defaults from a small sample.",
         "summary": summarize(rows),
         "category_summary": category_summary,
+        "category_recommendations": recommend_category_winners(rows),
         "results": rows,
     }
 
