@@ -2586,7 +2586,7 @@ async function buildDet(wrap,pg,page,s){
     text=text.normalize("NFC");
      // Some embedded PDF fonts expose an unmapped tilde glyph between Arabic letters.
      // Drop only that invalid intra-Arabic artifact; preserve real punctuation elsewhere.
-     text=text.replace(/([\\u0600-\\u06FF])~(?=[\\u0600-\\u06FF])/g,"$1");
+     text=text.replace(/([\u0600-\u06FF])~(?=[\u0600-\u06FF])/g,"$1");
     const top=g.b-g.h*.96,bh=g.h*1.34,d=document.createElement("div");d.className="det";
     Object.assign(d.style,{left:g.l/W*100+"%",top:top/H*100+"%",width:(g.r-g.l)/W*100+"%",height:bh/H*100+"%"});
     d.onclick=async e=>{
