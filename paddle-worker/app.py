@@ -4,6 +4,8 @@ import asyncio
 import io
 import os
 import threading
+import time
+from datetime import datetime, timezone
 from typing import Any
 
 import numpy as np
@@ -19,24 +21,37 @@ app = FastAPI(title="Got-pdf remote PaddleOCR worker", version="1.0.0")
 _model = None
 _model_lock = threading.Lock()
 _inference_lock = asyncio.Semaphore(1)
+_model_status = "cold"
+_model_error: str | None = None
+_model_loaded_at: str | None = None
 
 
 def _get_model():
-    global _model
+    global _model, _model_status, _model_error, _model_loaded_at
     if _model is None:
         with _model_lock:
             if _model is None:
-                from paddleocr import PaddleOCR
-                _model = PaddleOCR(
-                    ocr_version="PP-OCRv5",
-                    lang="ar",
-                    device="cpu",
-                    cpu_threads=CPU_THREADS,
-                    enable_mkldnn=False,
-                    use_doc_orientation_classify=False,
-                    use_doc_unwarping=False,
-                    use_textline_orientation=False,
-                )
+                _model_status = "loading"
+                _model_error = None
+                try:
+                    from paddleocr import PaddleOCR
+                    model = PaddleOCR(
+                        ocr_version="PP-OCRv5",
+                        lang="ar",
+                        device="cpu",
+                        cpu_threads=CPU_THREADS,
+                        enable_mkldnn=False,
+                        use_doc_orientation_classify=False,
+                        use_doc_unwarping=False,
+                        use_textline_orientation=False,
+                    )
+                    _model = model
+                    _model_loaded_at = datetime.now(timezone.utc).isoformat()
+                    _model_status = "ready"
+                except Exception as exc:
+                    _model_status = "error"
+                    _model_error = str(exc)[:240]
+                    raise
     return _model
 
 
@@ -105,8 +120,42 @@ def health():
         "device": "cpu",
         "cpu_threads": CPU_THREADS,
         "model_loaded": _model is not None,
+        "model_status": _model_status,
+        "model_error": _model_error,
+        "model_loaded_at": _model_loaded_at,
+        # Backward-compatible field consumed by the main API. This indicates
+        # that a worker key is configured; it is not a caller authentication event.
         "authenticated": bool(APP_KEY),
+        "api_key_configured": bool(APP_KEY),
         "max_upload_mb": MAX_UPLOAD_MB,
+    }
+
+
+@app.post("/api/warmup")
+async def warmup(authorization: str | None = Header(default=None)):
+    """Explicitly download/load model weights without requiring an image upload."""
+    if not APP_KEY:
+        raise HTTPException(503, "Worker API key is not configured.")
+    if authorization != "Bearer " + APP_KEY:
+        raise HTTPException(401, "Invalid worker credentials.")
+    started = time.monotonic()
+    try:
+        await asyncio.wait_for(_inference_lock.acquire(), timeout=90)
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(503, "PaddleOCR worker is busy.") from exc
+    try:
+        await run_in_threadpool(_get_model)
+    except Exception as exc:
+        raise HTTPException(503, "PaddleOCR model warmup failed: " + str(exc)[:240]) from exc
+    finally:
+        _inference_lock.release()
+    return {
+        "ok": True,
+        "engine": "PaddleOCR PP-OCRv5 Arabic",
+        "model_loaded": True,
+        "model_status": _model_status,
+        "model_loaded_at": _model_loaded_at,
+        "warmup_seconds": round(time.monotonic() - started, 2),
     }
 
 
