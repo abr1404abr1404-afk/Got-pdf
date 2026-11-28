@@ -100,7 +100,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     }, "open split dialog");
     await page.locator("#spx").click();
     await clickAndCheck("pdfSearchBtn", async () => {
-      await page.locator("#pdfSearchModal").waitFor({ state: "visible" });
+      await page.locator("#pdfSearch").waitFor({ state: "visible" });
     }, "open local PDF search");
     await page.locator("#pdfSearchClose").click();
 
