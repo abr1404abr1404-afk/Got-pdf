@@ -73,6 +73,11 @@ python tools/ocr_benchmark.py --manifest benchmarks/my-arabic-set/manifest.json
 python tools/ocr_preprocessing_benchmark.py --manifest benchmarks/my-arabic-set/manifest.json
 ```
 
+يوجد أيضًا سير عمل يدوي منفصل لاختبار مرشح Surya على صفحة عربية حقيقية: GitHub Actions → Optional Surya Arabic OCR candidate benchmark. لا يثبت Surya في خدمة Render ولا يغير محرك الإنتاج. راجع `docs/OCR_BENCHMARK.md` لقيود الترخيص ومتطلبات التحقق قبل الاستخدام التجاري.
+
+```
+```
+
 يقارن المختبر الصورة الأصلية والمعالجة الحالية وCLAHE والعتبة التكيفية وOtsu وزيادة الحدة، ويصدر CER وWER والزمن لكل فئة. لا يغير إعداد الإنتاج تلقائيًا.
 
 قالب إعداد العينات في [manifest.example.json](./benchmarks/manifest.example.json). لا توجد نتائج دقة مُعلنة قبل إضافة صور مرجعية وتشغيل المختبر فعليًا في بيئة تحتوي على المحركات المطلوبة.
