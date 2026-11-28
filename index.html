@@ -2584,12 +2584,15 @@ async function buildDet(wrap,pg,page,s){
     let text="",pv=null;
     g.it.forEach(i=>{if(pv){const gap=rtl?pv.x-(i.x+i.w):i.x-(pv.x+pv.w);if(gap>g.h*.12&&!/\s$/.test(text)&&!/^\s/.test(i.s))text+=" "}text+=i.s;pv=i});
     text=text.normalize("NFC");
+     // Some embedded PDF fonts expose an unmapped tilde glyph between Arabic letters.
+     // Drop only that invalid intra-Arabic artifact; preserve real punctuation elsewhere.
+     text=text.replace(/([\\u0600-\\u06FF])~(?=[\\u0600-\\u06FF])/g,"$1");
     const top=g.b-g.h*.96,bh=g.h*1.34,d=document.createElement("div");d.className="det";
     Object.assign(d.style,{left:g.l/W*100+"%",top:top/H*100+"%",width:(g.r-g.l)/W*100+"%",height:bh/H*100+"%"});
     d.onclick=async e=>{
       e.stopPropagation();
       const AR=AR_RE.test(text),rn=realName(page,g.fn),ocr=g.fn===null,afi=arIdx(rn,(tc.styles[g.fn]||{}).fontFamily);
-      const fi=ocr?await bestFont(text,Math.min(160,Math.max(6,Math.round(g.h*.78))),g.r-g.l,rn,g.style):origFont(g.fn,tc.styles[g.fn]);
+      const fi=ocr?await bestFont(text,Math.min(160,Math.max(6,Math.round(g.h*.78))),g.r-g.l,rn,g.style):(AR?afi:origFont(g.fn,tc.styles[g.fn]));
       let sz=Math.min(160,Math.max(6,Math.round(ocr?g.h*.78:g.h)));
       try{await document.fonts.load(sz+"px "+FONTS[fi][1],text)}catch(e2){}
       let asc=.93*sz,dsc=.26*sz;
@@ -2602,7 +2605,7 @@ async function buildDet(wrap,pg,page,s){
         const mm=cx.measureText("Hgع");asc=mm.fontBoundingBoxAscent||asc;dsc=mm.fontBoundingBoxDescent||dsc;
       }catch(e2){}
       const off=(1.2*sz-(asc+dsc))/2+asc;
-      const bgc=sampleBg(wrap,g,W,top,bh),cimg=(await inpaintHi(page,g.l-1,top-1,g.r-g.l+2,bh+2,bgc))||inpaint(wrap,W,g.l-1,top-1,g.r-g.l+2,bh+2,bgc),o={x:(rtl?g.r:g.l)/W,an:rtl?"r":"l",y:(g.b-off)/H,t:text,f:fi,af:afi,c:(g.style&&g.style.ink_color)||sampleC(wrap,g,W,top,bh,bgc),b:isBold(page,g.fn),s:sz,key,style:g.style||null,cover:{x:(g.l-1)/W,y:(top-1)/H,w:(g.r-g.l+2)/W,h:(bh+2)/H,bg:bgc,img:cimg},cleanupBBox:[g.l-1,top-1,g.r+1,top+bh+1],cleanupPageSize:[W,H],nativeFont:!ocr,ocrBoxW:(g.r-g.l)/W,ocrRTL:rtl,ocrBaseSize:sz};
+      const bgc=sampleBg(wrap,g,W,top,bh),cimg=(await inpaintHi(page,g.l-1,top-1,g.r-g.l+2,bh+2,bgc))||inpaint(wrap,W,g.l-1,top-1,g.r-g.l+2,bh+2,bgc),o={x:(rtl?g.r:g.l)/W,an:rtl?"r":"l",y:(g.b-off)/H,t:text,f:fi,af:afi,c:(g.style&&g.style.ink_color)||sampleC(wrap,g,W,top,bh,bgc),b:isBold(page,g.fn)||/bold|black|heavy|demi|semibold/i.test(rn+" "+((tc.styles[g.fn]||{}).fontFamily||"")),s:sz,key,style:g.style||null,rtl,cover:{x:(g.l-1)/W,y:(top-1)/H,w:(g.r-g.l+2)/W,h:(bh+2)/H,bg:bgc,img:cimg},cleanupBBox:[g.l-1,top-1,g.r+1,top+bh+1],cleanupPageSize:[W,H],nativeFont:!ocr,ocrBoxW:(g.r-g.l)/W,ocrRTL:rtl,ocrBaseSize:sz};
       pg.ov.push(o);d.remove();
       const el=mkOv(pg,o,s,wrap);wrap.append(el);el.focus();
     };
@@ -2665,7 +2668,7 @@ function mkOv(pg,o,s,wrap){
   let cvEl=null;
   if(o.cover){const c=document.createElement("div");c.className="cover";Object.assign(c.style,{left:o.cover.x*100+"%",top:o.cover.y*100+"%",width:o.cover.w*100+"%",height:o.cover.h*100+"%",background:o.cover.img?"url("+o.cover.img+") 0 0/100% 100% no-repeat":(o.cover.bg||"#fff")});cvEl=c;wrap.append(c)}
   const el=document.createElement("div"),t=document.createElement("span"),rz=document.createElement("div"),tb=document.createElement("div");
-  el._coverEl=cvEl;el.className="ov"+(o.ocrBoxW?" ocr-line":"");t.className="t";t.contentEditable="false";t.dir=o.ocrRTL?"rtl":"auto";t.textContent=o.t;if(o.ocrBoxW){el.style.width=Math.max(8,o.ocrBoxW*wrap.clientWidth)+"px";t.style.width="100%";t.style.textAlign=o.ocrRTL?"right":"left";}t.setAttribute("aria-label","نص مضاف");rz.className="rzt";tb.className="tb";
+  el._coverEl=cvEl;el.className="ov"+(o.ocrBoxW?" ocr-line":"");t.className="t";t.contentEditable="false";t.dir=(o.rtl||o.ocrRTL)?"rtl":"auto";if(o.rtl||o.ocrRTL){t.style.direction="rtl";t.style.unicodeBidi="isolate";t.style.textAlign="right"}t.textContent=o.t;if(o.ocrBoxW){el.style.width=Math.max(8,o.ocrBoxW*wrap.clientWidth)+"px";t.style.width="100%";t.style.textAlign=o.ocrRTL?"right":"left";}t.setAttribute("aria-label","نص مضاف");rz.className="rzt";tb.className="tb";
   const cleanupHint=o.style&&o.style.recommended_cleanup;
   if(cleanupHint==="manual_review")el.title="تنبيه: خلفية معقدة؛ راجع إزالة النص والنتيجة قبل اعتماد التعديل.";
   else if(cleanupHint==="inpaint_preview")el.title="مراجعة مطلوبة: الخلفية ذات نسيج؛ تحقق من معاينة إزالة النص.";
