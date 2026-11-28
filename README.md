@@ -67,6 +67,14 @@ Got-pdf/
 python tools/ocr_benchmark.py --manifest benchmarks/my-arabic-set/manifest.json
 ```
 
+ولمقارنة طرق تحسين الصورة نفسها قبل اعتماد أي تغيير في المحرك:
+
+```bash
+python tools/ocr_preprocessing_benchmark.py --manifest benchmarks/my-arabic-set/manifest.json
+```
+
+يقارن المختبر الصورة الأصلية والمعالجة الحالية وCLAHE والعتبة التكيفية وOtsu وزيادة الحدة، ويصدر CER وWER والزمن لكل فئة. لا يغير إعداد الإنتاج تلقائيًا.
+
 قالب إعداد العينات في [manifest.example.json](./benchmarks/manifest.example.json). لا توجد نتائج دقة مُعلنة قبل إضافة صور مرجعية وتشغيل المختبر فعليًا في بيئة تحتوي على المحركات المطلوبة.
 
 ### تحويل ملفات Office إلى PDF عبر Gotenberg (تكامل اختياري)
