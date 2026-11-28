@@ -30,6 +30,8 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     });
 
     await page.goto(base, { waitUntil: "domcontentloaded" });
+    // The editor intentionally hides most tools until their matching toolbar tab is selected.
+    await page.locator("#hybrid-tab-smart").click();
     await page.locator("#file").setInputFiles(fixture);
     await page.locator(".wrap").first().waitFor({ state: "visible", timeout: 90000 });
 
