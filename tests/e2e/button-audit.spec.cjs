@@ -1,0 +1,125 @@
+const { chromium } = require("playwright");
+const path = require("node:path");
+
+const base = process.env.APP_URL || "http://127.0.0.1:4173";
+const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf");
+
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    const page = await context.newPage();
+    page.setDefaultTimeout(60000);
+    const pageErrors = [];
+    page.on("pageerror", error => pageErrors.push(error.message));
+
+    // Observe listeners installed by the application without changing their behavior.
+    await page.addInitScript(() => {
+      const registry = new WeakMap();
+      Object.defineProperty(window, "__gotPdfClickRegistry", { value: registry });
+      const original = EventTarget.prototype.addEventListener;
+      EventTarget.prototype.addEventListener = function(type, listener, options) {
+        if (type === "click" && listener) {
+          const list = registry.get(this) || [];
+          list.push(listener);
+          registry.set(this, list);
+        }
+        return original.call(this, type, listener, options);
+      };
+    });
+
+    await page.goto(base, { waitUntil: "domcontentloaded" });
+    await page.locator("#file").setInputFiles(fixture);
+    await page.locator(".wrap").first().waitFor({ state: "visible", timeout: 90000 });
+
+    const audit = await page.evaluate(() => {
+      const buttons = [...document.querySelectorAll("button")];
+      const ids = buttons.map(button => button.id).filter(Boolean);
+      const duplicateIds = [...new Set(ids.filter((id, index) => ids.indexOf(id) !== index))];
+      const registry = window.__gotPdfClickRegistry;
+      const rows = buttons.map((button, index) => {
+        const chain = [];
+        for (let node = button; node; node = node.parentNode) {
+          const listeners = registry?.get(node) || [];
+          if (listeners.length) chain.push({ target: node === document ? "document" : node === document.body ? "body" :
+            node.id ? "#" + node.id : node.tagName?.toLowerCase(), count: listeners.length });
+        }
+        const windowListeners = registry?.get(window) || [];
+        if (windowListeners.length) chain.push({ target: "window", count: windowListeners.length });
+        const style = getComputedStyle(button);
+        const visible = !!(button.getClientRects().length && style.visibility !== "hidden" && style.display !== "none" &&
+          !button.closest("[hidden]"));
+        const disabled = button.disabled || button.getAttribute("aria-disabled") === "true";
+        const label = (button.getAttribute("aria-label") || button.getAttribute("title") ||
+          button.innerText || button.textContent || "").trim().replace(/\\s+/g, " ");
+        return { index, id: button.id || "(no id)", label: label.slice(0, 90), visible, disabled,
+          clickHandler: typeof button.onclick === "function" || chain.length > 0, handlerChain: chain };
+      });
+      return {
+        total: rows.length,
+        duplicateIds,
+        missingAccessibleNames: rows.filter(row => !row.label),
+        enabledVisible: rows.filter(row => row.visible && !row.disabled).length,
+        disabledOrHidden: rows.filter(row => !row.visible || row.disabled).length,
+        unhandledEnabledVisible: rows.filter(row => row.visible && !row.disabled && !row.clickHandler),
+        rows
+      };
+    });
+
+    if (audit.duplicateIds.length) throw new Error("Duplicate button IDs: " + audit.duplicateIds.join(", "));
+    if (audit.missingAccessibleNames.length) throw new Error("Buttons without accessible names: " +
+      audit.missingAccessibleNames.map(row => row.id).join(", "));
+    if (audit.unhandledEnabledVisible.length) throw new Error("Visible enabled buttons have no registered click handler: " +
+      audit.unhandledEnabledVisible.map(row => row.id + " (" + row.label + ")").join("; "));
+    if (pageErrors.length) throw new Error("Browser errors: " + pageErrors.join(" | "));
+
+    // Exercise common, reversible navigation and panel actions with a real PDF loaded.
+    const interactions = [];
+    const clickAndCheck = async (id, check, description) => {
+      const control = page.locator("#" + id);
+      await control.waitFor({ state: "visible" });
+      await control.click();
+      await check();
+      interactions.push({ id, description, status: "passed" });
+    };
+    await clickAndCheck("thumbs", async () => {
+      await page.locator("#thumbsPanel").waitFor({ state: "visible" });
+    }, "open page thumbnails");
+    await page.locator("#thumbsClose").click();
+    await clickAndCheck("ann", async () => {
+      await page.locator("#anp").waitFor({ state: "visible" });
+    }, "open annotation tools");
+    await page.locator("#annToolsClose").click();
+    await clickAndCheck("bcb", async () => {
+      await page.locator("#bcm").waitFor({ state: "visible" });
+    }, "open barcode panel");
+    await page.locator("#bcx").click();
+    await clickAndCheck("spl", async () => {
+      await page.locator("#spm").waitFor({ state: "visible" });
+    }, "open split dialog");
+    await page.locator("#spx").click();
+    await clickAndCheck("pdfSearchBtn", async () => {
+      await page.locator("#pdfSearchModal").waitFor({ state: "visible" });
+    }, "open local PDF search");
+    await page.locator("#pdfSearchClose").click();
+
+    console.log(JSON.stringify({
+      status: "passed",
+      button_audit: {
+        total: audit.total,
+        enabled_visible: audit.enabledVisible,
+        disabled_or_hidden: audit.disabledOrHidden,
+        every_enabled_visible_button_has_click_handler: true,
+        accessible_names_present: true,
+        unique_ids: true
+      },
+      reversible_interactions: interactions,
+      browser_errors: pageErrors
+    }, null, 2));
+  } finally {
+    await browser.close();
+  }
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
