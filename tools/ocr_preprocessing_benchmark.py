@@ -59,6 +59,61 @@ def summarize(rows: list[dict]) -> list[dict]:
     return result
 
 
+
+class SuryaRunner:
+    """Load Surya once and reuse its document OCR models across image variants."""
+    def __init__(self):
+        try:
+            from surya.ocr import run_ocr
+            from surya.model.detection import segformer
+            from surya.model.recognition.model import load_model
+            from surya.model.recognition.processor import load_processor
+        except ImportError as exc:
+            raise RuntimeError(
+                "Surya is optional. Install it in an isolated benchmark environment with pip install surya-ocr."
+            ) from exc
+        self.run_ocr = run_ocr
+        self.det_processor, self.det_model = segformer.load_processor(), segformer.load_model()
+        self.rec_model, self.rec_processor = load_model(), load_processor()
+
+    def recognize(self, image: np.ndarray, language: str) -> list[dict]:
+        from PIL import Image
+        rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+        langs = ["ar"] if language.lower() in {"ara", "ar", "arabic"} else [language]
+        predictions = self.run_ocr(
+            [Image.fromarray(rgb)], [langs], self.det_model, self.det_processor,
+            self.rec_model, self.rec_processor
+        )
+        if not predictions:
+            return []
+        page = predictions[0]
+        lines = page.get("text_lines", []) if isinstance(page, dict) else getattr(page, "text_lines", [])
+        output = []
+        for line in lines or []:
+            if isinstance(line, dict):
+                getter = line.get
+            else:
+                getter = lambda key, default=None: getattr(line, key, default)
+            text = str(getter("text", "") or "").strip()
+            bbox = getter("bbox")
+            polygon = getter("polygon")
+            if not bbox and polygon:
+                points = np.asarray(polygon, dtype=float).reshape(-1, 2)
+                if len(points):
+                    x0, y0 = points.min(axis=0)
+                    x1, y1 = points.max(axis=0)
+                    bbox = [x0, y0, x1, y1]
+            if len(bbox or []) != 4 or not text:
+                continue
+            output.append({
+                "text": text,
+                "confidence": float(getter("confidence", 0.0) or 0.0) * 100,
+                "bbox": [int(value) for value in bbox],
+                "engine": "surya",
+            })
+        return output
+
+
 def run(manifest_path: Path, engines: list[str], selected: list[str]) -> dict:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     samples = manifest.get("samples")
@@ -67,12 +122,13 @@ def run(manifest_path: Path, engines: list[str], selected: list[str]) -> dict:
     allowed_variants = {"source", "production", "clahe", "adaptive", "otsu", "sharpen"}
     if not selected or any(item not in allowed_variants for item in selected):
         raise ValueError(f"preprocessing variants must be selected from {sorted(allowed_variants)}")
-    if not engines or any(item not in {"tesseract", "paddleocr"} for item in engines):
-        raise ValueError("engines must contain tesseract and/or paddleocr")
+    if not engines or any(item not in {"tesseract", "paddleocr", "surya"} for item in engines):
+        raise ValueError("engines must contain tesseract, paddleocr, and/or surya")
 
     import main as ocr
 
     rows = []
+    surya_runner = None
     for sample in samples:
         sample_id = str(sample.get("id") or sample.get("image") or "sample")
         image_path = (manifest_path.parent / sample["image"]).resolve()
@@ -92,8 +148,13 @@ def run(manifest_path: Path, engines: list[str], selected: list[str]) -> dict:
                     if engine == "tesseract":
                         psm = 6 if variant in {"adaptive", "otsu"} else 11
                         lines, error = ocr._tesseract(variants[variant], language, psm)
-                    else:
+                    elif engine == "paddleocr":
                         lines, error = ocr._paddle(variants[variant], language)
+                    else:
+                        if surya_runner is None:
+                            surya_runner = SuryaRunner()
+                        lines = surya_runner.recognize(variants[variant], language)
+                        error = None
                     prediction = _extract_text(ocr._reading_order(lines))
                 except Exception as exc:
                     prediction = ""
@@ -130,7 +191,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=Path("benchmarks/preprocessing-report.json"))
-    parser.add_argument("--engines", default="tesseract,paddleocr")
+    parser.add_argument("--engines", default="tesseract,paddleocr,surya")
     parser.add_argument("--preprocessing", default="source,production,clahe,adaptive,otsu,sharpen")
     args = parser.parse_args()
     report = run(
