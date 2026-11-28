@@ -2548,14 +2548,33 @@ const eff=(o,t)=>(o.f>=FBASE&&AR_RE.test(t??o.t??""))?(o.af??fIdx("Noto Sans Ara
 function realName(page,fn){try{const f=page.commonObjs.get(fn);return(f&&f.name)||""}catch(e){return""}}
 const OF={};function origFont(fn,st){if(!fn)return 0;if(OF[fn]!=null)return OF[fn];FONTS.push(["الخط الأصلي "+(Object.keys(OF).length+1),'"'+fn+'",'+((st&&st.fontFamily)||"sans-serif")]);return OF[fn]=FONTS.length-1}
 async function buildDet(wrap,pg,page,s){
-  let tc;try{tc=pg.ocr?{items:[],styles:{}}:await page.getTextContent()}catch(e){return}
-  const v=page.getViewport({scale:1,rotation:0}),W=v.width,H=v.height,L=[];(pg.ocr||[]).forEach(o=>{const hh=(o.y1-o.y0)/1.15;L.push({b:o.y0+hh*.9,h:hh,l:o.x0,r:o.x1,fn:null,style:o.style||null,it:[{x:o.x0,w:o.x1-o.x0,s:o.t}]} )});
+  // Always keep the PDF's own text layer as the source of truth. OCR is supplemental:
+  // it must never replace native spans, their original font metrics, or their spacing.
+  let tc;try{tc=await page.getTextContent()}catch(e){return}
+  const v=page.getViewport({scale:1,rotation:0}),W=v.width,H=v.height,L=[];
   tc.items.forEach(it=>{
     if(!it.str||!it.str.trim())return;
     const m=pdfjsLib.Util.transform(v.transform,it.transform),h=Math.hypot(m[2],m[3])||10,x=m[4],b=m[5],w=it.width;
     const g=L.find(g=>Math.abs(g.b-b)<h*.3&&x<=g.r+h*.8&&x+w>=g.l-h*.8);
     if(g){g.it.push({x,w,s:it.str});g.l=Math.min(g.l,x);g.r=Math.max(g.r,x+w);g.h=Math.max(g.h,h)}
     else L.push({b,h,l:x,r:x+w,fn:it.fontName,it:[{x,w,s:it.str}]});
+  });
+  // Add OCR only in image-only regions. If a native text line already covers
+  // the OCR box, prefer the native line to avoid duplicated text and OCR reflow.
+  (pg.ocr||[]).forEach(o=>{
+    const x0=Number(o.x0),x1=Number(o.x1),y0=Number(o.y0),y1=Number(o.y1);
+    if(![x0,x1,y0,y1].every(Number.isFinite)||x1<=x0||y1<=y0||!String(o.t||"").trim())return;
+    const area=(x1-x0)*(y1-y0);
+    const covered=L.some(g=>{
+      const gy0=g.b-g.h*.96,gy1=gy0+g.h*1.34;
+      const iw=Math.max(0,Math.min(x1,g.r)-Math.max(x0,g.l));
+      const ih=Math.max(0,Math.min(y1,gy1)-Math.max(y0,gy0));
+      return iw*ih/area>=.18 ||
+        (x0+x1)/2>=g.l&&(x0+x1)/2<=g.r&&(y0+y1)/2>=gy0&&(y0+y1)/2<=gy1;
+    });
+    if(covered)return;
+    const hh=(y1-y0)/1.15;
+    L.push({b:y0+hh*.9,h:hh,l:x0,r:x1,fn:null,style:o.style||null,it:[{x:x0,w:x1-x0,s:o.t}]});
   });
   L.forEach(g=>{
     const key=Math.round(g.l)+"_"+Math.round(g.b);
