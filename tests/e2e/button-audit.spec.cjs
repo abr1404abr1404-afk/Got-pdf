@@ -1,4 +1,5 @@
 const { chromium } = require("playwright");
+const fs = require("node:fs");
 const path = require("node:path");
 
 const base = process.env.APP_URL || "http://127.0.0.1:4173";
@@ -103,7 +104,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     }, "open local PDF search");
     await page.locator("#pdfSearchClose").click();
 
-    console.log(JSON.stringify({
+    const report = {
       status: "passed",
       button_audit: {
         total: audit.total,
@@ -115,7 +116,9 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
       },
       reversible_interactions: interactions,
       browser_errors: pageErrors
-    }, null, 2));
+    };
+    fs.writeFileSync("button-audit-results.json", JSON.stringify(report, null, 2));
+    console.log(JSON.stringify(report, null, 2));
   } finally {
     await browser.close();
   }
