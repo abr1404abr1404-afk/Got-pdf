@@ -672,7 +672,9 @@ def replace_isolated_arabic_pdf_text(data: bytes, operation: dict[str, Any]) -> 
         artwork = Image.new("RGBA", (canvas_width, canvas_height), (0, 0, 0, 0))
         draw = ImageDraw.Draw(artwork)
         chosen_font = None
-        for factor in (1.0, 0.95, 0.90, 0.85, 0.80, 0.75, 0.70):
+        # Never shrink replacement text silently: preserve the source point size.
+        # If it does not fit, reject and ask for a shorter replacement.
+        for factor in (1.0,):
             pixel_size = max(8, int(round(fontsize * scale_factor * factor)))
             font = ImageFont.truetype(str(font_path), pixel_size, layout_engine=ImageFont.Layout.RAQM)
             try:
