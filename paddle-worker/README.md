@@ -23,9 +23,12 @@ Set `PADDLE_WORKER_API_KEY` as a secret in the hosting provider. Use a long rand
 
 ## API
 
-- `GET /api/health`: process health and model-loaded state; it does not run inference.
-- `POST /api/ocr/image`: multipart fields `file` and `language` (`ara`, `eng`, `ara+eng`), Bearer authentication required.
+- `GET /api/health`: process health, `model_status` (`cold`, `loading`, `ready`, `error`), model-loaded state, and whether the API key is configured. This endpoint does not load the model.
+- `POST /api/warmup`: authenticated Bearer request that explicitly downloads/loads the model and reports load duration. Use this after deployment to validate model initialization without uploading a document.
+- `POST /api/ocr/image`: multipart fields `file` and `language` (`ara`, `eng`, `ara+eng`), Bearer authentication required. The first OCR request also loads the model automatically if warmup was not called.
 - Response fields match the Got-pdf OCR image contract: `engine`, `image_width`, `image_height`, `lines`, `tables`.
+
+A fresh instance normally reports `model_loaded: false` and `model_status: cold`; this is expected lazy loading, not a startup failure. After a successful `/api/warmup` or first OCR request, health should report `model_loaded: true` and `model_status: ready`.
 
 ## Connect to Got-pdf
 
