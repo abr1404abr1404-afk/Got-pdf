@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from tools.ocr_preprocessing_benchmark import build_variants, summarize
+from tools.ocr_preprocessing_benchmark import build_variants, extract_surya_lines, summarize
 
 
 class FakeOCR:
@@ -21,6 +21,21 @@ class OCRPreprocessingBenchmarkTests(unittest.TestCase):
         for variant in variants.values():
             self.assertEqual(variant.shape, image.shape)
             self.assertEqual(variant.dtype, np.uint8)
+
+    def test_surya_lines_are_normalized_to_project_schema(self):
+        page = {
+            "text_lines": [
+                {"text": "اختبار عربي", "confidence": 0.93, "bbox": [10.2, 20.4, 90.8, 40.6]},
+                {"text": "polygon fallback", "confidence": 0.8,
+                 "polygon": [[1, 2], [9, 2], [9, 8], [1, 8]]},
+                {"text": "", "confidence": 0.2, "bbox": [0, 0, 1, 1]},
+            ]
+        }
+        rows = extract_surya_lines(page)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["bbox"], [10, 20, 90, 40])
+        self.assertEqual(rows[0]["engine"], "surya")
+        self.assertEqual(rows[1]["bbox"], [1, 2, 9, 8])
 
     def test_summary_reports_paired_metrics(self):
         rows = [
