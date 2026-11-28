@@ -2,6 +2,11 @@ name: Optional Surya Arabic OCR candidate benchmark
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "tools/ocr_preprocessing_benchmark.py"
+      - ".github/workflows/surya-ocr-candidate.yml"
 
 permissions:
   contents: read
