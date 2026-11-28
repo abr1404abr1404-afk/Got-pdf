@@ -2544,7 +2544,7 @@ async function bestFont(text,sz,bw,rn,visualStyle){
   return best<0?fIdx(serif?"Amiri":"Noto Sans Arabic"):best;
 }
 
-const eff=(o,t)=>(o.f>=FBASE&&AR_RE.test(t??o.t??""))?(o.af??fIdx("Noto Sans Arabic")):o.f;
+const eff=(o,t)=>(!o.nativeFont&&o.f>=FBASE&&AR_RE.test(t??o.t??""))?(o.af??fIdx("Noto Sans Arabic")):o.f;
 function realName(page,fn){try{const f=page.commonObjs.get(fn);return(f&&f.name)||""}catch(e){return""}}
 const OF={};function origFont(fn,st){if(!fn)return 0;if(OF[fn]!=null)return OF[fn];FONTS.push(["الخط الأصلي "+(Object.keys(OF).length+1),'"'+fn+'",'+((st&&st.fontFamily)||"sans-serif")]);return OF[fn]=FONTS.length-1}
 async function buildDet(wrap,pg,page,s){
@@ -2589,7 +2589,7 @@ async function buildDet(wrap,pg,page,s){
     d.onclick=async e=>{
       e.stopPropagation();
       const AR=AR_RE.test(text),rn=realName(page,g.fn),ocr=g.fn===null,afi=arIdx(rn,(tc.styles[g.fn]||{}).fontFamily);
-      const fi=AR?await bestFont(text,Math.min(160,Math.max(6,Math.round(ocr?g.h*.78:g.h))),g.r-g.l,rn,g.style):(ocr?0:origFont(g.fn,tc.styles[g.fn]));
+      const fi=ocr?await bestFont(text,Math.min(160,Math.max(6,Math.round(g.h*.78))),g.r-g.l,rn,g.style):origFont(g.fn,tc.styles[g.fn]);
       let sz=Math.min(160,Math.max(6,Math.round(ocr?g.h*.78:g.h)));
       try{await document.fonts.load(sz+"px "+FONTS[fi][1],text)}catch(e2){}
       let asc=.93*sz,dsc=.26*sz;
@@ -2602,7 +2602,7 @@ async function buildDet(wrap,pg,page,s){
         const mm=cx.measureText("Hgع");asc=mm.fontBoundingBoxAscent||asc;dsc=mm.fontBoundingBoxDescent||dsc;
       }catch(e2){}
       const off=(1.2*sz-(asc+dsc))/2+asc;
-      const bgc=sampleBg(wrap,g,W,top,bh),cimg=(await inpaintHi(page,g.l-1,top-1,g.r-g.l+2,bh+2,bgc))||inpaint(wrap,W,g.l-1,top-1,g.r-g.l+2,bh+2,bgc),o={x:(rtl?g.r:g.l)/W,an:rtl?"r":"l",y:(g.b-off)/H,t:text,f:fi,af:afi,c:(g.style&&g.style.ink_color)||sampleC(wrap,g,W,top,bh,bgc),b:isBold(page,g.fn),s:sz,key,style:g.style||null,cover:{x:(g.l-1)/W,y:(top-1)/H,w:(g.r-g.l+2)/W,h:(bh+2)/H,bg:bgc,img:cimg},cleanupBBox:[g.l-1,top-1,g.r+1,top+bh+1],cleanupPageSize:[W,H],ocrBoxW:(g.r-g.l)/W,ocrRTL:rtl,ocrBaseSize:sz};
+      const bgc=sampleBg(wrap,g,W,top,bh),cimg=(await inpaintHi(page,g.l-1,top-1,g.r-g.l+2,bh+2,bgc))||inpaint(wrap,W,g.l-1,top-1,g.r-g.l+2,bh+2,bgc),o={x:(rtl?g.r:g.l)/W,an:rtl?"r":"l",y:(g.b-off)/H,t:text,f:fi,af:afi,c:(g.style&&g.style.ink_color)||sampleC(wrap,g,W,top,bh,bgc),b:isBold(page,g.fn),s:sz,key,style:g.style||null,cover:{x:(g.l-1)/W,y:(top-1)/H,w:(g.r-g.l+2)/W,h:(bh+2)/H,bg:bgc,img:cimg},cleanupBBox:[g.l-1,top-1,g.r+1,top+bh+1],cleanupPageSize:[W,H],nativeFont:!ocr,ocrBoxW:(g.r-g.l)/W,ocrRTL:rtl,ocrBaseSize:sz};
       pg.ov.push(o);d.remove();
       const el=mkOv(pg,o,s,wrap);wrap.append(el);el.focus();
     };
@@ -2705,7 +2705,7 @@ function mkOv(pg,o,s,wrap){
   const ed=mkB("✎","تعديل النص",startEdit),d=mkB("×","حذف النص",rm,"d");
   const cleanupBtn=o.cleanupBBox&&pg.src&&pg.src.blob?mkB("◌","معاينة إزالة الحبر القديم",()=>previewOcrCleanup(pg,o,wrap,el)):null;
   const cleanupUndoBtn=mkB("↶","التراجع عن إزالة الحبر",()=>{o.cover=o.cleanupPreviousCover||null;o.cleanupApplied=false;if(o.cover){const q=el._coverEl||document.createElement("div");q.className="cover";if(!q.parentNode)wrap.insertBefore(q,el);el._coverEl=q;q.style.left=o.cover.x*100+"%";q.style.top=o.cover.y*100+"%";q.style.width=o.cover.w*100+"%";q.style.height=o.cover.h*100+"%";q.style.background=o.cover.img?"url("+o.cover.img+") 0 0/100% 100% no-repeat":(o.cover.bg||"#fff")}else{if(el._coverEl)el._coverEl.remove();el._coverEl=null}delete o.cleanupPreviousCover;cleanupUndoBtn.style.display="none";toast("تم التراجع عن إزالة الحبر.")});cleanupUndoBtn.style.display=o.cleanupApplied?"":"none";el._cleanupUndo=cleanupUndoBtn;
-  const sel=document.createElement("select");sel.setAttribute("aria-label","الخط");fontOpts(sel,o.f);sel.onchange=()=>{o.f=+sel.value;upd()};
+  const sel=document.createElement("select");sel.setAttribute("aria-label","الخط");fontOpts(sel,o.f);sel.onchange=()=>{o.f=+sel.value;o.nativeFont=false;upd()};
   const col=document.createElement("input");col.type="color";col.value=o.c;col.setAttribute("aria-label","لون النص");col.oninput=()=>{o.c=col.value;upd()};
   const sw=["#000000","#ffffff","#c62828","#1565c0","#2e7d32","#6d4c41"].map(c=>{const b=mkB("","لون "+c,()=>{o.c=c;col.value=c;upd()},"sw");b.style.background=c;return b});
   const r1=document.createElement("div"),r2=document.createElement("div");r1.className="r1";r2.className="r2";
