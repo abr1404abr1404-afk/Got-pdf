@@ -79,39 +79,47 @@ class SuryaRunner:
     def recognize(self, image: np.ndarray, language: str) -> list[dict]:
         from PIL import Image
         rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-        langs = ["ar"] if language.lower() in {"ara", "ar", "arabic"} else [language]
+        normalized = language.lower()
+        if normalized in {"ara", "ar", "arabic"}:
+            langs = ["ar"]
+        elif "ara" in normalized or "ar" in normalized:
+            langs = ["ar", "en"] if "eng" in normalized or "en" in normalized else ["ar"]
+        else:
+            langs = [language]
         predictions = self.run_ocr(
             [Image.fromarray(rgb)], [langs], self.det_model, self.det_processor,
             self.rec_model, self.rec_processor
         )
-        if not predictions:
-            return []
-        page = predictions[0]
-        lines = page.get("text_lines", []) if isinstance(page, dict) else getattr(page, "text_lines", [])
-        output = []
-        for line in lines or []:
-            if isinstance(line, dict):
-                getter = line.get
-            else:
-                getter = lambda key, default=None: getattr(line, key, default)
-            text = str(getter("text", "") or "").strip()
-            bbox = getter("bbox")
-            polygon = getter("polygon")
-            if not bbox and polygon:
-                points = np.asarray(polygon, dtype=float).reshape(-1, 2)
-                if len(points):
-                    x0, y0 = points.min(axis=0)
-                    x1, y1 = points.max(axis=0)
-                    bbox = [x0, y0, x1, y1]
-            if len(bbox or []) != 4 or not text:
-                continue
-            output.append({
-                "text": text,
-                "confidence": float(getter("confidence", 0.0) or 0.0) * 100,
-                "bbox": [int(value) for value in bbox],
-                "engine": "surya",
-            })
-        return output
+        return extract_surya_lines(predictions[0] if predictions else {})
+
+
+def extract_surya_lines(page) -> list[dict]:
+    """Normalize Surya dict/dataclass line outputs into the project's OCR line schema."""
+    lines = page.get("text_lines", []) if isinstance(page, dict) else getattr(page, "text_lines", [])
+    output = []
+    for line in lines or []:
+        if isinstance(line, dict):
+            getter = line.get
+        else:
+            getter = lambda key, default=None: getattr(line, key, default)
+        text = str(getter("text", "") or "").strip()
+        bbox = getter("bbox")
+        polygon = getter("polygon")
+        if bbox is None and polygon is not None:
+            points = np.asarray(polygon, dtype=float).reshape(-1, 2)
+            if len(points):
+                x0, y0 = points.min(axis=0)
+                x1, y1 = points.max(axis=0)
+                bbox = [x0, y0, x1, y1]
+        if bbox is None or len(bbox) != 4 or not text:
+            continue
+        output.append({
+            "text": text,
+            "confidence": float(getter("confidence", 0.0) or 0.0) * 100,
+            "bbox": [int(value) for value in bbox],
+            "engine": "surya",
+        })
+    return output
 
 
 def run(manifest_path: Path, engines: list[str], selected: list[str]) -> dict:
