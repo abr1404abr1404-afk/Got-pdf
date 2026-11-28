@@ -40,6 +40,20 @@ jobs:
             --output tests/e2e/artifacts/surya-real-arabic-benchmark.json \
             --engines tesseract,surya \
             --preprocessing production,clahe,adaptive,otsu
+      - name: Verify candidate produced usable OCR output
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("tests/e2e/artifacts/surya-real-arabic-benchmark.json").read_text(encoding="utf-8"))
+          rows = [row for row in report["results"] if row["engine"] == "surya"]
+          if len(rows) != 4:
+              raise SystemExit(f"Expected 4 Surya measurements, got {len(rows)}")
+          bad = [row for row in rows if row.get("error") or not row.get("prediction", "").strip()]
+          if bad:
+              raise SystemExit(f"Surya returned errors or empty text for {len(bad)} preprocessing variants")
+          print(json.dumps(report["summary"], ensure_ascii=False, indent=2))
+          PY
       - name: Upload benchmark report and fixture metadata
         if: always()
         uses: actions/upload-artifact@v4
