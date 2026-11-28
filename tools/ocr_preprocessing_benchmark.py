@@ -14,7 +14,10 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from ocr_benchmark import error_rate, normalize_text, _extract_text
+try:
+    from tools.ocr_benchmark import error_rate, _extract_text
+except ModuleNotFoundError:
+    from ocr_benchmark import error_rate, _extract_text
 
 
 def build_variants(image: np.ndarray, ocr) -> dict[str, np.ndarray]:
@@ -111,7 +114,8 @@ def run(manifest_path: Path, engines: list[str], selected: list[str]) -> dict:
     category_summary = []
     categories = sorted({row["category"] for row in rows})
     for category in categories:
-        category_summary.extend(summarize([row for row in rows if row["category"] == category]))
+        for item in summarize([row for row in rows if row["category"] == category]):
+            category_summary.append({"category": category, **item})
     return {
         "schema_version": 1,
         "manifest": str(manifest_path),
