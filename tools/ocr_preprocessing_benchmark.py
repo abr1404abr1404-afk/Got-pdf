@@ -201,7 +201,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=Path("benchmarks/preprocessing-report.json"))
-    parser.add_argument("--engines", default="tesseract,paddleocr,surya")
+    parser.add_argument("--engines", default="tesseract,paddleocr")
     parser.add_argument("--preprocessing", default="source,production,clahe,adaptive,otsu,sharpen")
     args = parser.parse_args()
     report = run(
