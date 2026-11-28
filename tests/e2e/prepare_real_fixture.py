@@ -22,5 +22,18 @@ metadata = {"source": URL, "page": 1, "pdf_bytes": len(response.content),
             "image_width": pix.width, "image_height": pix.height,
             "reference_chars": len(page.get_text("text"))}
 (OUT / "fixture-metadata.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+manifest = {
+    "language": "ara",
+    "samples": [{
+        "id": "dubai-law-page1-real-raster",
+        "image": "real-dubai-law-page1.png",
+        "reference": page.get_text("text"),
+        "category": "printed_legal",
+        "language": "ara"
+    }]
+}
+(OUT / "ocr-ground-truth-manifest.json").write_text(
+    json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+)
 doc.close()
 print(json.dumps(metadata, ensure_ascii=False))
