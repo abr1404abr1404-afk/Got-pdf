@@ -658,6 +658,38 @@ class PdfImageToolsTests(unittest.TestCase):
         with pymupdf.open(stream=source, filetype="pdf") as original:
             self.assertIn("المجلس", original[0].get_text("text"))
 
+    def test_arabic_replacement_rejects_overflow_without_shrinking_font(self):
+        from pathlib import Path
+        from searchable_pdf import add_searchable_text_layer
+
+        if not any(Path(path).is_file() for path in (
+            "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+        )):
+            self.skipTest("Noto Arabic font is not installed in this test environment")
+
+        doc = pymupdf.open()
+        page = doc.new_page(width=600, height=240)
+        source = doc.tobytes()
+        doc.close()
+        source = add_searchable_text_layer(source, {
+            "pages": [{"page": 1, "lines": [
+                {"text": "المجلس", "bbox": [350, 55, 520, 90]}
+            ]}],
+        })
+        target = next(item for item in inspect_pdf_objects(source)["objects"]
+                      if item["type"] == "text" and "المجلس" in item["text"])
+
+        with self.assertRaisesRegex(ValueError, "أطول أو أعلى"):
+            replace_isolated_arabic_pdf_text(source, {
+                "action": "replace_ar", "page": 1, "object_id": target["id"],
+                "text_hash": target["text_hash"], "rect": target["rect"],
+                "replacement": " ".join(["اختبار"] * 35),
+            })
+
+        with pymupdf.open(stream=source, filetype="pdf") as original:
+            self.assertIn("المجلس", original[0].get_text("text"))
+
 
 if __name__ == "__main__":
     unittest.main()
