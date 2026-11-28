@@ -1,3 +1,5 @@
+import unittest
+
 import numpy as np
 
 from tools.ocr_preprocessing_benchmark import build_variants, summarize
@@ -9,23 +11,27 @@ class FakeOCR:
         return image.copy()
 
 
-def test_preprocessing_variants_keep_page_dimensions():
-    image = np.full((160, 320, 3), 255, dtype=np.uint8)
-    image[50:110, 40:280] = 20
-    variants = build_variants(image, FakeOCR)
+class OCRPreprocessingBenchmarkTests(unittest.TestCase):
+    def test_preprocessing_variants_keep_page_dimensions(self):
+        image = np.full((160, 320, 3), 255, dtype=np.uint8)
+        image[50:110, 40:280] = 20
+        variants = build_variants(image, FakeOCR)
 
-    assert set(variants) == {"source", "production", "clahe", "adaptive", "otsu", "sharpen"}
-    for variant in variants.values():
-        assert variant.shape == image.shape
-        assert variant.dtype == np.uint8
+        self.assertEqual(set(variants), {"source", "production", "clahe", "adaptive", "otsu", "sharpen"})
+        for variant in variants.values():
+            self.assertEqual(variant.shape, image.shape)
+            self.assertEqual(variant.dtype, np.uint8)
+
+    def test_summary_reports_paired_metrics(self):
+        rows = [
+            {"engine": "tesseract", "preprocessing": "source", "cer": 0.2, "wer": 0.3, "seconds": 1.0, "error": None},
+            {"engine": "tesseract", "preprocessing": "source", "cer": 0.1, "wer": 0.2, "seconds": 2.0, "error": None},
+        ]
+        result = summarize(rows)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["samples"], 2)
+        self.assertEqual(result[0]["mean_cer"], 0.15)
 
 
-def test_summary_reports_paired_metrics():
-    rows = [
-        {"engine": "tesseract", "preprocessing": "source", "cer": 0.2, "wer": 0.3, "seconds": 1.0, "error": None},
-        {"engine": "tesseract", "preprocessing": "source", "cer": 0.1, "wer": 0.2, "seconds": 2.0, "error": None},
-    ]
-    result = summarize(rows)
-    assert len(result) == 1
-    assert result[0]["samples"] == 2
-    assert result[0]["mean_cer"] == 0.15
+if __name__ == "__main__":
+    unittest.main()
