@@ -89,7 +89,7 @@ PADDLEOCR_VL_URL = os.getenv("PADDLEOCR_VL_URL", "").strip().rstrip("/")
 PADDLEOCR_VL_API_KEY = os.getenv("PADDLEOCR_VL_API_KEY", "").strip()
 PADDLEOCR_REMOTE_URL = os.getenv("PADDLEOCR_REMOTE_URL", "").strip().rstrip("/")
 PADDLEOCR_REMOTE_API_KEY = os.getenv("PADDLEOCR_REMOTE_API_KEY", "").strip()
-PADDLE_LOCAL_FALLBACK = os.getenv("PADDLE_LOCAL_FALLBACK", "true").strip().lower() in {"1", "true", "yes", "on"}
+PADDLE_LOCAL_FALLBACK = os.getenv("PADDLE_LOCAL_FALLBACK", "false").strip().lower() in {"1", "true", "yes", "on"}
 MAX_CONVERTED_MB = min(100, max(1, int(os.getenv("MAX_CONVERTED_MB", "40"))))
 
 app = FastAPI(title=APP_NAME, version="0.2.0", description="Hybrid Arabic/English OCR and document assistant service for Alfalqi PDF")
@@ -1313,7 +1313,8 @@ async def health():
             remote_worker = {}
     remote_model_loaded = bool(remote_worker.get("model_loaded"))
     remote_authenticated = bool(remote_worker.get("authenticated"))
-    local_paddle_ready = _paddle_runtime_available() and paddleocr_installed and paddlepaddle_installed
+    local_paddle_available = _paddle_runtime_available() and paddleocr_installed and paddlepaddle_installed
+    local_paddle_ready = local_paddle_available and PADDLE_LOCAL_FALLBACK
     local_paddle_model_loaded = bool(_paddle_instances)
     paddle_enabled = (local_paddle_ready or (remote_model_loaded and remote_authenticated)) and OCR_MODE in {"hybrid", "paddleocr"}
     if not PADDLEOCR_REMOTE_URL:
@@ -1356,6 +1357,7 @@ async def health():
             "paddleocr_status": (
                 "local_model_loaded_unverified" if local_paddle_model_loaded
                 else "local_runtime_available_unverified" if local_paddle_ready
+                else "local_runtime_available_opt_in_required" if local_paddle_available
                 else "worker_model_loaded_unverified" if remote_model_loaded and remote_authenticated
                 else remote_status if PADDLEOCR_REMOTE_URL
                 else "enabled_but_runtime_missing" if PADDLE_OCR_OPT_IN
