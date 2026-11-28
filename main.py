@@ -89,6 +89,7 @@ PADDLEOCR_VL_URL = os.getenv("PADDLEOCR_VL_URL", "").strip().rstrip("/")
 PADDLEOCR_VL_API_KEY = os.getenv("PADDLEOCR_VL_API_KEY", "").strip()
 PADDLEOCR_REMOTE_URL = os.getenv("PADDLEOCR_REMOTE_URL", "").strip().rstrip("/")
 PADDLEOCR_REMOTE_API_KEY = os.getenv("PADDLEOCR_REMOTE_API_KEY", "").strip()
+PADDLE_LOCAL_FALLBACK = os.getenv("PADDLE_LOCAL_FALLBACK", "true").strip().lower() in {"1", "true", "yes", "on"}
 MAX_CONVERTED_MB = min(100, max(1, int(os.getenv("MAX_CONVERTED_MB", "40"))))
 
 app = FastAPI(title=APP_NAME, version="0.2.0", description="Hybrid Arabic/English OCR and document assistant service for Alfalqi PDF")
@@ -1178,6 +1179,15 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         raise ValueError("PaddleOCR غير مفعّل أو غير مثبت على الخادم.")
     if mode in {"hybrid", "paddleocr"} and remote_paddle_url:
         paddle_rows, paddle_error = _paddle_remote(prepared, language)
+        # If the remote worker is down, use the installed local Paddle runtime
+        # when permitted, then keep Tesseract as the independent hybrid pass.
+        if not paddle_rows and paddle_ready and PADDLE_LOCAL_FALLBACK:
+            remote_error = paddle_error
+            local_rows, local_error = _paddle(prepared, language)
+            if local_rows:
+                paddle_rows, paddle_error = local_rows, None
+            else:
+                paddle_error = f"{remote_error}; local PaddleOCR fallback: {local_error or 'no text'}"
     elif mode in {"hybrid", "paddleocr"} and paddle_ready:
         paddle_rows, paddle_error = _paddle(prepared, language)
     else:
@@ -1304,6 +1314,7 @@ async def health():
     remote_model_loaded = bool(remote_worker.get("model_loaded"))
     remote_authenticated = bool(remote_worker.get("authenticated"))
     local_paddle_ready = _paddle_runtime_available() and paddleocr_installed and paddlepaddle_installed
+    local_paddle_model_loaded = bool(_paddle_instances)
     paddle_enabled = (local_paddle_ready or (remote_model_loaded and remote_authenticated)) and OCR_MODE in {"hybrid", "paddleocr"}
     if not PADDLEOCR_REMOTE_URL:
         remote_status = "not_configured"
@@ -1338,11 +1349,20 @@ async def health():
             "paddleocr_remote_reachable": remote_reachable,
             "paddleocr_remote_model_loaded": remote_model_loaded,
             "paddleocr_remote_authenticated": remote_authenticated,
+            "paddleocr_local_fallback_enabled": PADDLE_LOCAL_FALLBACK,
+            "paddleocr_local_model_loaded": local_paddle_model_loaded,
             "paddleocr_configured": PADDLE_OCR_OPT_IN or bool(PADDLEOCR_REMOTE_URL),
             "paddleocr_verified": False,
-            "paddleocr_status": ("ready_model_loaded_unverified" if paddle_enabled else remote_status if PADDLEOCR_REMOTE_URL else ("enabled_but_runtime_missing" if PADDLE_OCR_OPT_IN else "disabled")),
+            "paddleocr_status": (
+                "local_model_loaded_unverified" if local_paddle_model_loaded
+                else "local_runtime_available_unverified" if local_paddle_ready
+                else "worker_model_loaded_unverified" if remote_model_loaded and remote_authenticated
+                else remote_status if PADDLEOCR_REMOTE_URL
+                else "enabled_but_runtime_missing" if PADDLE_OCR_OPT_IN
+                else "disabled"
+            ),
             "paddleocr_opt_in": PADDLE_OCR_OPT_IN,
-            "hybrid_ocr_ready": paddle_enabled and "ara" in languages and "eng" in languages,
+            "hybrid_ocr_ready": "ara" in languages and "eng" in languages,
             "ai_available": bool(OPENAI_API_KEY),
             "ai_configured": bool(OPENAI_API_KEY),
             "ai_verified": False,
