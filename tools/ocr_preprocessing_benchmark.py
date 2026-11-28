@@ -52,6 +52,8 @@ def summarize(rows: list[dict]) -> list[dict]:
             "preprocessing": preprocessing,
             "samples": len(items),
             "failures": sum(bool(item["error"]) for item in items),
+            "empty_predictions": sum(not bool(item.get("prediction", "").strip()) for item in items),
+            "nonempty_predictions": sum(bool(item.get("prediction", "").strip()) for item in items),
             "mean_cer": round(sum(item["cer"] for item in items) / len(items), 4),
             "mean_wer": round(sum(item["wer"] for item in items) / len(items), 4),
             "mean_seconds": round(sum(item["seconds"] for item in items) / len(items), 3),
