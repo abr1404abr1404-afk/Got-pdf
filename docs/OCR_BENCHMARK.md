@@ -87,3 +87,10 @@ python tools/ocr_benchmark.py --manifest benchmarks/my-arabic-set/manifest.json 
 لتجربة مسارات محددة: `python tools/ocr_preprocessing_benchmark.py --manifest benchmarks/my-arabic-set/manifest.json --preprocessing production,clahe,adaptive --engines tesseract,paddleocr`
 
 يجب أن تحتوي مجموعة القياس على عينات مطبوعة ومختلطة ومنخفضة التباين ومزخرفة، مع نص مرجعي موثوق. لا نفعّل أفضل إعداد تلقائيًا إلا بعد فوزه على عينات متعددة دون تراجع ملحوظ في فئة أخرى.
+
+
+## محرك مرشح للمرحلة التالية: Surya OCR
+
+يوجد اختبار خارجي منشور بتاريخ 2026-10-07 على 44 صفحة عربية حقيقية (صور ومسوح ضوئية) سجّل CER قدره 3.9% لـ Surya 2 مقابل 19.7% لـ Tesseract 5 و33.5% لـ PaddleOCR PP-OCRv5 ضمن ذلك الاختبار. هذه النتائج ليست قياسًا على ملفات الفلقي، ولا تضمن النتيجة نفسها على ملفاتنا أو على إصدار أحدث؛ كما أن تشغيل Surya يحتاج خادم استدلال وموارد أعلى من حاوية Render المجانية. لذلك نضيفه إلى قائمة المرشحين للاختبار المنفصل، ولا نفعّله افتراضيًا قبل اختبار متكافئ على مجموعة الفلقي نفسها.
+
+المصدر والمنهجية: https://github.com/Antonhansel/arabic-ocr-bench وملخص النتائج: https://github.com/Antonhansel/arabic-ocr-bench/blob/main/results/2026-10-07-real-common/summary.md
