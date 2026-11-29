@@ -23,11 +23,21 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
     await page.locator("#pdfFillModal.on").waitFor({ state: "visible" });
     const rows = page.locator("#pdfFillFields .pdf-fill-row");
     if (await rows.count() !== 2) throw new Error("Expected two AcroForm fields; found " + await rows.count());
-
-    const data = {
-      applicant_name: "AUTO-FILL-VERIFIED",
-      agree_terms: true
-    };
+    const fieldMeta = await rows.evaluateAll(elements => elements.map(row => {
+      const input = row.querySelector("input,select");
+      return {
+        label: row.querySelector("label")?.textContent?.trim() || "",
+        name: input?.name || "",
+        type: input?.type || input?.tagName?.toLowerCase() || ""
+      };
+    }));
+    if (fieldMeta.some(field => !field.name)) {
+      throw new Error("Detected form fields without stable names: " + JSON.stringify(fieldMeta));
+    }
+    const data = Object.fromEntries(fieldMeta.map(field => [
+      field.name,
+      field.type === "checkbox" ? true : "AUTO-FILL-VERIFIED"
+    ]));
     await page.locator("#pdfFillImportFile").setInputFiles({
       name: "form-data.json",
       mimeType: "application/json",
@@ -74,7 +84,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
     const report = {
       status: "passed",
       fixture: "Authentic public Dubai legal PDF with two disposable AcroForm fields",
-      detected_fields: await rows.count(),
+      detected_fields: fieldMeta,
       json_fields_matched: 2,
       text_field_persisted: true,
       checkbox_imported: true,
