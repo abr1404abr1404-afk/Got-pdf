@@ -398,7 +398,17 @@ def create_ocr_docx(pages: list[dict]) -> bytes:
         paragraph_positions = []
         # Layout analysis assigns columns in reading order; within each column,
         # preserve top-to-bottom placement and use OCR boxes to approximate spacing.
-        if any(line.get("reading_order") is not None for line in lines):
+        layout_columns = int((page.get("layout") or {}).get("column_count", 0) or 0)
+        if layout_columns == 1:
+            # In a verified single-column page, geometric top-to-bottom order is
+            # more reliable than heuristic region ranks that can place headers
+            # or footers after the body. Keep RTL line text intact; only order lines.
+            lines.sort(key=lambda line: (
+                float((line.get("bbox") or [0, 0, 0, 0])[1]),
+                -float((line.get("bbox") or [0, 0, 0, 0])[0]) if direction == "rtl"
+                else float((line.get("bbox") or [0, 0, 0, 0])[0]),
+            ))
+        elif any(line.get("reading_order") is not None for line in lines):
             def reading_key(line):
                 try:
                     rank = int(line.get("reading_order"))
@@ -447,8 +457,15 @@ def create_ocr_docx(pages: list[dict]) -> bytes:
                         factor = max(0.0, (page_width_pt - 8) / max(1.0, left_gap + right_gap))
                         left_gap *= factor
                         right_gap *= factor
-                    paragraph.paragraph_format.left_indent = Pt(left_gap)
-                    paragraph.paragraph_format.right_indent = Pt(right_gap)
+                    # RTL lines are right-anchored: constrain the right edge but
+                    # let text expand leftward to avoid artificial wrapping inside
+                    # the measured glyph box. LTR lines use the mirrored rule.
+                    if direction == "rtl":
+                        paragraph.paragraph_format.left_indent = Pt(0)
+                        paragraph.paragraph_format.right_indent = Pt(right_gap)
+                    else:
+                        paragraph.paragraph_format.left_indent = Pt(left_gap)
+                        paragraph.paragraph_format.right_indent = Pt(0)
                 except (TypeError, ValueError, IndexError):
                     pass
             if direction == "rtl":
