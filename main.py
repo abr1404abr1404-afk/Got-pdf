@@ -478,24 +478,37 @@ def _merge_native_pdf_lines(lines: list[dict]) -> list[dict]:
     return sorted(merged, key=lambda item: int(item.get("reading_order", 0) or 0))
 
 
-def _native_pdf_page_is_simple(page, result: dict) -> bool:
-    """Conservative gate for the opt-in native DOCX route; reject structural pages."""
+def _native_pdf_page_simple_rejection_reasons(page, result: dict) -> list[str]:
+    """Explain why a page cannot safely use native text-to-DOCX reconstruction."""
+    reasons = []
     layout = result.get("layout") or {}
-    if int(layout.get("column_count", 1) or 1) > 1:
-        return False
+    try:
+        if int(layout.get("column_count", 1) or 1) > 1:
+            reasons.append("multiple_columns")
+    except (TypeError, ValueError):
+        reasons.append("unknown_column_layout")
     try:
         if page.get_images(full=True):
-            return False
+            reasons.append("embedded_images")
     except Exception:
-        return False
+        reasons.append("image_inspection_failed")
     try:
         if getattr(page.find_tables(), "tables", []):
-            return False
+            reasons.append("detected_tables")
     except Exception:
         # If table detection is unavailable or uncertain, prefer pdf2docx.
-        return False
+        reasons.append("table_inspection_failed")
     lines = result.get("lines") or []
-    return bool(lines) and all(line.get("bbox") and len(line["bbox"]) == 4 for line in lines)
+    if not lines:
+        reasons.append("no_text_lines")
+    elif any(not line.get("bbox") or len(line["bbox"]) != 4 for line in lines):
+        reasons.append("missing_line_geometry")
+    return reasons
+
+
+def _native_pdf_page_is_simple(page, result: dict) -> bool:
+    """Conservative gate for the opt-in native DOCX route; reject structural pages."""
+    return not _native_pdf_page_simple_rejection_reasons(page, result)
 
 
 def _native_pdf_column_split(page) -> float | None:
