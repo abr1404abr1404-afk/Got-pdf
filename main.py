@@ -340,6 +340,67 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
                     output = create_ocr_docx(native_column_pages)
                     return (output, "native-column-layout", "") if include_quality_text else (output, "native-column-layout")
 
+            # Experimental hybrid route: reconstruct searchable single-column pages
+            # from native PDF text, while recovering detected table geometry from a
+            # bounded page render. Reject the whole route if any page has another
+            # structural feature or table detection cannot be reproduced.
+            native_hybrid_enabled = os.getenv("PDF_DOCX_HYBRID_NATIVE_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
+            if native_hybrid_enabled:
+                hybrid_pages = []
+                hybrid_ok = True
+                for index in range(source.page_count):
+                    page = source.load_page(index)
+                    result = _native_pdf_page_result(page, scale)
+                    if result is None:
+                        hybrid_ok = False
+                        break
+                    reasons = _native_pdf_page_simple_rejection_reasons(page, result)
+                    if any(reason != "detected_tables" for reason in reasons):
+                        hybrid_ok = False
+                        break
+                    tables = []
+                    if "detected_tables" in reasons:
+                        width = max(1, math.ceil(page.rect.width * scale))
+                        height = max(1, math.ceil(page.rect.height * scale))
+                        try:
+                            validate_pixel_dimensions(width, height, MAX_RENDERED_PIXELS)
+                            pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+                            image = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
+                            if pix.n == 4:
+                                image = cv2.cvtColor(image, cv2.COLOR_RGBA2BGR)
+                            else:
+                                image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+                            tables = _detect_tables(image, result.get("lines") or [])
+                        except Exception:
+                            hybrid_ok = False
+                            break
+                        if not tables:
+                            hybrid_ok = False
+                            break
+                        result = attach_table_regions({**result, "tables": tables}, tables)
+                    hybrid_pages.append({
+                        "page": index + 1,
+                        "dpi": OCR_DPI,
+                        "page_width_pt": float(page.rect.width),
+                        "page_height_pt": float(page.rect.height),
+                        "image_width": int(result.get("image_width") or 0),
+                        "image_height": int(result.get("image_height") or 0),
+                        "direction": (result.get("layout") or {}).get("direction", "rtl"),
+                        "lines": _merge_native_pdf_lines(result.get("lines") or []),
+                        "tables": result.get("tables") or [],
+                        "images": [],
+                    })
+                if hybrid_ok and len(hybrid_pages) == source.page_count:
+                    source.close()
+                    output = create_ocr_docx(hybrid_pages)
+                    source_text = "\\n".join(
+                        str(line.get("text", "")).strip()
+                        for page_data in hybrid_pages
+                        for line in (page_data.get("lines") or [])
+                        if str(line.get("text", "")).strip()
+                    )
+                    return (output, "native-hybrid-layout", source_text) if include_quality_text else (output, "native-hybrid-layout")
+
             # Experimental and opt-in: only use native reconstruction when every
             # page is text-only, single-column, and confidently free of tables.
             native_simple_enabled = os.getenv("PDF_DOCX_NATIVE_SIMPLE_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
