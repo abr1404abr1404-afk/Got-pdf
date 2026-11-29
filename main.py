@@ -1546,17 +1546,62 @@ async def pdf_to_docx(request: Request, file: UploadFile = File(...), password: 
     _guard_expensive_request(request, "pdf-to-docx", client_limit=3, global_limit=8)
     data = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
     _check_size(data)
-    try:
-        output, conversion_engine, quality_source_text = await _run_cpu(_convert_pdf_to_docx_adaptive, data, password, True)
-    except PermissionError as exc:
-        raise HTTPException(403, str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
+    output = None
+    conversion_engine = ""
+    quality_source_text = ""
+    advanced_fallback = False
+    advanced_docx_engine = ""
+
+    # Prefer the dedicated document-understanding engine when it is configured
+    # and the source is an unencrypted PDF within the worker's page limit.
+    # Password-protected files stay on the local authenticated path: passwords
+    # are never forwarded to a remote inference service.
+    remote_eligible = False
+    if PADDLEOCR_VL_URL and not password:
+        try:
+            source_probe = pymupdf.open(stream=data, filetype="pdf")
+            remote_eligible = (
+                not source_probe.needs_pass
+                and 1 <= source_probe.page_count <= MAX_PDF_PAGES
+            )
+            source_probe.close()
+        except Exception:
+            remote_eligible = False
+
+    if remote_eligible:
+        try:
+            parsed, advanced_output = await parse_with_paddle_vl(
+                data, PADDLEOCR_VL_URL, 0, PADDLEOCR_VL_API_KEY,
+                export_docx=True, timeout_seconds=300,
+            )
+            if not advanced_output or not advanced_output.startswith(b"PK"):
+                raise PaddleVLError("لم ينتج محرك تحليل المستندات ملف Word صالحًا.")
+            output = advanced_output
+            conversion_engine = "paddleocr-vl-1.6"
+            quality_source_text = str(parsed.get("markdown") or "")
+            advanced_docx_engine = str(parsed.get("docx_engine") or "PaddleOCR-VL")
+        except (httpx.TimeoutException, httpx.HTTPStatusError, httpx.RequestError, PaddleVLError):
+            # Keep the existing converter as a transparent fallback so a
+            # temporary worker outage does not make PDF-to-Word unavailable.
+            advanced_fallback = True
+
+    if output is None:
+        try:
+            output, conversion_engine, quality_source_text = await _run_cpu(
+                _convert_pdf_to_docx_adaptive, data, password, True
+            )
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
     quality = await _run_cpu(analyze_pdf_docx_quality, data, output, quality_source_text or None)
     if conversion_engine == "ocr-layout":
         quality["analysis_status"] = "ocr_reconstructed"
     quality_headers = {
         "X-Conversion-Engine": conversion_engine,
+        "X-Conversion-Advanced-Fallback": "true" if advanced_fallback else "false",
+        "X-Conversion-Document-Engine": advanced_docx_engine or conversion_engine,
         "X-Conversion-Analysis": str(quality.get("analysis_status", "analysis_unavailable")),
         "X-Conversion-Text-Basis": str(quality.get("source_text_basis", "native-pdf")),
         "X-Conversion-Source-Words": str(quality.get("source_word_count", 0)),
