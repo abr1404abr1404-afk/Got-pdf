@@ -477,11 +477,13 @@ full_document_report = {
         and full_render.get("page_count") == source.page_count
         and sum(1 for item in full_hybrid_diagnostics if item["hybrid_page_accepted"]) == source.page_count
         and not any(not item["hybrid_page_accepted"] for item in full_hybrid_diagnostics)
-        and full_quality.get("output_table_count", 0) >= 2
+        # The authentic source pages 12 and 13 are ordinary Arabic prose,
+        # not tables. A correct converter must reject PyMuPDF's false positives.
+        and full_quality.get("output_table_count", 0) == 0
         and all(
             next((item for item in full_hybrid_diagnostics if item["page"] == page_number), {}).get("hybrid_page_accepted") is True
-            and next((item for item in full_hybrid_diagnostics if item["page"] == page_number), {}).get("detected_table_count", 0) >= 1
-            and next((item for item in full_hybrid_diagnostics if item["page"] == page_number), {}).get("table_detection_source") == "pymupdf-native-table"
+            and next((item for item in full_hybrid_diagnostics if item["page"] == page_number), {}).get("detected_table_count", 0) == 0
+            and next((item for item in full_hybrid_diagnostics if item["page"] == page_number), {}).get("table_detection_source") is None
             for page_number in (12, 13)
         )
         and full_structure.get("reading_sequence_order_preserved") is True
@@ -500,6 +502,10 @@ full_document_report = {
     "hybrid_page_diagnostics": full_hybrid_diagnostics,
     "hybrid_rejected_pages": [
         item for item in full_hybrid_diagnostics if not item["hybrid_page_accepted"]
+    ],
+    "unexpected_table_detection_pages": [
+        item for item in full_hybrid_diagnostics
+        if item["page"] in (12, 13) and item["detected_table_count"] > 0
     ],
     "hybrid_accepted_page_count": sum(
         1 for item in full_hybrid_diagnostics if item["hybrid_page_accepted"]
@@ -526,6 +532,9 @@ if full_document_report["status"] != "passed":
             "reading_sequence_cer": full_structure.get("reading_sequence_cer"),
             "reading_sequence_order_preserved": full_structure.get("reading_sequence_order_preserved"),
             "tables": full_quality.get("output_table_count"),
+            "page_12_13_table_candidates": [
+                item for item in full_hybrid_diagnostics if item["page"] in (12, 13)
+            ],
         }, ensure_ascii=False)
     )
 
