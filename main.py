@@ -331,7 +331,8 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
                         "image_height": int(result.get("image_height") or 0),
                         "direction": layout.get("direction", "rtl"),
                         "layout": layout,
-                        "preserve_positioning": True,
+                        "column_layout": True,
+                        "preserve_positioning": False,
                         "lines": _merge_native_pdf_lines(result.get("lines") or []),
                     })
                 if native_column_pages:
