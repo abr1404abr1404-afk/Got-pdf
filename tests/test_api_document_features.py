@@ -8,7 +8,8 @@ import io
 import json
 import re
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
+from docx import Document
 
 import httpx
 import pymupdf
@@ -307,6 +308,48 @@ class ApiDocumentFeatureTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(response.content.startswith(b"PK"))
         self.assertEqual(response.headers.get("x-conversion-engine"), "pdf2docx")
         self.assertIn("x-conversion-analysis", response.headers)
+
+    async def test_pdf_to_docx_prefers_configured_paddle_vl_engine(self):
+        word = Document()
+        word.add_paragraph("Alfalqi PDF API test")
+        word.add_paragraph("Public sample text")
+        buffer = io.BytesIO()
+        word.save(buffer)
+        parsed = {
+            "engine": "PaddleOCR-VL-1.6",
+            "page_count": 1,
+            "markdown": "Alfalqi PDF API test\n\nPublic sample text",
+            "docx_engine": "PaddleOCR-VL native DOCX",
+        }
+        with patch.object(main, "PADDLEOCR_VL_URL", "https://vl.example"), patch.object(
+            main, "parse_with_paddle_vl",
+            new=AsyncMock(return_value=(parsed, buffer.getvalue())),
+        ) as parser:
+            response = await self.client.post(
+                "/api/convert/pdf-to-docx", files=self.upload()
+            )
+
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        self.assertEqual(response.headers.get("x-conversion-engine"), "paddleocr-vl-1.6")
+        self.assertEqual(response.headers.get("x-conversion-document-engine"), "PaddleOCR-VL native DOCX")
+        self.assertEqual(response.headers.get("x-conversion-advanced-fallback"), "false")
+        self.assertTrue(response.content.startswith(b"PK"))
+        parser.assert_awaited_once()
+
+    async def test_pdf_to_docx_falls_back_when_paddle_vl_is_unavailable(self):
+        with patch.object(main, "PADDLEOCR_VL_URL", "https://vl.example"), patch.object(
+            main, "parse_with_paddle_vl",
+            new=AsyncMock(side_effect=httpx.ConnectError("worker unavailable")),
+        ) as parser:
+            response = await self.client.post(
+                "/api/convert/pdf-to-docx", files=self.upload()
+            )
+
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        self.assertEqual(response.headers.get("x-conversion-advanced-fallback"), "true")
+        self.assertEqual(response.headers.get("x-conversion-engine"), "pdf2docx")
+        self.assertTrue(response.content.startswith(b"PK"))
+        parser.assert_awaited_once()
 
 
 if __name__ == "__main__":
