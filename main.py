@@ -1171,8 +1171,46 @@ def _paddle_runtime_available() -> bool:
     return bool(PADDLE_OCR_OPT_IN and importlib.util.find_spec("paddleocr") and importlib.util.find_spec("paddle"))
 
 
+def _document_focus_crop(image: np.ndarray) -> tuple[np.ndarray, tuple[int, int] | None]:
+    """Crop dark viewer chrome around a clearly bounded bright document/poster.
+    Only activates for a large page-like region surrounded by darker UI.
+    """
+    height, width = image.shape[:2]
+    if min(height, width) < 240:
+        return image, None
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    threshold = int(np.clip(np.percentile(gray, 65), 120, 185))
+    mask = cv2.threshold(gray, threshold, 255, cv2.THRESH_BINARY)[1]
+    kernel_size = max(9, min(31, (min(height, width) // 18) | 1))
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (kernel_size, kernel_size))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    candidates = []
+    for contour in contours:
+        x, y, w, h = cv2.boundingRect(contour)
+        area_ratio = (w * h) / float(width * height)
+        aspect = w / float(max(1, h))
+        if area_ratio < 0.12 or w < width * 0.35 or h < height * 0.30:
+            continue
+        if not 0.30 <= aspect <= 1.65:
+            continue
+        if x <= width * 0.015 and y <= height * 0.015 and x + w >= width * 0.985 and y + h >= height * 0.985:
+            continue
+        candidates.append((w * h, x, y, w, h))
+    if not candidates:
+        return image, None
+    _, x, y, w, h = max(candidates)
+    pad_x, pad_y = max(2, int(w * 0.012)), max(2, int(h * 0.012))
+    x0, y0 = max(0, x - pad_x), max(0, y - pad_y)
+    x1, y1 = min(width, x + w + pad_x), min(height, y + h + pad_y)
+    if (x1 - x0) * (y1 - y0) < width * height * 0.12:
+        return image, None
+    return image[y0:y1, x0:x1].copy(), (x0, y0)
+
 def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None) -> dict:
-    prepared = _preprocess(image)
+    original_height, original_width = image.shape[:2]
+    focused_image, focus_offset = _document_focus_crop(image)
+    prepared = _preprocess(focused_image)
     remote_paddle_url = globals().get("PADDLEOCR_REMOTE_URL", "")
     mode = OCR_MODE if OCR_MODE in {"hybrid", "paddleocr", "tesseract"} else "hybrid"
     if engine_override:
@@ -1283,6 +1321,19 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
             line["visual_style"] = analyze_text_style(prepared, line.get("bbox", []), text=line.get("text", ""))
         except (ValueError, TypeError, cv2.error):
             line["visual_style"] = None
+    if focus_offset:
+        offset_x, offset_y = focus_offset
+        for line in merged:
+            box = line.get("bbox")
+            if isinstance(box, (list, tuple)) and len(box) == 4:
+                line["bbox"] = [int(box[0] + offset_x), int(box[1] + offset_y),
+                                int(box[2] + offset_x), int(box[3] + offset_y)]
+            for word in line.get("words", []):
+                word_box = word.get("bbox")
+                if isinstance(word_box, (list, tuple)) and len(word_box) == 4:
+                    word["bbox"] = [int(word_box[0] + offset_x), int(word_box[1] + offset_y),
+                                    int(word_box[2] + offset_x), int(word_box[3] + offset_y)]
+        w, h = original_width, original_height
     return {
         "engine": used,
         "image_width": w,
@@ -1291,6 +1342,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         "layout": {key: value for key, value in layout.items() if key != "lines"},
         "engines": {"paddleocr": {"available": paddle_error is None, "error": paddle_error},
                     "tesseract": {"available": tess_error is None, "error": tess_error}},
+        "document_focus_crop": bool(focus_offset),
     }
 
 
