@@ -50,8 +50,13 @@ try:
 except Exception:
     pass
 
+def _paddle_ocr_enabled(local_opt_in: bool, remote_url: str = "") -> bool:
+    """Allow PaddleOCR when explicitly enabled locally or when a private worker is configured."""
+    return bool(local_opt_in or str(remote_url or "").strip())
+
+
 def _resolve_ocr_mode(requested: str, paddle_opt_in: bool) -> str:
-    """Keep lightweight Tesseract as the safe default; enable Paddle only by explicit opt-in."""
+    """Keep lightweight Tesseract as the safe default; enable Paddle only by explicit opt-in or worker configuration."""
     value = str(requested or "tesseract").strip().lower()
     if value == "paddle":
         value = "paddleocr"
@@ -79,16 +84,19 @@ TESSERACT_RETRY_MAX_EDGE = min(1200, max(700, int(os.getenv("TESSERACT_RETRY_MAX
 OCR_MAX_IMAGE_EDGE = min(2400, max(900, int(os.getenv("OCR_MAX_IMAGE_EDGE", "1400"))))
 PDF_NATIVE_TEXT_MIN_CHARS = max(10, int(os.getenv("PDF_NATIVE_TEXT_MIN_CHARS", "30")))
 OCR_PREPROCESS_TARGET_EDGE = min(1600, max(800, int(os.getenv("OCR_PREPROCESS_TARGET_EDGE", "1000"))))
+PADDLEOCR_REMOTE_URL = os.getenv("PADDLEOCR_REMOTE_URL", "").strip().rstrip("/")
+PADDLEOCR_REMOTE_API_KEY = os.getenv("PADDLEOCR_REMOTE_API_KEY", "").strip()
 PADDLE_OCR_OPT_IN = os.getenv("ENABLE_PADDLE_OCR", "false").strip().lower() in {"1", "true", "yes", "on"}
-OCR_MODE = _resolve_ocr_mode(os.getenv("OCR_MODE", "tesseract"), PADDLE_OCR_OPT_IN)
+OCR_MODE = _resolve_ocr_mode(
+    os.getenv("OCR_MODE", "tesseract"),
+    _paddle_ocr_enabled(PADDLE_OCR_OPT_IN, PADDLEOCR_REMOTE_URL),
+)
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4.1-mini").strip()
 OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
 GOTENBERG_URL = os.getenv("GOTENBERG_URL", "").strip().rstrip("/")
 PADDLEOCR_VL_URL = os.getenv("PADDLEOCR_VL_URL", "").strip().rstrip("/")
 PADDLEOCR_VL_API_KEY = os.getenv("PADDLEOCR_VL_API_KEY", "").strip()
-PADDLEOCR_REMOTE_URL = os.getenv("PADDLEOCR_REMOTE_URL", "").strip().rstrip("/")
-PADDLEOCR_REMOTE_API_KEY = os.getenv("PADDLEOCR_REMOTE_API_KEY", "").strip()
 PADDLE_LOCAL_FALLBACK = os.getenv("PADDLE_LOCAL_FALLBACK", "false").strip().lower() in {"1", "true", "yes", "on"}
 MAX_CONVERTED_MB = min(100, max(1, int(os.getenv("MAX_CONVERTED_MB", "40"))))
 
