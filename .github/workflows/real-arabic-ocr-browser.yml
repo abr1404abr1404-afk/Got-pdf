@@ -85,6 +85,8 @@ jobs:
           path: |
             browser-ocr-e2e-results.json
             infographic-ocr-e2e-results.json
+            tests/e2e/artifacts/infographic-before-edit.png
+            tests/e2e/artifacts/infographic-after-edit.png
             button-audit-results.json
             tests/e2e/artifacts/real-pdf-to-docx-results.json
             tests/e2e/artifacts/*.docx
