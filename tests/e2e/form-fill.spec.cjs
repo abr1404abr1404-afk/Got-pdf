@@ -78,19 +78,21 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
       const page = await pdf.getPage(1);
       const content = await page.getTextContent();
       const text = content.items.map(item => item.str || "").join(" ");
-      let remainingFields = null;
+      let remainingFields = null, remainingFieldNames = [];
       try {
         const editable = await PDFLib.PDFDocument.load(data);
-        remainingFields = editable.getForm().getFields().length;
-      } catch (_) {}
-      return { pageCount: pdf.numPages, text, remainingFields };
+        const fields = editable.getForm().getFields();
+        remainingFields = fields.length;
+        remainingFieldNames = fields.map(field => field.getName());
+      } catch (error) { remainingFieldNames = ["inspection-error: " + error.message]; }
+      return { pageCount: pdf.numPages, text, remainingFields, remainingFieldNames };
     }, bytes.toString("base64"));
 
     if (!verified.text.includes("AUTO-FILL-VERIFIED")) {
       throw new Error("The saved PDF does not contain the imported text field value.");
     }
     if (verified.remainingFields !== 0) {
-      throw new Error("Form fields were not flattened into the saved PDF.");
+      throw new Error("Form fields were not flattened into the saved PDF: " + JSON.stringify(verified));
     }
     if (errors.length) throw new Error("Browser errors: " + errors.join(" | "));
 
