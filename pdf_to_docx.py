@@ -130,6 +130,7 @@ def create_ocr_docx(pages: list[dict]) -> bytes:
     """Rebuild editable Word paragraphs from OCR lines while retaining RTL, size and spacing cues."""
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.enum.section import WD_SECTION
     from docx.shared import Inches, Pt
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
@@ -148,10 +149,14 @@ def create_ocr_docx(pages: list[dict]) -> bytes:
     document.core_properties.author = "الفلقي PDF"
     for page_index, page in enumerate(pages):
         if page_index:
-            document.add_page_break()
+            # A page break inside one section cannot preserve different page sizes:
+            # Word applies the last section geometry to every page in that section.
+            # Use a new section per source page so mixed A4/Letter/legal PDFs stay sized.
+            section = document.add_section(WD_SECTION.NEW_PAGE)
+        else:
+            section = document.sections[-1]
         # Match the source PDF's physical page size when geometry is available.
         # This avoids silently rebuilding A4/legal pages on Word's default Letter canvas.
-        section = document.sections[-1]
         try:
             page_width_pt = float(page.get("page_width_pt", 0) or 0)
             page_height_pt = float(page.get("page_height_pt", 0) or 0)
