@@ -531,6 +531,40 @@ async function prep(blob){
   }catch(e){}
   return c;
 }
+function sampleOcrVisualStyle(sourceCanvas,box){
+  try{
+    const ctx=sourceCanvas.getContext("2d",{willReadFrequently:true}),W=sourceCanvas.width,H=sourceCanvas.height;
+    const x0=Math.max(0,Math.floor(box.x0)),y0=Math.max(0,Math.floor(box.y0));
+    const x1=Math.min(W,Math.ceil(box.x1)),y1=Math.min(H,Math.ceil(box.y1));
+    const bw=x1-x0,bh=y1-y0;if(bw<5||bh<5||bw*bh>180000)return null;
+    const pad=Math.max(2,Math.min(7,Math.round(Math.min(bw,bh)*.12)));
+    const sx=Math.max(0,x0-pad),sy=Math.max(0,y0-pad),ex=Math.min(W,x1+pad),ey=Math.min(H,y1+pad);
+    const data=ctx.getImageData(sx,sy,ex-sx,ey-sy).data,sw=ex-sx;
+    const border=[],inkBins=new Map();let inkCount=0,seen=0;
+    const median=a=>{if(!a.length)return 255;a.sort((x,y)=>x-y);return a[Math.floor(a.length/2)]};
+    const br=[],bg=[],bb=[];
+    for(let y=0;y<ey-sy;y+=2)for(let x=0;x<ex-sx;x+=2){
+      if(x>=pad&&x<pad+bw&&y>=pad&&y<pad+bh)continue;
+      const i=(y*sw+x)*4;br.push(data[i]);bg.push(data[i+1]);bb.push(data[i+2]);
+    }
+    const background=[median(br),median(bg),median(bb)];
+    let variance=0;for(let i=0;i<br.length;i+=Math.max(1,Math.floor(br.length/180))){variance+=Math.abs(br[i]-background[0])+Math.abs(bg[i]-background[1])+Math.abs(bb[i]-background[2])}
+    const borderSpread=variance/Math.max(1,Math.ceil(br.length/Math.max(1,Math.floor(br.length/180)))*3);
+    for(let y=pad;y<Math.min(pad+bh,ey-sy);y+=1)for(let x=pad;x<Math.min(pad+bw,ex-sx);x+=1){
+      const i=(y*sw+x)*4,r=data[i],g=data[i+1],b=data[i+2];
+      const distance=Math.hypot(r-background[0],g-background[1],b-background[2]);
+      if(distance<46)continue;
+      const key=[Math.round(r/16),Math.round(g/16),Math.round(b/16)].join(",");
+      const item=inkBins.get(key)||{count:0,r:0,g:0,b:0};item.count++;item.r+=r;item.g+=g;item.b+=b;inkBins.set(key,item);inkCount++;
+    }
+    if(!inkCount)return null;
+    const dominant=[...inkBins.values()].sort((a,b)=>b.count-a.count)[0];
+    const hex=values=>"#"+values.map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,"0")).join("");
+    return {ink_color:hex([dominant.r/dominant.count,dominant.g/dominant.count,dominant.b/dominant.count]),
+      background_color:hex(background),bold:inkCount/Math.max(1,bw*bh)>.14,
+      recommended_cleanup:borderSpread<12?"sampled_solid_fill":borderSpread<30?"inpaint_preview":"manual_review"};
+  }catch(error){return null}
+}
 function makeOcrLayoutTiles(source){
   const tiles=[];
   try{
@@ -711,6 +745,23 @@ window.imgOcr=async function(pg,lang,auto){
       }
       pg.tables=[];
     }
+    // Recover approximate ink/background styling from the original color image,
+    // not the grayscale OCR canvas. This guides Arabic overlay color and cleanup review.
+    try{
+      const decoded=await decode(pg.src.blob),styleCanvas=document.createElement("canvas");
+      styleCanvas.width=decoded.w;styleCanvas.height=decoded.h;
+      const styleContext=styleCanvas.getContext("2d",{willReadFrequently:true});
+      styleContext.drawImage(decoded.el,0,0,decoded.w,decoded.h);
+      const sourceX=decoded.w/Math.max(1,dw),sourceY=decoded.h/Math.max(1,dh);
+      raw.forEach(line=>{
+        const style=sampleOcrVisualStyle(styleCanvas,{
+          x0:(line.x0-ox)*sourceX,y0:(line.y0-oy)*sourceY,
+          x1:(line.x1-ox)*sourceX,y1:(line.y1-oy)*sourceY
+        });
+        if(style)line.style=style;
+      });
+      if(decoded.el&&typeof decoded.el.close==="function")decoded.el.close();
+    }catch(styleError){console.warn("OCR visual style sampling skipped",styleError)}
     const pageHeight=Math.max(1,Number(pg.src&&pg.src.dh)||Math.max(1,...raw.map(o=>o.y1||0)));
     const maxLineHeight=Math.max(110,pageHeight*.22);
     // Do not discard large poster headlines or lower-confidence decorative Arabic.
@@ -2696,7 +2747,7 @@ async function buildDet(wrap,pg,page,s){
         const mm=cx.measureText("Hgع");asc=mm.fontBoundingBoxAscent||asc;dsc=mm.fontBoundingBoxDescent||dsc;
       }catch(e2){}
       const off=(1.2*sz-(asc+dsc))/2+asc;
-      const bgc=sampleBg(wrap,g,W,top,bh),cimg=(await inpaintHi(page,g.l-1,top-1,g.r-g.l+2,bh+2,bgc))||inpaint(wrap,W,g.l-1,top-1,g.r-g.l+2,bh+2,bgc),o={x:(rtl?g.r:g.l)/W,an:rtl?"r":"l",y:(g.b-off)/H,t:text,f:fi,af:afi,c:(g.style&&g.style.ink_color)||sampleC(wrap,g,W,top,bh,bgc),b:isBold(page,g.fn)||/bold|black|heavy|demi|semibold/i.test(rn+" "+((tc.styles[g.fn]||{}).fontFamily||"")),s:sz,key,style:g.style||null,rtl,cover:{x:(g.l-1)/W,y:(top-1)/H,w:(g.r-g.l+2)/W,h:(bh+2)/H,bg:bgc,img:cimg},cleanupBBox:[g.l-1,top-1,g.r+1,top+bh+1],cleanupPageSize:[W,H],nativeFont:!ocr,ocrBoxW:(g.r-g.l)/W,ocrRTL:rtl,ocrBaseSize:sz};
+      const bgc=sampleBg(wrap,g,W,top,bh),cimg=(await inpaintHi(page,g.l-1,top-1,g.r-g.l+2,bh+2,bgc))||inpaint(wrap,W,g.l-1,top-1,g.r-g.l+2,bh+2,bgc),o={x:(rtl?g.r:g.l)/W,an:rtl?"r":"l",y:(g.b-off)/H,t:text,f:fi,af:afi,c:(g.style&&g.style.ink_color)||sampleC(wrap,g,W,top,bh,bgc),b:!!(g.style&&g.style.bold)||isBold(page,g.fn)||/bold|black|heavy|demi|semibold/i.test(rn+" "+((tc.styles[g.fn]||{}).fontFamily||"")),s:sz,key,style:g.style||null,rtl,cover:{x:(g.l-1)/W,y:(top-1)/H,w:(g.r-g.l+2)/W,h:(bh+2)/H,bg:bgc,img:cimg},cleanupBBox:[g.l-1,top-1,g.r+1,top+bh+1],cleanupPageSize:[W,H],nativeFont:!ocr,ocrBoxW:(g.r-g.l)/W,ocrRTL:rtl,ocrBaseSize:sz};
       pg.ov.push(o);d.remove();
       const el=mkOv(pg,o,s,wrap);wrap.append(el);el.focus();
     };
