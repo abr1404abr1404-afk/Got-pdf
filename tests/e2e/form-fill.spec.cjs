@@ -44,6 +44,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
       field.name,
       field.type === "checkbox" ? true : "AUTO-FILL-VERIFIED"
     ]));
+    await page.locator("#pdfFillImportBtn").click();
     await page.locator("#pdfFillImportFile").setInputFiles({
       name: "form-data.json",
       mimeType: "application/json",
