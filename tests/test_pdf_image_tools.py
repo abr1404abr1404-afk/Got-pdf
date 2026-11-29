@@ -574,6 +574,20 @@ class PdfImageToolsTests(unittest.TestCase):
             self.assertTrue(result[0].search_for("أهلا"))
             self.assertNotIn("مرحبا بالعالم", output_text)
             self.assertNotEqual(original_pix.samples, output_pix.samples)
+            replacement_images = result[0].get_image_info(xrefs=True)
+            self.assertTrue(replacement_images, "Visible replacement artwork must be embedded")
+            art = replacement_images[-1]
+            art_rect = pymupdf.Rect(art["bbox"])
+            source_rect = pymupdf.Rect(
+                target["rect"][0] * result[0].rect.width,
+                target["rect"][1] * result[0].rect.height,
+                target["rect"][2] * result[0].rect.width,
+                target["rect"][3] * result[0].rect.height,
+            )
+            for actual, expected in zip(art_rect, source_rect):
+                self.assertAlmostEqual(actual, expected, delta=0.06)
+            self.assertAlmostEqual(art["width"] / art_rect.width, 4, delta=0.08)
+            self.assertAlmostEqual(art["height"] / art_rect.height, 4, delta=0.08)
         with pymupdf.open(stream=source, filetype="pdf") as original:
             self.assertEqual(original_text, original[0].get_text())
 
