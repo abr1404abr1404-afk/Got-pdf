@@ -9,6 +9,15 @@ on:
       - "pdf_image_tools.py"
       - "Dockerfile.free"
       - "render.yaml"
+      - "index.html"
+      - "experience-toolbar.js"
+      - "tests/e2e/**"
+      - "tests/test_api_document_features.py"
+      - "tests/test_pdf_image_tools.py"
+      - "tests/test_pdf_to_docx.py"
+      - "tests/test_redaction.py"
+      - "tests/test_pdf_compression.py"
+      - "tests/test_document_export.py"
       - ".github/workflows/live-feature-benchmark.yml"
   workflow_dispatch:
 permissions:
