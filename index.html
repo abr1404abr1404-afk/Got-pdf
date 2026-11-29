@@ -4347,7 +4347,23 @@ document.addEventListener("click",event=>{
   const id=(nested&&nested.id)||control.id;
   const item=MENU.find(([key])=>key===id);
   const description=(item&&item[2])||control.getAttribute("title")||control.getAttribute("aria-label");
-  if(description)showToolHint(description);
+  if(description){
+    // Show the undo button's explanation only on its first use, including after reloads.
+    if(id==="ud"){
+      const hintKey="alfalqi-tool-hints-seen-v1";
+      try{
+        const seen=JSON.parse(localStorage.getItem(hintKey)||"[]");
+        if(Array.isArray(seen)&&seen.includes("ud"))return;
+        const next=Array.isArray(seen)?seen:["ud"];
+        if(!next.includes("ud"))next.push("ud");
+        localStorage.setItem(hintKey,JSON.stringify(next));
+      }catch(error){
+        if(control.dataset.toolHintShown==="1")return;
+        control.dataset.toolHintShown="1";
+      }
+    }
+    showToolHint(description);
+  }
 });
 function buildMenu(){const box=document.getElementById("mnl");if(box.dataset.built)return;box.dataset.built="1";MENU.forEach(([id,t,d])=>{let el=document.getElementById(id);if(el&&el.tagName==="INPUT")el=el.closest("label")||el;const sv=el&&el.querySelector("svg"),row=document.createElement("div");row.className="mrow2";const mi=document.createElement("span");mi.className="mi";if(sv)mi.append(sv.cloneNode(true));const bd=document.createElement("div"),b=document.createElement("b"),de=document.createElement("div");b.textContent=t;de.className="mdesc";de.textContent=d;bd.append(b,de);row.append(mi,bd);box.append(row)});const z=document.createElement("div");z.className="mrow2";z.innerHTML='<span class="mi">±</span><div><b>تكبير / تصغير</b><div class="mdesc">زرّا + و − أو القرص بإصبعين على الملف فقط (دون تكبير البرنامج).</div></div>';box.append(z)}
 $("mnb").onclick=()=>{buildMenu();const menu=$("mnm"),open=!menu.classList.contains("on");menu.classList.toggle("on",open);$("mnb").setAttribute("aria-expanded",String(open));};
