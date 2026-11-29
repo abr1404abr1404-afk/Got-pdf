@@ -420,10 +420,18 @@ full_render = render_docx_metrics(full_docx, source[0])
 full_structure = docx_structure_metrics(full_docx, full_reference)
 (OUT / "real-dubai-law-full-document-candidate.docx").write_bytes(full_docx)
 full_document_report = {
+    # A full-document pass requires pagination, text completeness and reading order.
+    # Keep a warning when any one of these gates fails; do not silently bless a
+    # visually plausible DOCX whose text sequence is scrambled.
     "status": "passed" if (
         full_quality.get("text_coverage_percent", 0) >= 95
         and full_render.get("page_count") == source.page_count
+        and full_structure.get("reading_sequence_order_preserved") is True
+        and (full_structure.get("reading_sequence_cer") is not None)
+        and full_structure.get("reading_sequence_cer") <= 0.10
     ) else "quality_warning",
+    "requested_experiment": "native-hybrid-pages",
+    "hybrid_native_pages_enabled": True,
     "engine": full_response.headers.get("X-Conversion-Engine", "unknown"),
     "source_page_count": source.page_count,
     "native_simple_page_gate": {
