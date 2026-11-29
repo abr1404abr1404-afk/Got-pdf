@@ -401,7 +401,7 @@ for page_index in range(source.page_count):
             if page_result is not None else None
         ),
     })
-with patch.dict(os.environ, {"PDF_DOCX_NATIVE_SIMPLE_PAGES": "true"}):
+with patch.dict(os.environ, {"PDF_DOCX_HYBRID_NATIVE_PAGES": "true", "PDF_DOCX_NATIVE_SIMPLE_PAGES": "false"}):
     with TestClient(main.app) as client:
         full_response = client.post(
             "/api/convert/pdf-to-docx",
@@ -451,7 +451,7 @@ report = {
     "native_layout_candidate": native_layout_candidate,
     "native_merged_candidate": native_merged_candidate,
     "native_words_candidate": native_words_candidate,
-    "full_document_native_simple_experiment": full_document_report,
+    "full_document_native_hybrid_experiment": full_document_report,
     "formatted_pdf_to_docx": {
         "status": "passed" if native_quality.get("text_coverage_percent", 0) >= 95 and native_docx_render.get("page_count") == source.page_count else "quality_warning",
         "engine": native_engine,
