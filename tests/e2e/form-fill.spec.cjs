@@ -56,12 +56,19 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
     await page.locator("#pdfFillModal.on").waitFor({ state: "hidden" });
     await page.locator("#hybrid-tab-file").click();
 
-    const downloadPromise = page.waitForEvent("download");
+    // Normal browser mode exposes the generated PDF through the save sheet.
+    // The host-only downloads bridge is not present in the CI browser.
     await page.locator("#save").click();
-    const download = await downloadPromise;
-    const savedPath = await download.path();
-    if (!savedPath) throw new Error("The saved PDF download has no local file.");
-    const bytes = fs.readFileSync(savedPath);
+    await page.locator("#rdm.on").waitFor({ state: "visible" });
+    const savedName = await page.locator("#rdd").getAttribute("download");
+    const savedArray = await page.evaluate(async () => {
+      const link = document.querySelector("#rdd");
+      if (!link?.href?.startsWith("blob:")) throw new Error("The save sheet did not expose a PDF Blob URL.");
+      const response = await fetch(link.href);
+      if (!response.ok) throw new Error("Could not read the prepared PDF Blob.");
+      return Array.from(new Uint8Array(await response.arrayBuffer()));
+    });
+    const bytes = Buffer.from(savedArray);
     if (bytes.subarray(0, 5).toString("ascii") !== "%PDF-") throw new Error("Saved output is not a PDF.");
 
     const verified = await page.evaluate(async base64 => {
@@ -97,7 +104,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
       fields_flattened: verified.remainingFields === 0,
       saved_pdf_valid: true,
       page_count: verified.pageCount,
-      download_name: download.suggestedFilename(),
+      download_name: savedName,
       browser_errors: errors
     };
     fs.writeFileSync("form-fill-e2e-results.json", JSON.stringify(report, null, 2));
