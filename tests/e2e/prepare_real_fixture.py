@@ -8,6 +8,31 @@ import pymupdf
 URL = "https://dlp.dubai.gov.ae/Legislation%20Ar%20Reference/2025/%D9%82%D8%A7%D9%86%D9%88%D9%86%20%D8%B1%D9%82%D9%85%20(7)%20%D9%84%D8%B3%D9%86%D8%A9%202025%20%D8%A8%D8%B4%D8%A3%D9%86%20%D8%AA%D9%86%D8%B8%D9%8A%D9%85%20%D9%85%D8%B2%D8%A7%D9%88%D9%84%D8%A9%20%D8%A3%D9%86%D8%B4%D8%B7%D8%A9%20%D8%A7%D9%84%D9%85%D9%82%D8%A7%D9%88%D9%84%D8%A7%D8%AA.pdf"
 OUT = Path("tests/e2e/fixtures")
 OUT.mkdir(parents=True, exist_ok=True)
+
+# Authentic handwritten Arabic page from the public Muharaf research dataset.
+# Keep its paired transcription as ground truth for character error rate.
+MUHARAF_ROWS = "https://datasets-server.huggingface.co/rows?dataset=TheRealOKAI%2Fmuharaf-public-pages&config=default&split=train&offset=0&length=1"
+rows_response = requests.get(MUHARAF_ROWS, timeout=(20, 120), headers={"User-Agent": "GotPDF-handwriting-ocr-test/1.0"})
+rows_response.raise_for_status()
+rows = rows_response.json().get("rows") or []
+if not rows:
+    raise RuntimeError("Muharaf public dataset returned no handwritten rows")
+row = rows[0].get("row", {})
+image_info = row.get("image") or {}
+image_url = image_info.get("src") or image_info.get("url")
+if not image_url:
+    raise RuntimeError("Muharaf row did not include a downloadable image URL")
+image_response = requests.get(image_url, timeout=(20, 180), headers={"User-Agent": "GotPDF-handwriting-ocr-test/1.0"})
+image_response.raise_for_status()
+from PIL import Image
+from io import BytesIO
+handwriting_path = OUT / "real-muharaf-handwriting.png"
+with Image.open(BytesIO(image_response.content)) as handwritten:
+    handwritten.convert("RGB").save(handwriting_path, format="PNG")
+handwriting_reference = str(row.get("text") or "").strip()
+if len(handwriting_reference) < 8:
+    raise RuntimeError("Muharaf sample has no usable paired transcription")
+(OUT / "real-muharaf-handwriting.txt").write_text(handwriting_reference, encoding="utf-8")
 response = requests.get(URL, timeout=(20, 180), headers={"User-Agent": "GotPDF-browser-ocr-test/1.0"})
 response.raise_for_status()
 pdf_path = OUT / "real-dubai-law.pdf"
@@ -30,6 +55,13 @@ manifest = {
         "reference": page.get_text("text"),
         "category": "printed_legal",
         "language": "ara"
+    }, {
+        "id": "muharaf-real-handwritten-arabic-page",
+        "image": "real-muharaf-handwriting.png",
+        "reference": handwriting_reference,
+        "category": "handwritten_manuscript",
+        "language": "ara",
+        "source": "TheRealOKAI/muharaf-public-pages"
     }]
 }
 (OUT / "ocr-ground-truth-manifest.json").write_text(
