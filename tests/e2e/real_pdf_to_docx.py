@@ -409,6 +409,7 @@ for page_index in range(source.page_count):
     hybrid_reason = None
     detected_table_count = 0
     table_detection_error = None
+    table_detection_source = None
     if page_result is None:
         hybrid_reason = "native_text_unavailable"
     elif any(reason != "detected_tables" for reason in rejection_reasons):
@@ -417,19 +418,26 @@ for page_index in range(source.page_count):
         )
     elif "detected_tables" in rejection_reasons:
         try:
-            render_width = max(1, math.ceil(page.rect.width * native_scale))
-            render_height = max(1, math.ceil(page.rect.height * native_scale))
-            main.validate_pixel_dimensions(render_width, render_height, main.MAX_RENDERED_PIXELS)
-            pix = page.get_pixmap(matrix=main.pymupdf.Matrix(native_scale, native_scale), alpha=False)
-            pixels = main.np.frombuffer(pix.samples, dtype=main.np.uint8).reshape(pix.height, pix.width, pix.n)
-            if pix.n == 4:
-                rendered = main.cv2.cvtColor(pixels, main.cv2.COLOR_RGBA2BGR)
+            native_tables = main._native_pdf_extract_tables(page, native_scale)
+            detected_table_count = len(native_tables or [])
+            if detected_table_count:
+                table_detection_source = "pymupdf-native-table"
             else:
-                rendered = main.cv2.cvtColor(pixels, main.cv2.COLOR_RGB2BGR)
-            detected_tables = main._detect_tables(rendered, page_result.get("lines") or [])
-            detected_table_count = len(detected_tables or [])
+                render_width = max(1, math.ceil(page.rect.width * native_scale))
+                render_height = max(1, math.ceil(page.rect.height * native_scale))
+                main.validate_pixel_dimensions(render_width, render_height, main.MAX_RENDERED_PIXELS)
+                pix = page.get_pixmap(matrix=main.pymupdf.Matrix(native_scale, native_scale), alpha=False)
+                pixels = main.np.frombuffer(pix.samples, dtype=main.np.uint8).reshape(pix.height, pix.width, pix.n)
+                if pix.n == 4:
+                    rendered = main.cv2.cvtColor(pixels, main.cv2.COLOR_RGBA2BGR)
+                else:
+                    rendered = main.cv2.cvtColor(pixels, main.cv2.COLOR_RGB2BGR)
+                detected_tables = main._detect_tables(rendered, page_result.get("lines") or [])
+                detected_table_count = len(detected_tables or [])
+                if detected_table_count:
+                    table_detection_source = "opencv-raster-fallback"
             if not detected_table_count:
-                hybrid_reason = "table_detector_found_no_regions"
+                hybrid_reason = "native_and_raster_table_detection_found_no_regions"
         except Exception as exc:
             table_detection_error = f"{type(exc).__name__}: {exc}"
             hybrid_reason = "table_detection_exception"
@@ -438,6 +446,7 @@ for page_index in range(source.page_count):
         "hybrid_page_accepted": hybrid_reason is None,
         "hybrid_rejection_reason": hybrid_reason,
         "detected_table_count": detected_table_count,
+        "table_detection_source": table_detection_source,
         "table_detection_error": table_detection_error,
     })
 with patch.dict(os.environ, {"PDF_DOCX_HYBRID_NATIVE_PAGES": "true", "PDF_DOCX_NATIVE_SIMPLE_PAGES": "false"}):
