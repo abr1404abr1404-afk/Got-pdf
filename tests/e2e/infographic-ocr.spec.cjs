@@ -52,12 +52,15 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     if(rgb.length<3||rgb[1]<=rgb[0]||rgb[1]<=rgb[2])
       throw new Error("Original image ink color was not preserved in the OCR replacement style: "+sampledInk);
     fs.mkdirSync("tests/e2e/artifacts",{recursive:true});
-    const beforeBox=await firstOverlay.evaluate(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}});
+    // Compare overlay geometry in page coordinates, not viewport coordinates.
+    // Focusing contentEditable may scroll the document to reveal the caret; that
+    // changes getBoundingClientRect().y even though the overlay did not move.
+    const beforeBox=await firstOverlay.evaluate(el=>{const r=el.getBoundingClientRect(),p=el.closest(".wrap").getBoundingClientRect();return {x:r.x-p.x,y:r.y-p.y,width:r.width,height:r.height}});
     await firstOverlay.screenshot({path:"tests/e2e/artifacts/infographic-before-edit.png"});
     await firstOverlay.locator('.tb button[aria-label="تعديل النص"]').click();
     const editable=firstOverlay.locator(".t");
     await editable.fill("تقرير استراتيجية الواتساب المعدل");
-    const afterBox=await firstOverlay.evaluate(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}});
+    const afterBox=await firstOverlay.evaluate(el=>{const r=el.getBoundingClientRect(),p=el.closest(".wrap").getBoundingClientRect();return {x:r.x-p.x,y:r.y-p.y,width:r.width,height:r.height}});
     const editedText=await editable.textContent();
     const afterInk=await editable.evaluate(el=>getComputedStyle(el).color);
     if(!editedText.includes("المعدل"))throw new Error("OCR replacement text was not applied to the overlay");
