@@ -21,8 +21,8 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
       ctx.fillStyle="#f4faf9";ctx.fillRect(0,0,720,1080);
       ctx.fillStyle="#087f72";ctx.fillRect(0,0,720,150);
       ctx.fillStyle="#ffffff";ctx.font="bold 46px Arial";ctx.textAlign="center";ctx.direction="rtl";
-      ctx.fillText("تقرير الاستراتيجية التعليمية",360,92);
-      const labels=["الفئة المستهدفة","آلية التنفيذ","الأثر التعليمي","الشواهد التنفيذية","خطة التواصل","قياس النتائج"];
+      ctx.fillText("تقرير استراتيجية الواتساب",360,92);
+      const labels=["الفئة المستهدفة","الهدف","آلية التنفيذ","الأثر التعليمي","الشواهد التنفيذية","استراتيجية الواتساب للتواصل والتعزيز التعليمي"];
       labels.forEach((label,index)=>{
         const col=index%2,row=Math.floor(index/2);
         const x=35+col*350,y=190+row*285;
@@ -44,8 +44,12 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await review.waitFor({state:"visible"});
     const extracted=await review.inputValue();
     const arabicChars=(extracted.match(/[\u0600-\u06ff]/g)||[]).length;
-    if(detectedLines<4||arabicChars<30)
-      throw new Error("Infographic ROI OCR returned too little text: "+JSON.stringify({detectedLines,arabicChars,extracted}));
+    const normalize=value=>(value||"").normalize("NFC").replace(/[\u064B-\u065F\u0670\u0640]/g,"").replace(/\s+/g,"");
+    const anchors=fs.readFileSync("tests/e2e/fixtures/user-arabic-infographic-reference.txt","utf8")
+      .split(/\r?\n/).filter(line=>line.startsWith("- ")).map(line=>line.slice(2).trim());
+    const matchedAnchors=anchors.filter(anchor=>normalize(extracted).includes(normalize(anchor)));
+    if(detectedLines<4||arabicChars<30||matchedAnchors.length<3)
+      throw new Error("Infographic ROI OCR returned too little verified text: "+JSON.stringify({detectedLines,arabicChars,matchedAnchors,extracted}));
     const changed=extracted+" [ROI-EDIT-VERIFIED]";
     await review.fill(changed);
     await page.locator("#ocrReviewSave").click();
@@ -54,7 +58,7 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     if(!persisted.includes("[ROI-EDIT-VERIFIED]"))throw new Error("Infographic OCR edit did not persist");
     const report={status:"passed",fixture:"deterministic six-card Arabic infographic generated in browser",
       detected_lines:detectedLines,extracted_chars:extracted.length,arabic_chars:arabicChars,
-      review_edit_persisted:true,extracted_text:extracted.slice(0,5000)};
+      review_edit_persisted:true,matched_reference_anchors:matchedAnchors,extracted_text:extracted.slice(0,5000)};
     fs.writeFileSync("infographic-ocr-e2e-results.json",JSON.stringify(report,null,2));
     console.log(JSON.stringify(report,null,2));
   } finally { await browser.close(); }
