@@ -19,8 +19,8 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
       canvas.width=720;canvas.height=1080;
       const ctx=canvas.getContext("2d");
       ctx.fillStyle="#f4faf9";ctx.fillRect(0,0,720,1080);
-      ctx.fillStyle="#087f72";ctx.fillRect(0,0,720,150);
-      ctx.fillStyle="#ffffff";ctx.font="bold 46px Arial";ctx.textAlign="center";ctx.direction="rtl";
+      ctx.fillStyle="#ffffff";ctx.fillRect(0,0,720,150);
+      ctx.fillStyle="#087f72";ctx.font="bold 46px Arial";ctx.textAlign="center";ctx.direction="rtl";
       ctx.fillText("تقرير استراتيجية الواتساب",360,92);
       const labels=["الفئة المستهدفة","الهدف","آلية التنفيذ","الأثر التعليمي","الشواهد التنفيذية","استراتيجية الواتساب للتواصل والتعزيز التعليمي"];
       labels.forEach((label,index)=>{
@@ -39,6 +39,13 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await page.locator("#focr").setInputFiles({name:"arabic-infographic-layout-test.png",mimeType:"image/png",buffer});
     await page.getByRole("button",{name:"مراجعة النص"}).first().waitFor({state:"visible",timeout:180000});
     const detectedLines=await page.locator(".det").count();
+    await page.locator(".det").first().click();
+    const firstOverlay=page.locator(".ov.ocr-line").first();
+    await firstOverlay.waitFor({state:"visible"});
+    const sampledInk=await firstOverlay.locator(".t").evaluate(el=>getComputedStyle(el).color);
+    const rgb=sampledInk.match(/\\d+/g)?.map(Number)||[];
+    if(rgb.length<3||rgb[1]<=rgb[0]||rgb[1]<=rgb[2])
+      throw new Error("Original image ink color was not preserved in the OCR replacement style: "+sampledInk);
     await page.getByRole("button",{name:"مراجعة النص"}).first().click();
     const review=page.locator("#ocrReviewText");
     await review.waitFor({state:"visible"});
@@ -58,7 +65,7 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     if(!persisted.includes("[ROI-EDIT-VERIFIED]"))throw new Error("Infographic OCR edit did not persist");
     const report={status:"passed",fixture:"deterministic six-card Arabic infographic generated in browser",
       detected_lines:detectedLines,extracted_chars:extracted.length,arabic_chars:arabicChars,
-      review_edit_persisted:true,matched_reference_anchors:matchedAnchors,extracted_text:extracted.slice(0,5000)};
+      review_edit_persisted:true,sampled_ink_color:sampledInk,matched_reference_anchors:matchedAnchors,extracted_text:extracted.slice(0,5000)};
     fs.writeFileSync("infographic-ocr-e2e-results.json",JSON.stringify(report,null,2));
     console.log(JSON.stringify(report,null,2));
   } finally { await browser.close(); }
