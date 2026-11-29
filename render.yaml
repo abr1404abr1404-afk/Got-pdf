@@ -45,8 +45,10 @@ services:
       - key: PDF_NATIVE_TEXT_MIN_CHARS
         value: "30"
       # The free Docker image intentionally excludes PyTorch/PaddleOCR to stay within its memory budget.
+      # Hybrid remains Tesseract-only until a remote Paddle worker URL is configured.
+      # Adding PADDLEOCR_REMOTE_URL + PADDLEOCR_REMOTE_API_KEY in Render enables remote Paddle.
       - key: OCR_MODE
-        value: tesseract
+        value: hybrid
       - key: ENABLE_PADDLE_OCR
         value: "false"
       - key: CORS_ORIGINS
