@@ -531,6 +531,41 @@ async function prep(blob){
   }catch(e){}
   return c;
 }
+function makeOcrRecoveryVariants(source){
+  const variants=[];
+  try{
+    const w=source.width,h=source.height;
+    if(!w||!h||w*h>6500000)return variants;
+    const original=source.getContext("2d",{willReadFrequently:true}).getImageData(0,0,w,h);
+    const pixels=original.data,hist=new Uint32Array(256);
+    for(let i=0;i<pixels.length;i+=4)hist[pixels[i]]++;
+    const total=w*h;let sum=0;
+    for(let i=0;i<256;i++)sum+=i*hist[i];
+    let background=0,backgroundSum=0,best=-1,threshold=170;
+    for(let i=0;i<256;i++){
+      background+=hist[i];if(!background)continue;
+      const foreground=total-background;if(!foreground)break;
+      backgroundSum+=i*hist[i];
+      const meanBackground=backgroundSum/background;
+      const meanForeground=(sum-backgroundSum)/foreground;
+      const between=background*foreground*(meanBackground-meanForeground)**2;
+      if(between>best){best=between;threshold=i}
+    }
+    const binary=document.createElement("canvas");binary.width=w;binary.height=h;
+    const bg=binary.getContext("2d",{willReadFrequently:true});
+    const out=bg.createImageData(w,h);
+    for(let i=0;i<pixels.length;i+=4){
+      const v=pixels[i]>threshold?255:0;
+      out.data[i]=out.data[i+1]=out.data[i+2]=v;out.data[i+3]=255;
+    }
+    bg.putImageData(out,0,0);
+    variants.push({canvas:binary,mode:11});
+    const sharp=document.createElement("canvas");sharp.width=w;sharp.height=h;
+    const sg=sharp.getContext("2d");sg.filter="contrast(1.28)";sg.drawImage(source,0,0);
+    variants.push({canvas:sharp,mode:11});
+  }catch(error){console.warn("OCR recovery preprocessing skipped",error)}
+  return variants;
+}
 window.addEventListener("pagehide",()=>{const cached=window.__alfalqiTessWorker;window.__alfalqiTessWorker=null;if(cached&&cached.worker){try{cached.worker.terminate()}catch(e){}}},{once:true});
 window.imgOcr=async function(pg,lang,auto){
   if(window.ocrBusy)return toast("يوجد تحليل جارٍ، انتظر حتى ينتهي.");
@@ -605,9 +640,20 @@ window.imgOcr=async function(pg,lang,auto){
         await w.setParameters({preserve_interword_spaces:"1",user_defined_dpi:"300",tessedit_pageseg_mode:"11",textord_heavy_nr:"1",textord_min_linesize:"2.5"});
         const sparse=await w.recognize(c);
         addLines(sparse.data);
-        // Posters and infographics often contain isolated headings inside colored cards.
-        // PSM 11 handles sparse text; supplement it with PSM 6 when few lines are found.
-        if(raw.length<18){
+        // Small infographic labels are easily lost by one global threshold.
+        // Compare bounded Otsu and contrast-enhanced passes at identical coordinates.
+        const meanConfidence=()=>raw.length?raw.reduce((n,line)=>n+line.c,0)/raw.length:0;
+        const recovery=makeOcrRecoveryVariants(c);
+        if(raw.length<45||meanConfidence()<76){
+          for(const variant of recovery){
+            await w.setParameters({preserve_interword_spaces:"1",user_defined_dpi:"300",tessedit_pageseg_mode:String(variant.mode),textord_heavy_nr:"1"});
+            const candidate=await w.recognize(variant.canvas);
+            addLines(candidate.data);
+          }
+        }
+        // PSM 6 is a final bounded pass for compact text blocks, while PSM 11
+        // remains the primary mode for sparse posters and mixed infographic cards.
+        if(raw.length<18||meanConfidence()<48){
           await w.setParameters({preserve_interword_spaces:"1",user_defined_dpi:"300",tessedit_pageseg_mode:"6",textord_heavy_nr:"1"});
           const block=await w.recognize(c);
           addLines(block.data);
