@@ -535,24 +535,23 @@ function makeOcrLayoutTiles(source){
   const tiles=[];
   try{
     const width=source.width,height=source.height;
-    // A portrait page/poster is often a collection of independent cards.
-    // Reading the whole canvas as one sparse page makes small card text disappear.
+    // Infographic headings and card rows span the page width. Horizontal
+    // strips preserve each row's reading context better than splitting cards
+    // into narrow columns, especially for connected Arabic letterforms.
     if(!width||!height||height/width<1.18||width*height>9000000||width<360||height<520)return tiles;
-    const columns=2,rows=3,overlapX=Math.round(width*.035),overlapY=Math.round(height*.025);
-    const scale=Math.min(1.5,Math.max(1.15,1200/Math.max(1,Math.ceil(height/rows))));
-    for(let row=0;row<rows;row++)for(let column=0;column<columns;column++){
-      const left=Math.max(0,Math.floor(column*width/columns)- (column?overlapX:0));
-      const top=Math.max(0,Math.floor(row*height/rows)- (row?overlapY:0));
-      const right=Math.min(width,Math.ceil((column+1)*width/columns)+(column<columns-1?overlapX:0));
+    const rows=3,overlapY=Math.round(height*.025);
+    const scale=Math.min(1.5,Math.max(1.2,1200/Math.max(1,Math.ceil(height/rows))));
+    for(let row=0;row<rows;row++){
+      const top=Math.max(0,Math.floor(row*height/rows)-(row?overlapY:0));
       const bottom=Math.min(height,Math.ceil((row+1)*height/rows)+(row<rows-1?overlapY:0));
-      const sw=right-left,sh=bottom-top;
-      if(sw<120||sh<120)continue;
+      const sh=bottom-top;
+      if(sh<120)continue;
       const canvas=document.createElement("canvas");
-      canvas.width=Math.round(sw*scale);canvas.height=Math.round(sh*scale);
+      canvas.width=Math.round(width*scale);canvas.height=Math.round(sh*scale);
       const ctx=canvas.getContext("2d");
       ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
-      ctx.drawImage(source,left,top,sw,sh,0,0,canvas.width,canvas.height);
-      tiles.push({canvas,x:left,y:top,inverseScale:1/scale,row,column});
+      ctx.drawImage(source,0,top,width,sh,0,0,canvas.width,canvas.height);
+      tiles.push({canvas,x:0,y:top,inverseScale:1/scale,row});
     }
   }catch(error){console.warn("OCR layout tiles skipped",error)}
   return tiles;
@@ -696,8 +695,12 @@ window.imgOcr=async function(pg,lang,auto){
           for(const tile of layoutTiles){
             await w.setParameters({preserve_interword_spaces:"1",user_defined_dpi:"300",
               tessedit_pageseg_mode:"6",textord_heavy_nr:"1",textord_min_linesize:"1.5"});
-            const tileResult=await w.recognize(tile.canvas);
-            addLines(tileResult.data,tile.x,tile.y,tile.inverseScale);
+            const blockResult=await w.recognize(tile.canvas);
+            addLines(blockResult.data,tile.x,tile.y,tile.inverseScale);
+            await w.setParameters({preserve_interword_spaces:"1",user_defined_dpi:"300",
+              tessedit_pageseg_mode:"11",textord_heavy_nr:"1",textord_min_linesize:"1.5"});
+            const sparseResult=await w.recognize(tile.canvas);
+            addLines(sparseResult.data,tile.x,tile.y,tile.inverseScale);
           }
         }
       }catch(recognitionError){
