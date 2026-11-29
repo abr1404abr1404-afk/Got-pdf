@@ -4,6 +4,11 @@ on:
     branches: [main]
     paths:
       - "index.html"
+      - "main.py"
+      - "paddle-worker/**"
+      - "paddle_vl_client.py"
+      - "pdf_to_docx.py"
+      - "tests/test_ocr_configuration.py"
       - "config.js"
       - "pdf_image_tools.py"
       - "searchable_pdf.py"
