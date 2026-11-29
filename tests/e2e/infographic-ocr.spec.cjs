@@ -46,6 +46,20 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     const rgb=sampledInk.match(/\d+/g)?.map(Number)||[];
     if(rgb.length<3||rgb[1]<=rgb[0]||rgb[1]<=rgb[2])
       throw new Error("Original image ink color was not preserved in the OCR replacement style: "+sampledInk);
+    fs.mkdirSync("tests/e2e/artifacts",{recursive:true});
+    const beforeBox=await firstOverlay.evaluate(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}});
+    await firstOverlay.screenshot({path:"tests/e2e/artifacts/infographic-before-edit.png"});
+    await firstOverlay.locator('.tb button[aria-label="تعديل النص"]').click();
+    const editable=firstOverlay.locator(".t");
+    await editable.fill("تقرير استراتيجية الواتساب المعدل");
+    const afterBox=await firstOverlay.evaluate(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}});
+    const editedText=await editable.textContent();
+    const afterInk=await editable.evaluate(el=>getComputedStyle(el).color);
+    if(!editedText.includes("المعدل"))throw new Error("OCR replacement text was not applied to the overlay");
+    if(Math.abs(beforeBox.x-afterBox.x)>2||Math.abs(beforeBox.y-afterBox.y)>2||Math.abs(beforeBox.width-afterBox.width)>2)
+      throw new Error("OCR text replacement changed the original overlay placement or width: "+JSON.stringify({beforeBox,afterBox}));
+    if(afterInk!==sampledInk)throw new Error("OCR replacement changed the sampled source ink color: "+JSON.stringify({sampledInk,afterInk}));
+    await firstOverlay.screenshot({path:"tests/e2e/artifacts/infographic-after-edit.png"});
     await page.getByRole("button",{name:"مراجعة النص"}).first().click();
     const review=page.locator("#ocrReviewText");
     await review.waitFor({state:"visible"});
@@ -65,7 +79,7 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     if(!persisted.includes("[ROI-EDIT-VERIFIED]"))throw new Error("Infographic OCR edit did not persist");
     const report={status:"passed",fixture:"deterministic six-card Arabic infographic generated in browser",
       detected_lines:detectedLines,extracted_chars:extracted.length,arabic_chars:arabicChars,
-      review_edit_persisted:true,sampled_ink_color:sampledInk,matched_reference_anchors:matchedAnchors,extracted_text:extracted.slice(0,5000)};
+      review_edit_persisted:true,overlay_edit_persisted:true,overlay_bounds_before:beforeBox,overlay_bounds_after:afterBox,sampled_ink_color:sampledInk,matched_reference_anchors:matchedAnchors,extracted_text:extracted.slice(0,5000)};
     fs.writeFileSync("infographic-ocr-e2e-results.json",JSON.stringify(report,null,2));
     console.log(JSON.stringify(report,null,2));
   } finally { await browser.close(); }
