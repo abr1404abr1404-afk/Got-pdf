@@ -3074,7 +3074,16 @@ function openCompress(){if(!pages.length)return toast("افتح ملف PDF أو�
 function closeCompress(){compressModal.classList.remove("on");compressModal.setAttribute("aria-hidden","true")}
 $("ai").onclick=openAi;$("aiClose").onclick=closeAi;$("compress").onclick=openCompress;$("cpClose").onclick=closeCompress;
 let pdfFillDoc=null,pdfFillFields=[];
-function pdfFieldKind(field){const n=field&&field.constructor&&field.constructor.name||"";if(n.includes("TextField"))return "text";if(n.includes("CheckBox"))return "check";if(n.includes("Dropdown")||n.includes("OptionList"))return "select";if(n.includes("RadioGroup"))return "radio";return "unsupported"}
+function pdfFieldKind(field){
+ const n=String(field&&field.constructor&&field.constructor.name||"").toLowerCase();
+ // Use behavior as a fallback because production/minified pdf-lib builds may
+ // not preserve constructor names. These methods are part of the field APIs.
+ if(n.includes("checkbox")||(typeof field?.check==="function"&&typeof field?.uncheck==="function"))return "check";
+ if(n.includes("textfield")||(typeof field?.getText==="function"&&typeof field?.setText==="function"))return "text";
+ if(n.includes("radiogroup"))return "radio";
+ if(n.includes("dropdown")||n.includes("optionlist")||(typeof field?.getOptions==="function"&&typeof field?.select==="function"))return "select";
+ return "unsupported";
+}
 function pdfFieldAutocomplete(name){const n=(name||"").toLowerCase();if(/e.?mail|البريد/.test(n))return "email";if(/phone|mobile|tel|جوال|هاتف/.test(n))return "tel";if(/name|اسم/.test(n))return "name";if(/address|عنوان/.test(n))return "street-address";if(/city|مدينة/.test(n))return "address-level2";if(/postal|zip|رمز.?بريد/.test(n))return "postal-code";if(/company|organization|جهة|شركة/.test(n))return "organization";if(/birth|ميلاد/.test(n))return "bday";return "off"}
 function closePdfFill(){const box=$("pdfFillModal");box.classList.remove("on");box.setAttribute("aria-hidden","true");pdfFillDoc=null;pdfFillFields=[]}
 $("pdfFillClose").onclick=$("pdfFillCancel").onclick=closePdfFill;
@@ -3113,13 +3122,13 @@ $("pdfAutoFill").onclick=async()=>{
   const host=$("pdfFillFields");
   fields.forEach((field,index)=>{
    const name=field.getName(),kind=pdfFieldKind(field),row=document.createElement("div"),label=document.createElement("label");
-   row.className="pdf-fill-row";label.textContent=name||("حقل "+(index+1));const id="pdf-fill-"+index;label.htmlFor=id;row.append(label);
+   row.className="pdf-fill-row";row.dataset.fieldKind=kind;label.textContent=name||("حقل "+(index+1));const id="pdf-fill-"+index;label.htmlFor=id;row.append(label);
    let input;
    if(kind==="check"){input=document.createElement("input");input.type="checkbox";input.className="pdf-check";try{input.checked=field.isChecked()}catch(e){}}
    else if(kind==="select"||kind==="radio"){input=document.createElement("select");input.add(new Option("— اختر —",""));let opts=[];try{opts=field.getOptions()}catch(e){};opts.forEach(v=>input.add(new Option(String(v),String(v))))}
    else if(kind==="text"){input=document.createElement("input");input.type="text";input.autocomplete=pdfFieldAutocomplete(name);input.name=name||id;try{input.value=field.getText()||""}catch(e){}}
    else{input=document.createElement("input");input.type="text";input.disabled=true;input.placeholder="نوع الحقل غير مدعوم حاليًا"}
-   input.id=id;row.append(input);host.append(row);pdfFillFields.push({field,input,kind,name});
+   input.id=id;input.name=name||id;input.dataset.pdfFieldName=name||id;row.append(input);host.append(row);pdfFillFields.push({field,input,kind,name});
   });
   $("pdfFillStatus").textContent="الملف لا يغادر جهازك في هذه العملية.";
   $("pdfFillModal").classList.add("on");$("pdfFillModal").setAttribute("aria-hidden","false");
