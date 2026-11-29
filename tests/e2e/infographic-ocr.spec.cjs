@@ -77,9 +77,27 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await page.getByRole("button",{name:"مراجعة النص"}).first().click();
     const persisted=await page.locator("#ocrReviewText").inputValue();
     if(!persisted.includes("[ROI-EDIT-VERIFIED]"))throw new Error("Infographic OCR edit did not persist");
+    await page.locator("#hybrid-tab-file").click();
+    await page.locator("#save").click();
+    await page.locator("#rdm.on").waitFor({state:"visible"});
+    const savedArray=await page.evaluate(async()=>{
+      const link=document.querySelector("#rdd");
+      if(!link?.href?.startsWith("blob:"))throw new Error("Saved infographic PDF Blob URL was not created");
+      const response=await fetch(link.href);return Array.from(new Uint8Array(await response.arrayBuffer()));
+    });
+    const savedBytes=Buffer.from(savedArray);
+    if(savedBytes.subarray(0,5).toString("ascii")!=="%PDF-")throw new Error("Infographic edited output is not a valid PDF");
+    const savedText=await page.evaluate(async base64=>{
+      const raw=atob(base64),data=Uint8Array.from(raw,ch=>ch.charCodeAt(0));
+      const pdf=await pdfjsLib.getDocument({data:data.slice()}).promise;
+      const page1=await pdf.getPage(1),content=await page1.getTextContent();
+      return content.items.map(item=>item.str||"").join(" ");
+    },savedBytes.toString("base64"));
+    if(!savedText.includes("المعدل"))throw new Error("Edited infographic text was not present in the saved PDF: "+savedText.slice(0,1200));
     const report={status:"passed",fixture:"deterministic six-card Arabic infographic generated in browser",
       detected_lines:detectedLines,extracted_chars:extracted.length,arabic_chars:arabicChars,
-      review_edit_persisted:true,overlay_edit_persisted:true,overlay_bounds_before:beforeBox,overlay_bounds_after:afterBox,sampled_ink_color:sampledInk,matched_reference_anchors:matchedAnchors,extracted_text:extracted.slice(0,5000)};
+      review_edit_persisted:true,overlay_edit_persisted:true,saved_pdf_valid:true,saved_pdf_contains_edited_text:true,
+      overlay_bounds_before:beforeBox,overlay_bounds_after:afterBox,sampled_ink_color:sampledInk,matched_reference_anchors:matchedAnchors,extracted_text:extracted.slice(0,5000)};
     fs.writeFileSync("infographic-ocr-e2e-results.json",JSON.stringify(report,null,2));
     console.log(JSON.stringify(report,null,2));
   } finally { await browser.close(); }
