@@ -698,7 +698,7 @@ class PdfImageToolsTests(unittest.TestCase):
             replace_isolated_arabic_pdf_text(source, {
                 "action": "replace_ar", "page": 1, "object_id": target["id"],
                 "text_hash": target["text_hash"], "rect": target["rect"],
-                "replacement": " ".join(["اختبار"] * 35),
+                "replacement": " ".join(["اختبار"] * 30),
             })
 
         with pymupdf.open(stream=source, filetype="pdf") as original:
