@@ -306,8 +306,13 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
                 for index in range(source.page_count):
                     page = source.load_page(index)
                     result = _native_pdf_page_result(page, scale)
+                    split_pt = _native_pdf_column_split(page)
+                    if result is None or split_pt is None:
+                        native_column_pages = []
+                        break
+                    result = _apply_native_two_column_order(result, split_pt, scale)
                     layout = (result or {}).get("layout") or {}
-                    if result is None or int(layout.get("column_count", 1) or 1) != 2:
+                    if int(layout.get("column_count", 1) or 1) != 2:
                         native_column_pages = []
                         break
                     try:
@@ -490,6 +495,96 @@ def _native_pdf_page_is_simple(page, result: dict) -> bool:
         return False
     lines = result.get("lines") or []
     return bool(lines) and all(line.get("bbox") and len(line["bbox"]) == 4 for line in lines)
+
+
+def _native_pdf_column_split(page) -> float | None:
+    """Find a two-column gutter from positioned PDF words."""
+    try:
+        words = page.get_text("words", sort=False)
+    except Exception:
+        return None
+    width = float(page.rect.width)
+    tokens = []
+    for item in words:
+        if len(item) < 5 or not str(item[4]).strip():
+            continue
+        try:
+            x0, y0, x1, y1 = (float(v) for v in item[:4])
+        except (TypeError, ValueError):
+            continue
+        if x1 > x0 and y1 > y0:
+            tokens.append((x0, y0, x1, y1))
+    if len(tokens) < 16 or width < 200:
+        return None
+    edges = sorted({t[2] for t in tokens} | {t[0] for t in tokens})
+    best = None
+    for left_edge, right_edge in zip(edges, edges[1:]):
+        gap = right_edge - left_edge
+        split = (left_edge + right_edge) / 2
+        if gap < width * 0.025 or not width * 0.2 < split < width * 0.8:
+            continue
+        left = [t for t in tokens if t[2] <= left_edge + 0.5]
+        right = [t for t in tokens if t[0] >= right_edge - 0.5]
+        if len(left) < 8 or len(right) < 8:
+            continue
+        lt, lb = min(t[1] for t in left), max(t[3] for t in left)
+        rt, rb = min(t[1] for t in right), max(t[3] for t in right)
+        overlap = max(0.0, min(lb, rb) - max(lt, rt))
+        coverage = overlap / max(1.0, min(lb - lt, rb - rt))
+        if coverage < 0.35:
+            continue
+        score = gap * min(len(left), len(right))
+        if best is None or score > best[0]:
+            best = (score, split)
+    return best[1] if best else None
+
+
+def _apply_native_two_column_order(result: dict, split_pt: float, scale: float) -> dict:
+    """Assign column IDs and reading order using the detected gutter."""
+    lines = [dict(line) for line in (result.get("lines") or [])]
+    split = split_pt * scale
+    direction = (result.get("layout") or {}).get("direction", "rtl")
+    spanning, left, right = [], [], []
+    for index, line in enumerate(lines):
+        box = line.get("bbox") or [0, 0, 0, 0]
+        try:
+            x0, y0, x1, y1 = (float(v) for v in box)
+        except (TypeError, ValueError):
+            continue
+        if x0 < split < x1:
+            spanning.append((index, y0))
+        elif (x0 + x1) / 2 < split:
+            left.append((index, y0))
+        else:
+            right.append((index, y0))
+    if len(left) < 2 or len(right) < 2:
+        return result
+    first_y = min(y for _, y in left + right)
+    top = [item for item in spanning if item[1] <= first_y]
+    other = [item for item in spanning if item[1] > first_y]
+    ordered = sorted(top, key=lambda item: item[1])
+    groups = [right, left] if direction == "rtl" else [left, right]
+    for group in groups:
+        ordered.extend(sorted(group, key=lambda item: item[1]))
+    ordered.extend(sorted(other, key=lambda item: item[1]))
+    for column_id, group in enumerate(groups, start=1):
+        for index, _ in group:
+            lines[index]["column"] = column_id
+    for index, _ in spanning:
+        lines[index]["column"] = 0
+    for rank, (index, _) in enumerate(ordered, start=1):
+        lines[index]["reading_order"] = rank
+    enriched = dict(result)
+    enriched["lines"] = lines
+    layout = dict(result.get("layout") or {})
+    layout.update({
+        "column_count": 2,
+        "column_split": round(split, 2),
+        "reading_order": [index for index, _ in ordered],
+        "analysis": "native-pdf-word-gutter",
+    })
+    enriched["layout"] = layout
+    return enriched
 
 
 def _native_pdf_page_result_words(page, scale: float) -> dict | None:
