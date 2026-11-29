@@ -16,6 +16,7 @@ on:
       - "tests/test_pdf_image_tools.py"
       - "tests/test_ocr_preprocessing_benchmark.py"
       - "tests/e2e/**"
+      - "tests/e2e/infographic-ocr.spec.cjs"
       - ".github/workflows/real-arabic-ocr-browser.yml"
   workflow_dispatch:
 permissions:
@@ -70,6 +71,8 @@ jobs:
         run: node tests/e2e/form-fill.spec.cjs
       - name: Test real PDF and image OCR through the browser UI
         run: node tests/e2e/real-arabic-ocr.spec.cjs
+      - name: Test Arabic infographic region OCR and edit persistence
+        run: node tests/e2e/infographic-ocr.spec.cjs
       - name: Test mobile zoom, floating text toolbar, and bottom-page dragging
         run: node tests/e2e/editor-interaction.spec.cjs
       - name: Test both Word export paths on a real Arabic PDF and scanned page
@@ -81,6 +84,7 @@ jobs:
           name: real-arabic-ocr-browser-results
           path: |
             browser-ocr-e2e-results.json
+            infographic-ocr-e2e-results.json
             button-audit-results.json
             tests/e2e/artifacts/real-pdf-to-docx-results.json
             tests/e2e/artifacts/*.docx
