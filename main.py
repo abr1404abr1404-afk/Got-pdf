@@ -577,6 +577,21 @@ def _native_pdf_extract_tables(page, scale: float) -> list[dict]:
             if max_columns < 2:
                 continue
             rows = [row + [""] * (max_columns - len(row)) for row in rows]
+            # PyMuPDF's table finder can mistake aligned Arabic paragraphs or
+            # article headings for tables. Require repeated multi-cell rows and
+            # at least two columns populated across multiple rows before accepting.
+            populated_per_row = [
+                sum(1 for cell in row if cell.strip())
+                for row in rows
+            ]
+            if sum(1 for count in populated_per_row if count >= 2) < 2:
+                continue
+            populated_per_column = [
+                sum(1 for row in rows if row[column].strip())
+                for column in range(max_columns)
+            ]
+            if sum(1 for count in populated_per_column if count >= 2) < 2:
+                continue
             all_text = " ".join(cell for row in rows for cell in row)
             arabic_count = sum(0x0600 <= ord(char) <= 0x06ff for char in all_text)
             latin_count = sum("a" <= char.lower() <= "z" for char in all_text)
@@ -615,7 +630,10 @@ def _native_pdf_page_simple_rejection_reasons(page, result: dict) -> list[str]:
     except Exception:
         reasons.append("image_inspection_failed")
     try:
-        if getattr(page.find_tables(), "tables", []):
+        # A raw find_tables() hit is only a candidate. Validate its extracted
+        # cell grid so paragraph fragments and single-cell headings do not
+        # force an otherwise text-only page into the table reconstruction path.
+        if _native_pdf_extract_tables(page, 1.0):
             reasons.append("detected_tables")
     except Exception:
         # If table detection is unavailable or uncertain, prefer pdf2docx.
