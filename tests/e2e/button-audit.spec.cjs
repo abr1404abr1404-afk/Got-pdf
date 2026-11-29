@@ -117,12 +117,19 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     const insertedImageObjects = await page.locator(".im").count();
     if (insertedImageObjects < 1) throw new Error("The image insertion tool did not create a visible image object.");
     await page.locator("#hybrid-tab-file").click();
-    const imageDownloadPromise = page.waitForEvent("download");
+    // The editor intentionally presents a "ready to save" sheet in a normal browser.
+    // The host downloads plugin is available only inside the ChatGPT app, so CI must
+    // verify the actual Blob URL exposed by the sheet instead of waiting for a download event.
     await page.locator("#save").click();
-    const imageDownload = await imageDownloadPromise;
-    const imageDownloadPath = await imageDownload.path();
-    if (!imageDownloadPath) throw new Error("The edited PDF download has no local file.");
-    const imagePdfBytes = fs.readFileSync(imageDownloadPath);
+    await page.locator("#rdm.on").waitFor({ state: "visible" });
+    const imagePdfArray = await page.evaluate(async () => {
+      const link = document.querySelector("#rdd");
+      if (!link?.href?.startsWith("blob:")) throw new Error("The save sheet did not expose a PDF Blob URL.");
+      const response = await fetch(link.href);
+      if (!response.ok) throw new Error("Could not read the prepared PDF Blob.");
+      return Array.from(new Uint8Array(await response.arrayBuffer()));
+    });
+    const imagePdfBytes = Buffer.from(imagePdfArray);
     if (imagePdfBytes.subarray(0, 5).toString("ascii") !== "%PDF-") {
       throw new Error("The image-edited download is not a valid PDF.");
     }
