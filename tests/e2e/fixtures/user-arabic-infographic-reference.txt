@@ -1,0 +1,20 @@
+# User-supplied Arabic infographic reference — visible ground-truth anchors
+
+Source: user-uploaded mobile screenshot of a Ministry of Education infographic titled
+"تقرير استراتيجية الواتساب". The original screenshot includes mobile browser chrome;
+OCR reference evaluation must crop the poster first and preserve original-page coordinates.
+
+Verified visible headings:
+- تقرير استراتيجية الواتساب
+- استراتيجية الواتساب للتواصل والتعزيز التعليمي
+- الفئة المستهدفة
+- الهدف
+- آلية التنفيذ
+- الأثر التعليمي
+- الشواهد التنفيذية
+
+Evaluation notes:
+- This is printed, colored, decorative Arabic typography, not handwriting.
+- Small card captions require a separate character-level ground truth before a CER score is reported.
+- Count an anchor as recognized only when its normalized Arabic text is present; do not infer accuracy from extracted-character count.
+- A successful edit test must change one caption and verify that its bounding box, neighboring cards, icons, and page dimensions remain stable.
