@@ -35,5 +35,29 @@ manifest = {
 (OUT / "ocr-ground-truth-manifest.json").write_text(
     json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
 )
+# Derive a disposable form fixture from the same authentic public PDF.
+# The added AcroForm fields let the browser test the complete fill/import/flatten/save path.
+form_doc = pymupdf.open(pdf_path)
+form_page = form_doc[0]
+page_rect = form_page.rect
+field_y = max(24, page_rect.height - 64)
+text_widget = pymupdf.Widget()
+text_widget.field_name = "applicant_name"
+text_widget.field_label = "applicant_name"
+text_widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+text_widget.rect = pymupdf.Rect(36, field_y, min(page_rect.width - 36, 280), field_y + 22)
+text_widget.text_font = "Helv"
+text_widget.text_fontsize = 10
+form_page.add_widget(text_widget)
+check_widget = pymupdf.Widget()
+check_widget.field_name = "agree_terms"
+check_widget.field_label = "agree_terms"
+check_widget.field_type = pymupdf.PDF_WIDGET_TYPE_CHECKBOX
+check_widget.rect = pymupdf.Rect(min(page_rect.width - 70, 300), field_y, min(page_rect.width - 50, 320), field_y + 20)
+form_page.add_widget(check_widget)
+form_path = OUT / "real-dubai-law-form.pdf"
+form_doc.save(form_path, garbage=4, deflate=True)
+form_doc.close()
+
 doc.close()
-print(json.dumps(metadata, ensure_ascii=False))
+print(json.dumps({**metadata, "form_fixture": str(form_path)}, ensure_ascii=False))
