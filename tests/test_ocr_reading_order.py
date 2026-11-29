@@ -178,14 +178,14 @@ class OcrModeTests(unittest.TestCase):
 class BrowserArabicOcrRegressionTests(unittest.TestCase):
     def test_browser_ocr_collapses_whitespace_with_real_regex(self):
         source = pathlib.Path("index.html").read_text(encoding="utf-8")
-        self.assertIn(r'replace(/\\s+/g," ")', source)
-        self.assertNotIn(r'replace(/\\\\s+/g," ")', source)
+        self.assertIn(r'replace(/\s+/g," ")', source)
+        self.assertNotIn(r'replace(/\\s+/g," ")', source)
 
     def test_browser_ocr_detects_arabic_unicode_ranges_for_rtl(self):
         source = pathlib.Path("index.html").read_text(encoding="utf-8")
-        expected = r'[\\u0600-\\u06ff\\u0750-\\u077f\\u08a0-\\u08ff]'
+        expected = r'[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]'
         self.assertGreaterEqual(source.count(expected), 2)
-        self.assertNotIn(r'[\\\\u0600-\\\\u06ff', source)
+        self.assertNotIn(r'[\\u0600-\\u06ff', source)
 
 
 if __name__ == "__main__":
