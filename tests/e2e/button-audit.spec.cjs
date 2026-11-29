@@ -110,6 +110,40 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     }, "open local PDF search");
     await page.locator("#pdfSearchClose").click();
 
+    // Add a real page image and verify that it survives a complete PDF download.
+    await page.locator("#hybrid-tab-edit").click();
+    await page.locator("#img").setInputFiles(path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-page1.png"));
+    await page.locator(".im").first().waitFor({ state: "visible" });
+    const insertedImageObjects = await page.locator(".im").count();
+    if (insertedImageObjects < 1) throw new Error("The image insertion tool did not create a visible image object.");
+    await page.locator("#hybrid-tab-file").click();
+    const imageDownloadPromise = page.waitForEvent("download");
+    await page.locator("#save").click();
+    const imageDownload = await imageDownloadPromise;
+    const imageDownloadPath = await imageDownload.path();
+    if (!imageDownloadPath) throw new Error("The edited PDF download has no local file.");
+    const imagePdfBytes = fs.readFileSync(imageDownloadPath);
+    if (imagePdfBytes.subarray(0, 5).toString("ascii") !== "%PDF-") {
+      throw new Error("The image-edited download is not a valid PDF.");
+    }
+    const savedImageCount = await page.evaluate(async base64 => {
+      const raw = atob(base64);
+      const data = Uint8Array.from(raw, char => char.charCodeAt(0));
+      const pdf = await pdfjsLib.getDocument({ data }).promise;
+      const firstPage = await pdf.getPage(1);
+      const ops = await firstPage.getOperatorList();
+      const imageOps = new Set([
+        pdfjsLib.OPS.paintImageXObject,
+        pdfjsLib.OPS.paintJpegXObject,
+        pdfjsLib.OPS.paintImageMaskXObject,
+        pdfjsLib.OPS.paintInlineImageXObject
+      ].filter(value => value !== undefined));
+      return ops.fnArray.filter(value => imageOps.has(value)).length;
+    }, imagePdfBytes.toString("base64"));
+    if (savedImageCount < 1) throw new Error("The saved PDF does not contain the inserted image.");
+    interactions.push({ id: "img", description: "insert image and save edited PDF", status: "passed",
+      inserted_objects: insertedImageObjects, saved_image_operations: savedImageCount });
+
     const report = {
       status: "passed",
       button_audit: {
