@@ -346,7 +346,12 @@ class PdfToDocxTests(unittest.TestCase):
             }],
         }])))
         paragraph = converted.paragraphs[0]
-        self.assertAlmostEqual(paragraph.paragraph_format.left_indent.pt, 30, delta=0.1)
+        # RTL text is anchored by its right edge and may expand leftward
+        # instead of being forced into a narrow box that causes extra wrapping.
+        self.assertAlmostEqual(
+            paragraph.paragraph_format.left_indent.pt if paragraph.paragraph_format.left_indent else 0,
+            0, delta=0.1
+        )
         self.assertAlmostEqual(paragraph.paragraph_format.right_indent.pt, 70, delta=0.1)
 
     def test_rejects_more_than_twenty_pages(self):
