@@ -75,8 +75,9 @@ const failures = [];
     if (!persistedPdfText.includes("[UI-EDIT-VERIFIED]")) throw new Error("PDF OCR review edit did not persist");
     results.push({case: "real_pdf_upload_browser_ocr_review_edit", status: "passed",
       extracted_chars: originalPdfText.length, arabic_chars: (originalPdfText.match(/[\u0600-\u06ff]/g)||[]).length,
-      cer_vs_embedded_pdf_text: pdfCer, edit_persisted: true,
-      extracted_text: originalPdfText.slice(0, 12000)});
+      cer_vs_embedded_pdf_text: pdfCer,
+      quality_band: pdfCer<=0.05?"excellent":pdfCer<=0.12?"good":pdfCer<=0.20?"needs_review":"poor",
+      edit_persisted: true, extracted_text: originalPdfText.slice(0, 12000)});
     await pdfPage.close();
 
     // Path B: real page image upload -> image-to-PDF -> browser OCR -> review/edit/save.
@@ -136,8 +137,9 @@ const failures = [];
     if (!persistedImageText.includes("[IMAGE-EDIT-VERIFIED]")) throw new Error("Image OCR review edit did not persist");
     results.push({case: "real_image_upload_browser_ocr_review_edit", status: "passed",
       extracted_chars: originalImageText.length, arabic_chars: (originalImageText.match(/[\u0600-\u06ff]/g)||[]).length,
-      cer_vs_embedded_pdf_text: imageCer, edit_persisted: true,
-      extracted_text: originalImageText.slice(0, 12000)});
+      cer_vs_embedded_pdf_text: imageCer,
+      quality_band: imageCer<=0.05?"excellent":imageCer<=0.12?"good":imageCer<=0.20?"needs_review":"poor",
+      edit_persisted: true, extracted_text: originalImageText.slice(0, 12000)});
 
     fs.writeFileSync("browser-ocr-e2e-results.json", JSON.stringify({
       engine: "Tesseract.js in browser",
