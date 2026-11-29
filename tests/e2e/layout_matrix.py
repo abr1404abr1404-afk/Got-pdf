@@ -217,6 +217,15 @@ def run():
                     raise AssertionError(
                         f"two-column one-page fixture expanded to {report['visual'].get('output_pages')} Word pages"
                     )
+                if not document.tables or len(document.tables[0].rows[0].cells) != 2:
+                    raise AssertionError("two-column export did not create a two-cell parallel layout")
+                first_cell = document.tables[0].cell(0, 0).text
+                second_cell = document.tables[0].cell(0, 1).text
+                if "LEFT COLUMN" not in first_cell or "RIGHT COLUMN" not in second_cell:
+                    raise AssertionError("two-column text was not retained in its expected side-by-side Word cells")
+                report["parallel_columns_verified"] = True
+                report["first_column_text_chars"] = len(first_cell)
+                report["second_column_text_chars"] = len(second_cell)
             reports.append(report)
             (OUT / f"layout-matrix-{kind}.docx").write_bytes(response.content)
     result = {"fixture_type": "synthetic diagnostic matrix", "cases": reports}
