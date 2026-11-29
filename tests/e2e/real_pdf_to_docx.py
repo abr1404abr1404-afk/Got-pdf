@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import math
 import json
 import os
 import re
@@ -381,7 +382,7 @@ native_docx_render = render_docx_metrics(native_docx, source[0])
 # Keep this diagnostic separate from the default production setting until the
 # complete real PDF passes page-count and text-coverage gates.
 full_source_bytes = source.tobytes()
-full_reference = "\\n".join(page.get_text("text") or "" for page in source)
+full_reference = "\n".join(page.get_text("text") or "" for page in source)
 full_page_gate_diagnostics = []
 full_hybrid_diagnostics = []
 native_scale = main.OCR_DPI / 72.0
