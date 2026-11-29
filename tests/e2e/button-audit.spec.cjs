@@ -85,10 +85,12 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
       await check();
       interactions.push({ id, description, status: "passed" });
     };
+    await page.locator("#hybrid-tab-pages").click();
     await clickAndCheck("thumbs", async () => {
       await page.locator("#thumbsPanel").waitFor({ state: "visible" });
     }, "open page thumbnails");
     await page.locator("#thumbsClose").click();
+    await page.locator("#hybrid-tab-edit").click();
     await clickAndCheck("ann", async () => {
       await page.locator("#anp").waitFor({ state: "visible" });
     }, "open annotation tools");
@@ -97,10 +99,12 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
       await page.locator("#bcm").waitFor({ state: "visible" });
     }, "open barcode panel");
     await page.locator("#bcx").click();
+    await page.locator("#hybrid-tab-pages").click();
     await clickAndCheck("spl", async () => {
       await page.locator("#spm").waitFor({ state: "visible" });
     }, "open split dialog");
     await page.locator("#spx").click();
+    await page.locator("#hybrid-tab-smart").click();
     await clickAndCheck("pdfSearchBtn", async () => {
       await page.locator("#pdfSearch").waitFor({ state: "visible" });
     }, "open local PDF search");
