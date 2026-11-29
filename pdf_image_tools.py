@@ -696,6 +696,18 @@ def replace_isolated_arabic_pdf_text(data: bytes, operation: dict[str, Any]) -> 
         page.add_redact_annot(target_rect, fill=None, cross_out=False)
         page.apply_redactions(images=0, graphics=0, text=0)
         page.insert_image(target_rect, stream=image_buffer.getvalue(), overlay=True, keep_proportion=False)
+        # Verify that the visible replacement artwork occupies exactly the
+        # original span rectangle; fail closed if PDF insertion altered it.
+        matching_art = [
+            pymupdf.Rect(info.get("bbox", (0, 0, 0, 0)))
+            for info in page.get_image_info(xrefs=True)
+            if _overlap_ratio(target_rect, pymupdf.Rect(info.get("bbox", (0, 0, 0, 0)))) > 0.999
+        ]
+        if not matching_art or not any(
+            all(abs(a - b) <= 0.05 for a, b in zip(rect, target_rect))
+            for rect in matching_art
+        ):
+            raise ValueError("تعذّر التحقق من موضع النص البديل؛ أُلغي التعديل.")
         # Visible Arabic is RAQM-shaped artwork; the invisible layer carries
         # the logical Unicode string for search and copy/paste.
         intermediate = doc.tobytes(garbage=4, deflate=True, clean=True)
