@@ -81,6 +81,9 @@ def assert_pdf(testcase, payload):
 
 class ApiDocumentFeatureTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        # Each test gets an isolated in-memory rate-limit window so adding
+        # endpoint coverage cannot make later tests depend on execution order.
+        main._request_limiter = main.SlidingWindowRateLimiter(max_keys=4096)
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=main.app),
             base_url="http://testserver",
