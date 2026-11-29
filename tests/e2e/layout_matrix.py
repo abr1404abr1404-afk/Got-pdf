@@ -226,7 +226,16 @@ def run():
                     raise AssertionError("two-column text was not retained in its expected side-by-side Word cells")
                 if gutter_cell.strip():
                     raise AssertionError("two-column layout gutter unexpectedly contains text")
-                if not document.paragraphs or "Two Column Layout" not in document.paragraphs[0].text:
+                heading_paragraphs = [paragraph.text for paragraph in document.paragraphs]
+                table_text = [
+                    cell.text
+                    for table in document.tables
+                    for row in table.rows
+                    for cell in row.cells
+                ]
+                if not any("Two Column Layout" in value for value in heading_paragraphs):
+                    raise AssertionError("full-width page heading was not retained as a standalone paragraph")
+                if any("Two Column Layout" in value for value in table_text):
                     raise AssertionError("full-width page heading was incorrectly moved into a text column")
                 report["parallel_columns_verified"] = True
                 report["heading_outside_columns_verified"] = True
