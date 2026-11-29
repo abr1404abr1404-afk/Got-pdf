@@ -50,7 +50,12 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
       mimeType: "application/json",
       buffer: Buffer.from(JSON.stringify(data), "utf8")
     });
-    const status = await page.locator("#pdfFillStatus").textContent();
+    const statusNode = page.locator("#pdfFillStatus");
+    await page.waitForFunction(() => {
+      const value = document.querySelector("#pdfFillStatus")?.textContent || "";
+      return value.includes("تم إدخال بيانات") || value.includes("تعذّر استيراد البيانات");
+    }, { timeout: 15000 });
+    const status = await statusNode.textContent();
     if (!status.includes("2 حقل")) throw new Error("JSON autofill did not match both fields: " + status);
 
     await page.locator("#pdfFillApply").click();
