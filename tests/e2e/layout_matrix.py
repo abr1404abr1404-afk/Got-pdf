@@ -217,15 +217,22 @@ def run():
                     raise AssertionError(
                         f"two-column one-page fixture expanded to {report['visual'].get('output_pages')} Word pages"
                     )
-                if not document.tables or len(document.tables[0].rows[0].cells) != 2:
-                    raise AssertionError("two-column export did not create a two-cell parallel layout")
+                if not document.tables or len(document.tables[0].rows[0].cells) != 3:
+                    raise AssertionError("two-column export did not create left/gutter/right Word cells")
                 first_cell = document.tables[0].cell(0, 0).text
-                second_cell = document.tables[0].cell(0, 1).text
-                if "LEFT COLUMN" not in first_cell or "RIGHT COLUMN" not in second_cell:
+                gutter_cell = document.tables[0].cell(0, 1).text
+                third_cell = document.tables[0].cell(0, 2).text
+                if "LEFT COLUMN" not in first_cell or "RIGHT COLUMN" not in third_cell:
                     raise AssertionError("two-column text was not retained in its expected side-by-side Word cells")
+                if gutter_cell.strip():
+                    raise AssertionError("two-column layout gutter unexpectedly contains text")
+                if not document.paragraphs or "Two Column Layout" not in document.paragraphs[0].text:
+                    raise AssertionError("full-width page heading was incorrectly moved into a text column")
                 report["parallel_columns_verified"] = True
+                report["heading_outside_columns_verified"] = True
+                report["gutter_empty_verified"] = True
                 report["first_column_text_chars"] = len(first_cell)
-                report["second_column_text_chars"] = len(second_cell)
+                report["second_column_text_chars"] = len(third_cell)
             reports.append(report)
             (OUT / f"layout-matrix-{kind}.docx").write_bytes(response.content)
     result = {"fixture_type": "synthetic diagnostic matrix", "cases": reports}
