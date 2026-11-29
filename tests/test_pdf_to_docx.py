@@ -184,6 +184,32 @@ class PdfToDocxTests(unittest.TestCase):
             ["يمين أعلى", "يمين أسفل", "يسار أعلى", "يسار أسفل"],
         )
 
+    def test_single_column_ocr_uses_geometric_order_and_rtl_right_anchor(self):
+        from docx.oxml.ns import qn
+        from pdf_to_docx import create_ocr_docx
+
+        converted = Document(io.BytesIO(create_ocr_docx([{
+            "direction": "rtl",
+            "dpi": 240,
+            "page_width_pt": 420,
+            "page_height_pt": 595,
+            "image_width": 1400,
+            "image_height": 1983,
+            "layout": {"column_count": 1},
+            "lines": [
+                {"text": "السطر الثاني", "bbox": [500, 400, 1100, 450], "reading_order": 1},
+                {"text": "السطر الأول", "bbox": [500, 180, 1100, 230], "reading_order": 2},
+            ],
+        }])))
+        paragraphs = [p for p in converted.paragraphs if p.text.strip()]
+
+        self.assertEqual([p.text for p in paragraphs], ["السطر الأول", "السطر الثاني"])
+        first_format = paragraphs[0].paragraph_format
+        self.assertAlmostEqual(first_format.left_indent.pt if first_format.left_indent else 0, 0, delta=0.1)
+        self.assertGreater(first_format.right_indent.pt, 0)
+        self.assertIsNotNone(paragraphs[0]._p.pPr.find(qn("w:bidi")))
+
+
     def test_native_pdf_line_merge_keeps_columns_separate(self):
         import main
 
