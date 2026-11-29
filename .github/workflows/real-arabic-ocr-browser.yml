@@ -61,6 +61,8 @@ jobs:
           exit 1
       - name: Audit every visible enabled button and exercise core actions
         run: node tests/e2e/button-audit.spec.cjs
+      - name: Test real PDF form autofill, flattening, and saved download
+        run: node tests/e2e/form-fill.spec.cjs
       - name: Test real PDF and image OCR through the browser UI
         run: node tests/e2e/real-arabic-ocr.spec.cjs
       - name: Test mobile zoom, floating text toolbar, and bottom-page dragging
