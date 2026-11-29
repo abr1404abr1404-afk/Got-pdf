@@ -692,7 +692,7 @@ window.imgOcr=async function(pg,lang,auto){
         // card regions, upscale each independently, and map every box back to
         // the original page. This recovers small labels without moving overlays.
         const layoutTiles=makeOcrLayoutTiles(c);
-        if(layoutTiles.length){
+        if(layoutTiles.length&&(raw.length<55||meanConfidence()<78)){
           for(const tile of layoutTiles){
             await w.setParameters({preserve_interword_spaces:"1",user_defined_dpi:"300",
               tessedit_pageseg_mode:"6",textord_heavy_nr:"1",textord_min_linesize:"1.5"});
