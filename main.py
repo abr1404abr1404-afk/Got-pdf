@@ -1211,6 +1211,8 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     original_height, original_width = image.shape[:2]
     focused_image, focus_offset = _document_focus_crop(image)
     prepared = _preprocess(focused_image)
+    prepared_scale_x = prepared.shape[1] / max(1, focused_image.shape[1])
+    prepared_scale_y = prepared.shape[0] / max(1, focused_image.shape[0])
     remote_paddle_url = globals().get("PADDLEOCR_REMOTE_URL", "")
     mode = OCR_MODE if OCR_MODE in {"hybrid", "paddleocr", "tesseract"} else "hybrid"
     if engine_override:
@@ -1292,7 +1294,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
             if tess_rows else 0.0
         )
         tiled_error = None
-        if not timed_out and height / max(1, width) >= 1.35 and final_confidence < 82.0:
+        if not timed_out and height / max(1, width) >= 1.35 and (final_confidence < 82.0 or focus_offset is not None):
             tiled_rows, tiled_error = _tesseract_tiled(prepared, language)
             if tiled_rows:
                 tess_rows = _dedupe_tiled(tess_rows + tiled_rows)
@@ -1326,14 +1328,23 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         for line in merged:
             box = line.get("bbox")
             if isinstance(box, (list, tuple)) and len(box) == 4:
-                line["bbox"] = [int(box[0] + offset_x), int(box[1] + offset_y),
-                                int(box[2] + offset_x), int(box[3] + offset_y)]
+                line["bbox"] = [
+                    int(round(box[0] + offset_x * prepared_scale_x)),
+                    int(round(box[1] + offset_y * prepared_scale_y)),
+                    int(round(box[2] + offset_x * prepared_scale_x)),
+                    int(round(box[3] + offset_y * prepared_scale_y)),
+                ]
             for word in line.get("words", []):
                 word_box = word.get("bbox")
                 if isinstance(word_box, (list, tuple)) and len(word_box) == 4:
-                    word["bbox"] = [int(word_box[0] + offset_x), int(word_box[1] + offset_y),
-                                    int(word_box[2] + offset_x), int(word_box[3] + offset_y)]
-        w, h = original_width, original_height
+                    word["bbox"] = [
+                        int(round(word_box[0] + offset_x * prepared_scale_x)),
+                        int(round(word_box[1] + offset_y * prepared_scale_y)),
+                        int(round(word_box[2] + offset_x * prepared_scale_x)),
+                        int(round(word_box[3] + offset_y * prepared_scale_y)),
+                    ]
+        w = int(round(original_width * prepared_scale_x))
+        h = int(round(original_height * prepared_scale_y))
     return {
         "engine": used,
         "image_width": w,
