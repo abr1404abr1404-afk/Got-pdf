@@ -140,11 +140,13 @@ class OcrModeTests(unittest.TestCase):
         main_tree = ast.parse(SOURCE)
         hybrid = next(node for node in main_tree.body if isinstance(node, ast.FunctionDef) and node.name == "_hybrid")
         paddle_helper = next(node for node in main_tree.body if isinstance(node, ast.FunctionDef) and node.name == "_paddle_runtime_available")
-        module = ast.Module(body=[paddle_helper, hybrid], type_ignores=[])
+        focus_crop = next(node for node in main_tree.body if isinstance(node, ast.FunctionDef) and node.name == "_document_focus_crop")
+        module = ast.Module(body=[paddle_helper, focus_crop, hybrid], type_ignores=[])
         ast.fix_missing_locations(module)
         calls = []
         namespace = {
             "np": type("NumpyStub", (), {"ndarray": object}),
+            "cv2": type("CV2FocusStub", (), {})(),
             "OCR_MODE": mode,
             "PADDLE_OCR_OPT_IN": True,
             "importlib": type("ImportlibStub", (), {"util": type("UtilStub", (), {"find_spec": staticmethod(lambda name: True)})()})(),
