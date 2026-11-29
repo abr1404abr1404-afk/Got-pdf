@@ -360,20 +360,25 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
                         break
                     tables = []
                     if "detected_tables" in reasons:
-                        width = max(1, math.ceil(page.rect.width * scale))
-                        height = max(1, math.ceil(page.rect.height * scale))
-                        try:
-                            validate_pixel_dimensions(width, height, MAX_RENDERED_PIXELS)
-                            pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
-                            image = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
-                            if pix.n == 4:
-                                image = cv2.cvtColor(image, cv2.COLOR_RGBA2BGR)
-                            else:
-                                image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
-                            tables = _detect_tables(image, result.get("lines") or [])
-                        except Exception:
-                            hybrid_ok = False
-                            break
+                        # Prefer the same native table geometry that caused this page
+                        # to be rejected. Raster line detection is only a fallback:
+                        # it can miss borderless or lightly ruled legal tables.
+                        tables = _native_pdf_extract_tables(page, scale)
+                        if not tables:
+                            width = max(1, math.ceil(page.rect.width * scale))
+                            height = max(1, math.ceil(page.rect.height * scale))
+                            try:
+                                validate_pixel_dimensions(width, height, MAX_RENDERED_PIXELS)
+                                pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+                                image = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
+                                if pix.n == 4:
+                                    image = cv2.cvtColor(image, cv2.COLOR_RGBA2BGR)
+                                else:
+                                    image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+                                tables = _detect_tables(image, result.get("lines") or [])
+                            except Exception:
+                                hybrid_ok = False
+                                break
                         if not tables:
                             hybrid_ok = False
                             break
@@ -537,6 +542,62 @@ def _merge_native_pdf_lines(lines: list[dict]) -> list[dict]:
         item["reading_order"] = min(int(value.get("reading_order", 0) or 0) for value in ordered)
         merged.append(item)
     return sorted(merged, key=lambda item: int(item.get("reading_order", 0) or 0))
+
+
+def _native_pdf_extract_tables(page, scale: float) -> list[dict]:
+    """Extract editable table cells and geometry from PyMuPDF's native table finder."""
+    try:
+        finder = page.find_tables()
+        native_tables = getattr(finder, "tables", []) or []
+    except Exception:
+        return []
+
+    extracted_tables = []
+    for native_table in native_tables[:30]:
+        try:
+            bounds = getattr(native_table, "bbox", None)
+            if not isinstance(bounds, (list, tuple)) or len(bounds) != 4:
+                continue
+            x0, y0, x1, y1 = (float(value) for value in bounds)
+            if x1 <= x0 or y1 <= y0:
+                continue
+            raw_rows = native_table.extract()
+            if not isinstance(raw_rows, list):
+                continue
+            rows = []
+            for raw_row in raw_rows[:200]:
+                if not isinstance(raw_row, (list, tuple)):
+                    continue
+                row = [str(cell or "").strip() for cell in raw_row[:30]]
+                if any(row):
+                    rows.append(row)
+            if not rows:
+                continue
+            max_columns = max((len(row) for row in rows), default=0)
+            if max_columns < 2:
+                continue
+            rows = [row + [""] * (max_columns - len(row)) for row in rows]
+            all_text = " ".join(cell for row in rows for cell in row)
+            arabic_count = sum(0x0600 <= ord(char) <= 0x06ff for char in all_text)
+            latin_count = sum("a" <= char.lower() <= "z" for char in all_text)
+            direction = "rtl" if arabic_count > latin_count else "ltr"
+            if direction == "rtl":
+                rows = [list(reversed(row)) for row in rows]
+            extracted_tables.append({
+                "bbox": [
+                    round(x0 * scale), round(y0 * scale),
+                    round(x1 * scale), round(y1 * scale),
+                ],
+                "rows": rows,
+                "row_count": len(rows),
+                "column_count": max_columns,
+                "direction": direction,
+                "source": "pymupdf-native-table",
+            })
+        except Exception:
+            # One malformed table must not discard other valid tables on the page.
+            continue
+    return extracted_tables
 
 
 def _native_pdf_page_simple_rejection_reasons(page, result: dict) -> list[str]:
