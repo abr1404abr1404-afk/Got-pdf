@@ -2818,7 +2818,7 @@ function mkOv(pg,o,s,wrap){
   else if(cleanupHint==="inpaint_preview")el.title="مراجعة مطلوبة: الخلفية ذات نسيج؛ تحقق من معاينة إزالة النص.";
   else if(cleanupHint==="sampled_solid_fill")el.title="خلفية متجانسة؛ تمت التوصية بتعبئة لونية محلية.";
   el.style.left=o.x*100+"%";el.style.top=o.y*100+"%";styleOv(el,o,s);
-  const place=()=>dock(el,tb);const anch=()=>{const f=o.an==="c"?.5:o.an==="r"?1:0;el.style.marginLeft=f?(-el.offsetWidth*f)+"px":"0px"};
+  const place=()=>dock(el,tb);const anch=()=>{const f=o.an==="c"?.5:o.an==="r"?1:0;el.style.marginLeft="0px";el.style.transform=f===1?"translateX(-100%)":f===.5?"translateX(-50%)":"none"};
   const rm=()=>{if(o.cover){o.t="";t.textContent="";el.classList.remove("sel","edit")}else{pg.ov=pg.ov.filter(v=>v!==o);el.remove()}};
   const startEdit=()=>{t.contentEditable="true";el.classList.add("edit");pick(el);t.focus();try{const r=document.createRange();r.selectNodeContents(t);r.collapse(false);const sl=getSelection();sl.removeAllRanges();sl.addRange(r)}catch(e){}place()};
   t.oninput=()=>{o.t=t.innerText;if(o.ocrBoxW)fitOcrOverlay(el,o,t,wrap,s);anch();place()};
