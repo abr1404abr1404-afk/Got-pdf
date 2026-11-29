@@ -478,6 +478,13 @@ full_document_report = {
         "rejected_page_count": sum(1 for item in full_page_gate_diagnostics if not item["eligible"]),
         "pages": full_page_gate_diagnostics,
     },
+    "hybrid_page_diagnostics": full_hybrid_diagnostics,
+    "hybrid_rejected_pages": [
+        item for item in full_hybrid_diagnostics if not item["hybrid_page_accepted"]
+    ],
+    "hybrid_accepted_page_count": sum(
+        1 for item in full_hybrid_diagnostics if item["hybrid_page_accepted"]
+    ),
     "output_page_count": full_render.get("page_count"),
     "page_count_match": full_render.get("page_count") == source.page_count,
     "editable_chars": len(full_text),
