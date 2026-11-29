@@ -141,9 +141,41 @@ const failures = [];
       quality_band: imageCer<=0.05?"excellent":imageCer<=0.12?"good":imageCer<=0.20?"needs_review":"poor",
       edit_persisted: true, extracted_text: originalImageText.slice(0, 12000)});
 
+    // Path C: authentic handwritten Arabic manuscript page with paired ground truth.
+    const handwritingPage = await context.newPage();
+    activePage = handwritingPage;
+    handwritingPage.setDefaultTimeout(timeout);
+    handwritingPage.on("dialog", dialog => dialog.accept());
+    handwritingPage.on("pageerror", error => failures.push("handwriting pageerror: " + error.message));
+    await handwritingPage.goto(base, {waitUntil:"domcontentloaded",timeout:60000});
+    await handwritingPage.locator("#hybrid-tab-smart").click();
+    await handwritingPage.locator("#ocb").click();
+    await handwritingPage.locator("#focr").setInputFiles(path.join(fixture,"real-muharaf-handwriting.png"));
+    await handwritingPage.getByRole("button",{name:"مراجعة النص"}).first().waitFor({state:"visible",timeout});
+    await handwritingPage.getByRole("button",{name:"مراجعة النص"}).first().click();
+    const handwritingText=handwritingPage.locator("#ocrReviewText");
+    await handwritingText.waitFor({state:"visible"});
+    const handwrittenExtract=await handwritingText.inputValue();
+    if(normalize(handwrittenExtract).length<3) throw new Error("Handwritten Arabic OCR returned no usable text");
+    const handwritingReference=fs.readFileSync(path.join(fixture,"real-muharaf-handwriting.txt"),"utf8");
+    const handwritingCer=cer(handwritingReference,handwrittenExtract);
+    await handwritingText.fill(handwrittenExtract+" [HANDWRITING-EDIT-VERIFIED]");
+    await handwritingPage.locator("#ocrReviewSave").click();
+    await handwritingPage.getByRole("button",{name:"مراجعة النص"}).first().click();
+    const handwritingPersisted=await handwritingPage.locator("#ocrReviewText").inputValue();
+    if(!handwritingPersisted.includes("[HANDWRITING-EDIT-VERIFIED]")) throw new Error("Handwritten OCR review edit did not persist");
+    results.push({case:"authentic_handwritten_arabic_manuscript_ocr_review_edit",status:"passed",
+      source:"Muharaf public handwritten Arabic manuscript dataset",
+      reference_chars:handwritingReference.length,extracted_chars:handwrittenExtract.length,
+      arabic_chars:(handwrittenExtract.match(/[\\u0600-\\u06ff]/g)||[]).length,
+      cer_vs_paired_transcription:handwritingCer,
+      quality_band:handwritingCer<=0.05?"excellent":handwritingCer<=0.12?"good":handwritingCer<=0.20?"needs_review":"poor",
+      edit_persisted:true,reference_text:handwritingReference.slice(0,5000),
+      extracted_text:handwrittenExtract.slice(0,5000)});
+    await handwritingPage.close();
     fs.writeFileSync("browser-ocr-e2e-results.json", JSON.stringify({
       engine: "Tesseract.js in browser",
-      source: "Public Dubai government legal PDF, page 1 and rasterized image",
+      source: "Public Dubai government legal PDF plus Muharaf handwritten Arabic manuscript dataset",
       ocr_config: ocrConfig, results, failures
     }, null, 2));
     console.log(JSON.stringify({results, failures}, null, 2));
