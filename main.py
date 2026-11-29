@@ -297,6 +297,43 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
             })
 
         if not needs_ocr:
+            # Multi-column pages have a known weakness in pdf2docx: some one-page
+            # layouts overflow to two Word pages. Prefer positioned native PDF text
+            # when geometry is available and the page has no tables or illustrations.
+            native_column_pages = []
+            native_column_enabled = os.getenv("PDF_DOCX_NATIVE_COLUMNS", "true").strip().lower() in {"1", "true", "yes", "on"}
+            if native_column_enabled:
+                for index in range(source.page_count):
+                    page = source.load_page(index)
+                    result = _native_pdf_page_result(page, scale)
+                    layout = (result or {}).get("layout") or {}
+                    if result is None or int(layout.get("column_count", 1) or 1) != 2:
+                        native_column_pages = []
+                        break
+                    try:
+                        if page.get_images(full=True) or getattr(page.find_tables(), "tables", []):
+                            native_column_pages = []
+                            break
+                    except Exception:
+                        native_column_pages = []
+                        break
+                    native_column_pages.append({
+                        "page": index + 1,
+                        "dpi": OCR_DPI,
+                        "page_width_pt": float(page.rect.width),
+                        "page_height_pt": float(page.rect.height),
+                        "image_width": int(result.get("image_width") or 0),
+                        "image_height": int(result.get("image_height") or 0),
+                        "direction": layout.get("direction", "rtl"),
+                        "layout": layout,
+                        "preserve_positioning": True,
+                        "lines": _merge_native_pdf_lines(result.get("lines") or []),
+                    })
+                if native_column_pages:
+                    source.close()
+                    output = create_ocr_docx(native_column_pages)
+                    return (output, "native-column-layout", "") if include_quality_text else (output, "native-column-layout")
+
             # Experimental and opt-in: only use native reconstruction when every
             # page is text-only, single-column, and confidently free of tables.
             native_simple_enabled = os.getenv("PDF_DOCX_NATIVE_SIMPLE_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
