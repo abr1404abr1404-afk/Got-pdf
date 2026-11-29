@@ -185,6 +185,101 @@ def create_ocr_docx(pages: list[dict]) -> bytes:
         except (TypeError, ValueError, ZeroDivisionError):
             points_per_pixel_x = points_per_pixel_y = 72.0 / dpi
         direction = page.get("direction", "rtl")
+        if page.get("column_layout") and int((page.get("layout") or {}).get("column_count", 1) or 1) == 2:
+            column_lines = [line for line in (page.get("lines") or []) if int(line.get("column", 0) or 0) in {1, 2}]
+            spanning_lines = [line for line in (page.get("lines") or []) if int(line.get("column", 0) or 0) == 0]
+            if len(column_lines) >= 4:
+                first_column_y = min(float((line.get("bbox") or [0, 0, 0, 0])[1]) for line in column_lines)
+                top_lines = sorted(
+                    [line for line in spanning_lines if float((line.get("bbox") or [0, 0, 0, 0])[1]) <= first_column_y],
+                    key=lambda line: float((line.get("bbox") or [0, 0, 0, 0])[1]),
+                )
+                bottom_lines = sorted(
+                    [line for line in spanning_lines if line not in top_lines],
+                    key=lambda line: float((line.get("bbox") or [0, 0, 0, 0])[1]),
+                )
+
+                def append_column_paragraph(container, line, previous_bottom):
+                    box = line.get("bbox") or [0, 0, 0, 0]
+                    try:
+                        y0, y1 = float(box[1]), float(box[3])
+                    except (TypeError, ValueError, IndexError):
+                        y0, y1 = previous_bottom, previous_bottom + 16
+                    paragraph = container.add_paragraph()
+                    paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT if direction == "rtl" else WD_ALIGN_PARAGRAPH.LEFT
+                    paragraph.paragraph_format.space_before = Pt(max(0.0, min(24.0, (y0 - previous_bottom) * points_per_pixel_y * 0.35)))
+                    paragraph.paragraph_format.space_after = Pt(1)
+                    paragraph.paragraph_format.line_spacing = 1.0
+                    if direction == "rtl":
+                        p_pr = paragraph._p.get_or_add_pPr()
+                        bidi = OxmlElement("w:bidi")
+                        bidi.set(qn("w:val"), "1")
+                        p_pr.append(bidi)
+                    run = paragraph.add_run(str(line.get("text", "")).strip())
+                    run.font.name = "Arial"
+                    run.font.size = Pt(max(7.0, min(18.0, (y1 - y0) * points_per_pixel_y * 0.82)))
+                    r_pr = run._element.get_or_add_rPr()
+                    if r_pr.rFonts is not None:
+                        r_pr.rFonts.set(qn("w:cs"), "Arial")
+                    if any(0x0600 <= ord(char) <= 0x06ff for char in run.text):
+                        rtl = OxmlElement("w:rtl")
+                        rtl.set(qn("w:val"), "1")
+                        r_pr.append(rtl)
+                    return max(previous_bottom, y1)
+
+                previous = 0.0
+                for line in top_lines:
+                    previous = append_column_paragraph(document, line, previous)
+                table = document.add_table(rows=1, cols=2)
+                table.autofit = False
+                table.alignment = 1
+                table_width = float(section.page_width.pt)
+                for cell_index, column_id in enumerate((1, 2)):
+                    cell = table.cell(0, cell_index)
+                    cell.width = Pt(table_width / 2)
+                    cell.text = ""
+                    col_previous = 0.0
+                    col_content = sorted(
+                        [line for line in column_lines if int(line.get("column", 0) or 0) == column_id],
+                        key=lambda line: float((line.get("bbox") or [0, 0, 0, 0])[1]),
+                    )
+                    for line_index, line in enumerate(col_content):
+                        if line_index == 0:
+                            paragraph = cell.paragraphs[0]
+                            paragraph.text = ""
+                            # Keep first line in the existing cell paragraph.
+                            box = line.get("bbox") or [0, 0, 0, 0]
+                            try:
+                                y0, y1 = float(box[1]), float(box[3])
+                            except (TypeError, ValueError, IndexError):
+                                y0, y1 = col_previous, col_previous + 16
+                            paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT if direction == "rtl" else WD_ALIGN_PARAGRAPH.LEFT
+                            paragraph.paragraph_format.space_before = Pt(max(0.0, min(24.0, y0 * points_per_pixel_y * 0.35)))
+                            paragraph.paragraph_format.space_after = Pt(1)
+                            paragraph.paragraph_format.line_spacing = 1.0
+                            if direction == "rtl":
+                                p_pr = paragraph._p.get_or_add_pPr()
+                                bidi = OxmlElement("w:bidi")
+                                bidi.set(qn("w:val"), "1")
+                                p_pr.append(bidi)
+                            run = paragraph.add_run(str(line.get("text", "")).strip())
+                            run.font.name = "Arial"
+                            run.font.size = Pt(max(7.0, min(18.0, (y1-y0) * points_per_pixel_y * 0.82)))
+                            if any(0x0600 <= ord(char) <= 0x06ff for char in run.text):
+                                r_pr = run._element.get_or_add_rPr()
+                                rtl = OxmlElement("w:rtl")
+                                rtl.set(qn("w:val"), "1")
+                                r_pr.append(rtl)
+                            col_previous = y1
+                        else:
+                            col_previous = append_column_paragraph(cell, line, col_previous)
+                tbl_pr = table._tbl.tblPr
+                bidi_table = OxmlElement("w:bidiVisual")
+                bidi_table.set(qn("w:val"), "1" if direction == "rtl" else "0")
+                tbl_pr.append(bidi_table)
+                for line in bottom_lines:
+                    append_column_paragraph(document, line, 0.0)
+                continue
         table_regions = []
         for table_data in (page.get("tables") or []):
             if not isinstance(table_data, dict):
