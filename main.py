@@ -560,7 +560,10 @@ def _apply_native_two_column_order(result: dict, split_pt: float, scale: float) 
             right.append((index, y0))
     if len(left) < 2 or len(right) < 2:
         return result
-    first_y = min(y for _, y in left + right)
+    # Use the later top edge of the two actual columns. A page title may be
+    # mistakenly classified into one side because its short text box does not
+    # cross the gutter; comparing both column starts exposes that case.
+    first_y = max(min(y for _, y in left), min(y for _, y in right))
     # A page title can sit over the left text column without crossing the gutter.
     # Promote clearly earlier lines to full-width content instead of trapping them
     # inside the first column.
