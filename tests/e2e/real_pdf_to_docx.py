@@ -382,6 +382,25 @@ native_docx_render = render_docx_metrics(native_docx, source[0])
 # complete real PDF passes page-count and text-coverage gates.
 full_source_bytes = source.tobytes()
 full_reference = "\\n".join(page.get_text("text") or "" for page in source)
+full_page_gate_diagnostics = []
+native_scale = main.OCR_DPI / 72.0
+for page_index in range(source.page_count):
+    page = source.load_page(page_index)
+    page_result = main._native_pdf_page_result(page, native_scale)
+    rejection_reasons = (
+        ["native_text_unavailable"]
+        if page_result is None
+        else main._native_pdf_page_simple_rejection_reasons(page, page_result)
+    )
+    full_page_gate_diagnostics.append({
+        "page": page_index + 1,
+        "eligible": not rejection_reasons,
+        "rejection_reasons": rejection_reasons,
+        "column_count": (
+            (page_result.get("layout") or {}).get("column_count")
+            if page_result is not None else None
+        ),
+    })
 with patch.dict(os.environ, {"PDF_DOCX_NATIVE_SIMPLE_PAGES": "true"}):
     with TestClient(main.app) as client:
         full_response = client.post(
@@ -407,6 +426,11 @@ full_document_report = {
     ) else "quality_warning",
     "engine": full_response.headers.get("X-Conversion-Engine", "unknown"),
     "source_page_count": source.page_count,
+    "native_simple_page_gate": {
+        "eligible_page_count": sum(1 for item in full_page_gate_diagnostics if item["eligible"]),
+        "rejected_page_count": sum(1 for item in full_page_gate_diagnostics if not item["eligible"]),
+        "pages": full_page_gate_diagnostics,
+    },
     "output_page_count": full_render.get("page_count"),
     "page_count_match": full_render.get("page_count") == source.page_count,
     "editable_chars": len(full_text),
