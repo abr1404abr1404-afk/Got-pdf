@@ -206,6 +206,17 @@ def run():
                     + sum(len(cell.text) for table in document.tables for row in table.rows for cell in row.cells),
                 "visual": visual_metrics(pdf, response.content),
             }
+            if kind == "two-column":
+                report["expected_engine"] = "native-column-layout"
+                report["expected_page_count"] = 1
+                report["column_route_selected"] = report["engine"] == "native-column-layout"
+                report["page_count_matches_source"] = report["visual"].get("output_pages") == 1
+                if not report["column_route_selected"]:
+                    raise AssertionError(f"two-column route not selected: {report['engine']}")
+                if not report["page_count_matches_source"]:
+                    raise AssertionError(
+                        f"two-column one-page fixture expanded to {report['visual'].get('output_pages')} Word pages"
+                    )
             reports.append(report)
             (OUT / f"layout-matrix-{kind}.docx").write_bytes(response.content)
     result = {"fixture_type": "synthetic diagnostic matrix", "cases": reports}
