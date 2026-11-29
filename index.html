@@ -749,10 +749,12 @@ window.imgOcr=async function(pg,lang,auto){
     // not the grayscale OCR canvas. This guides Arabic overlay color and cleanup review.
     try{
       const decoded=await decode(pg.src.blob),styleCanvas=document.createElement("canvas");
-      styleCanvas.width=decoded.w;styleCanvas.height=decoded.h;
+      const styleScale=Math.min(1,3000/Math.max(decoded.w,decoded.h));
+      styleCanvas.width=Math.max(1,Math.round(decoded.w*styleScale));
+      styleCanvas.height=Math.max(1,Math.round(decoded.h*styleScale));
       const styleContext=styleCanvas.getContext("2d",{willReadFrequently:true});
-      styleContext.drawImage(decoded.el,0,0,decoded.w,decoded.h);
-      const sourceX=decoded.w/Math.max(1,dw),sourceY=decoded.h/Math.max(1,dh);
+      styleContext.drawImage(decoded.el,0,0,styleCanvas.width,styleCanvas.height);
+      const sourceX=styleCanvas.width/Math.max(1,dw),sourceY=styleCanvas.height/Math.max(1,dh);
       raw.forEach(line=>{
         const style=sampleOcrVisualStyle(styleCanvas,{
           x0:(line.x0-ox)*sourceX,y0:(line.y0-oy)*sourceY,
