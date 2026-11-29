@@ -74,13 +74,13 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
     const verified = await page.evaluate(async base64 => {
       const raw = atob(base64);
       const data = Uint8Array.from(raw, char => char.charCodeAt(0));
-      const pdf = await pdfjsLib.getDocument({ data }).promise;
+      const pdf = await pdfjsLib.getDocument({ data: data.slice() }).promise;
       const page = await pdf.getPage(1);
       const content = await page.getTextContent();
       const text = content.items.map(item => item.str || "").join(" ");
       let remainingFields = null, remainingFieldNames = [];
       try {
-        const editable = await PDFLib.PDFDocument.load(data);
+        const editable = await PDFLib.PDFDocument.load(data.slice());
         const fields = editable.getForm().getFields();
         remainingFields = fields.length;
         remainingFieldNames = fields.map(field => field.getName());
