@@ -239,6 +239,39 @@ class PdfToDocxTests(unittest.TestCase):
         self.assertFalse(main._native_pdf_page_is_simple(page, multi_column))
         self.assertEqual(main._native_pdf_page_simple_rejection_reasons(page, multi_column), ["multiple_columns"])
 
+    def test_native_pdf_table_extraction_preserves_rtl_cells_and_geometry(self):
+        from types import SimpleNamespace
+        import main
+
+        table = SimpleNamespace(
+            bbox=(10, 20, 110, 80),
+            extract=lambda: [
+                ["الاسم", "العمر"],
+                ["علي", "12"],
+            ],
+        )
+        page = SimpleNamespace(
+            find_tables=lambda: SimpleNamespace(tables=[table])
+        )
+        tables = main._native_pdf_extract_tables(page, 2.0)
+
+        self.assertEqual(len(tables), 1)
+        self.assertEqual(tables[0]["bbox"], [20, 40, 220, 160])
+        self.assertEqual(tables[0]["rows"], [["العمر", "الاسم"], ["12", "علي"]])
+        self.assertEqual(tables[0]["direction"], "rtl")
+        self.assertEqual(tables[0]["source"], "pymupdf-native-table")
+
+    def test_native_pdf_table_extraction_ignores_invalid_or_empty_tables(self):
+        from types import SimpleNamespace
+        import main
+
+        invalid = SimpleNamespace(bbox=(10, 10, 10, 50), extract=lambda: [["x", "y"]])
+        empty = SimpleNamespace(bbox=(10, 10, 50, 50), extract=lambda: [["", None]])
+        page = SimpleNamespace(
+            find_tables=lambda: SimpleNamespace(tables=[invalid, empty])
+        )
+        self.assertEqual(main._native_pdf_extract_tables(page, 2.0), [])
+
     def test_native_simple_route_rejects_pages_with_images(self):
         from types import SimpleNamespace
         import main
