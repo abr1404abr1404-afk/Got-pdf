@@ -561,6 +561,33 @@ def _apply_native_two_column_order(result: dict, split_pt: float, scale: float) 
     if len(left) < 2 or len(right) < 2:
         return result
     first_y = min(y for _, y in left + right)
+    # A page title can sit over the left text column without crossing the gutter.
+    # Promote clearly earlier lines to full-width content instead of trapping them
+    # inside the first column.
+    heights = []
+    for line in lines:
+        box = line.get("bbox") or []
+        if len(box) == 4:
+            try:
+                heights.append(max(1.0, float(box[3]) - float(box[1])))
+            except (TypeError, ValueError):
+                pass
+    median_height = sorted(heights)[len(heights) // 2] if heights else 12.0
+    heading_cutoff = first_y - max(4.0, median_height * 0.7)
+    for index, line in enumerate(lines):
+        box = line.get("bbox") or []
+        if len(box) != 4:
+            continue
+        try:
+            y0 = float(box[1])
+        except (TypeError, ValueError):
+            continue
+        if y0 < heading_cutoff:
+            left = [item for item in left if item[0] != index]
+            right = [item for item in right if item[0] != index]
+            if not any(item[0] == index for item in spanning):
+                spanning.append((index, y0))
+            line["column"] = 0
     top = [item for item in spanning if item[1] <= first_y]
     other = [item for item in spanning if item[1] > first_y]
     ordered = sorted(top, key=lambda item: item[1])
