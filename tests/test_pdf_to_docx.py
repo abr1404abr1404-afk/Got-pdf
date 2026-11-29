@@ -230,11 +230,14 @@ class PdfToDocxTests(unittest.TestCase):
         page = SimpleNamespace(get_images=lambda full=True: [], find_tables=lambda: SimpleNamespace(tables=[]))
         simple = {"layout": {"column_count": 1}, "lines": [{"bbox": [1, 1, 20, 10], "text": "نص"}]}
         self.assertTrue(main._native_pdf_page_is_simple(page, simple))
+        self.assertEqual(main._native_pdf_page_simple_rejection_reasons(page, simple), [])
 
         table_page = SimpleNamespace(get_images=lambda full=True: [], find_tables=lambda: SimpleNamespace(tables=[object()]))
         self.assertFalse(main._native_pdf_page_is_simple(table_page, simple))
+        self.assertEqual(main._native_pdf_page_simple_rejection_reasons(table_page, simple), ["detected_tables"])
         multi_column = {"layout": {"column_count": 2}, "lines": simple["lines"]}
         self.assertFalse(main._native_pdf_page_is_simple(page, multi_column))
+        self.assertEqual(main._native_pdf_page_simple_rejection_reasons(page, multi_column), ["multiple_columns"])
 
     def test_native_simple_route_rejects_pages_with_images(self):
         from types import SimpleNamespace
