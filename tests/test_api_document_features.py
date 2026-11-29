@@ -81,9 +81,12 @@ def assert_pdf(testcase, payload):
 
 class ApiDocumentFeatureTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        # Each test gets an isolated in-memory rate-limit window so adding
-        # endpoint coverage cannot make later tests depend on execution order.
-        main._request_limiter = main.SlidingWindowRateLimiter(max_keys=4096)
+        # Route behavior tests should not depend on request ordering; limiter
+        # semantics are covered independently in test_request_limits.py.
+        self._request_guard_patch = patch.object(
+            main, "_guard_expensive_request", lambda *args, **kwargs: None
+        )
+        self._request_guard_patch.start()
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=main.app),
             base_url="http://testserver",
@@ -92,6 +95,7 @@ class ApiDocumentFeatureTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         await self.client.aclose()
+        self._request_guard_patch.stop()
 
     def upload(self, name="sample.pdf", payload=None):
         return {"file": (name, payload or self.pdf, "application/pdf")}
