@@ -43,7 +43,7 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     const firstOverlay=page.locator(".ov.ocr-line").first();
     await firstOverlay.waitFor({state:"visible"});
     const sampledInk=await firstOverlay.locator(".t").evaluate(el=>getComputedStyle(el).color);
-    const rgb=sampledInk.match(/\\d+/g)?.map(Number)||[];
+    const rgb=sampledInk.match(/\d+/g)?.map(Number)||[];
     if(rgb.length<3||rgb[1]<=rgb[0]||rgb[1]<=rgb[2])
       throw new Error("Original image ink color was not preserved in the OCR replacement style: "+sampledInk);
     await page.getByRole("button",{name:"مراجعة النص"}).first().click();
