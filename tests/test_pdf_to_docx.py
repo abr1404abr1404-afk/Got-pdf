@@ -232,7 +232,17 @@ class PdfToDocxTests(unittest.TestCase):
         self.assertTrue(main._native_pdf_page_is_simple(page, simple))
         self.assertEqual(main._native_pdf_page_simple_rejection_reasons(page, simple), [])
 
-        table_page = SimpleNamespace(get_images=lambda full=True: [], find_tables=lambda: SimpleNamespace(tables=[object()]))
+        valid_table = SimpleNamespace(
+            bbox=(10, 10, 110, 80),
+            extract=lambda: [
+                ["الاسم", "العمر"],
+                ["علي", "12"],
+            ],
+        )
+        table_page = SimpleNamespace(
+            get_images=lambda full=True: [],
+            find_tables=lambda: SimpleNamespace(tables=[valid_table]),
+        )
         self.assertFalse(main._native_pdf_page_is_simple(table_page, simple))
         self.assertEqual(main._native_pdf_page_simple_rejection_reasons(table_page, simple), ["detected_tables"])
         multi_column = {"layout": {"column_count": 2}, "lines": simple["lines"]}
@@ -271,6 +281,31 @@ class PdfToDocxTests(unittest.TestCase):
             find_tables=lambda: SimpleNamespace(tables=[invalid, empty])
         )
         self.assertEqual(main._native_pdf_extract_tables(page, 2.0), [])
+
+    def test_native_pdf_table_extraction_rejects_paragraph_like_false_positives(self):
+        from types import SimpleNamespace
+        import main
+
+        # These are the kinds of sparse one-cell rows PyMuPDF can return for
+        # ordinary Arabic paragraph blocks and standalone article headings.
+        paragraph_like = SimpleNamespace(
+            bbox=(10, 10, 500, 240),
+            extract=lambda: [
+                ["", "فقرة عربية طويلة تشغل عرض الصفحة بالكامل"],
+                ["", "عنوان المادة (22)"],
+                ["", "فقرة عربية أخرى"],
+                ["", "تكملة الفقرة"],
+            ],
+        )
+        heading_like = SimpleNamespace(
+            bbox=(10, 10, 200, 40),
+            extract=lambda: [["", "المادة (22)"]],
+        )
+        page = SimpleNamespace(
+            find_tables=lambda: SimpleNamespace(tables=[paragraph_like, heading_like])
+        )
+
+        self.assertEqual(main._native_pdf_extract_tables(page, 1.0), [])
 
     def test_native_simple_route_rejects_pages_with_images(self):
         from types import SimpleNamespace
