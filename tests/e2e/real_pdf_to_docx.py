@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import subprocess
 import tempfile
 import unicodedata
 from pathlib import Path
 import sys
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -374,6 +376,48 @@ if len(normalize(scanned_text)) < 10:
 
 native_docx_render = render_docx_metrics(native_docx, source[0])
 
+# Full-document experiment: opt in to the native editable layout only when every
+# page is searchable, single-column, and free of detected tables/illustrations.
+# Keep this diagnostic separate from the default production setting until the
+# complete real PDF passes page-count and text-coverage gates.
+full_source_bytes = source.tobytes()
+full_reference = "\\n".join(page.get_text("text") or "" for page in source)
+with patch.dict(os.environ, {"PDF_DOCX_NATIVE_SIMPLE_PAGES": "true"}):
+    with TestClient(main.app) as client:
+        full_response = client.post(
+            "/api/convert/pdf-to-docx",
+            files={"file": ("real-dubai-law-full.pdf", full_source_bytes, "application/pdf")},
+        )
+if full_response.status_code != 200:
+    raise SystemExit(
+        f"Full-document PDF-to-Word API failed: {full_response.status_code} {full_response.text[:1000]}"
+    )
+full_docx = full_response.content
+if not full_docx.startswith(b"PK"):
+    raise SystemExit("Full-document conversion did not produce a DOCX package.")
+full_text, full_paragraphs, full_images = read_docx(full_docx)
+full_quality = analyze_pdf_docx_quality(full_source_bytes, full_docx)
+full_render = render_docx_metrics(full_docx, source[0])
+full_structure = docx_structure_metrics(full_docx, full_reference)
+(OUT / "real-dubai-law-full-document-candidate.docx").write_bytes(full_docx)
+full_document_report = {
+    "status": "passed" if (
+        full_quality.get("text_coverage_percent", 0) >= 95
+        and full_render.get("page_count") == source.page_count
+    ) else "quality_warning",
+    "engine": full_response.headers.get("X-Conversion-Engine", "unknown"),
+    "source_page_count": source.page_count,
+    "output_page_count": full_render.get("page_count"),
+    "page_count_match": full_render.get("page_count") == source.page_count,
+    "editable_chars": len(full_text),
+    "paragraphs": full_paragraphs,
+    "images": full_images,
+    "quality": full_quality,
+    "reading_sequence_cer": full_structure.get("reading_sequence_cer"),
+    "reading_sequence_order_preserved": full_structure.get("reading_sequence_order_preserved"),
+    "render": full_render,
+}
+
 report = {
     "source": "Dubai government public legal PDF, first page",
     "source_url": "https://dlp.dubai.gov.ae/",
@@ -383,6 +427,7 @@ report = {
     "native_layout_candidate": native_layout_candidate,
     "native_merged_candidate": native_merged_candidate,
     "native_words_candidate": native_words_candidate,
+    "full_document_native_simple_experiment": full_document_report,
     "formatted_pdf_to_docx": {
         "status": "passed" if native_quality.get("text_coverage_percent", 0) >= 95 and native_docx_render.get("page_count") == source.page_count else "quality_warning",
         "engine": native_engine,
