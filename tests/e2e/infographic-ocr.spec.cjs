@@ -40,8 +40,13 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await page.getByRole("button",{name:"مراجعة النص"}).first().waitFor({state:"visible",timeout:180000});
     const detectedLines=await page.locator(".det").count();
     await page.locator(".det").first().click();
-    const firstOverlay=page.locator(".ov.ocr-line").first();
-    await firstOverlay.waitFor({state:"visible"});
+    // Pin the exact DOM node selected before editing. Playwright's .first()
+    // locator is live and can point at a different OCR line after the overlay
+    // list changes; that would report a false position regression.
+    const initialOverlay=page.locator(".ov.ocr-line").first();
+    await initialOverlay.waitFor({state:"visible"});
+    await initialOverlay.evaluate(el=>el.setAttribute("data-e2e-selected-overlay","true"));
+    const firstOverlay=page.locator('[data-e2e-selected-overlay="true"]');
     const sampledInk=await firstOverlay.locator(".t").evaluate(el=>getComputedStyle(el).color);
     const rgb=sampledInk.match(/\d+/g)?.map(Number)||[];
     if(rgb.length<3||rgb[1]<=rgb[0]||rgb[1]<=rgb[2])
