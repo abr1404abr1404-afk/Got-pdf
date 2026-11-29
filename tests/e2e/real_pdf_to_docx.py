@@ -473,7 +473,17 @@ full_document_report = {
     # visually plausible DOCX whose text sequence is scrambled.
     "status": "passed" if (
         full_quality.get("text_coverage_percent", 0) >= 95
+        and full_quality.get("text_precision_percent", 0) >= 95
         and full_render.get("page_count") == source.page_count
+        and sum(1 for item in full_hybrid_diagnostics if item["hybrid_page_accepted"]) == source.page_count
+        and not any(not item["hybrid_page_accepted"] for item in full_hybrid_diagnostics)
+        and full_quality.get("output_table_count", 0) >= 2
+        and all(
+            next((item for item in full_hybrid_diagnostics if item["page"] == page_number), {}).get("hybrid_page_accepted") is True
+            and next((item for item in full_hybrid_diagnostics if item["page"] == page_number), {}).get("detected_table_count", 0) >= 1
+            and next((item for item in full_hybrid_diagnostics if item["page"] == page_number), {}).get("table_detection_source") == "pymupdf-native-table"
+            for page_number in (12, 13)
+        )
         and full_structure.get("reading_sequence_order_preserved") is True
         and (full_structure.get("reading_sequence_cer") is not None)
         and full_structure.get("reading_sequence_cer") <= 0.10
@@ -504,6 +514,20 @@ full_document_report = {
     "reading_sequence_order_preserved": full_structure.get("reading_sequence_order_preserved"),
     "render": full_render,
 }
+
+if full_document_report["status"] != "passed":
+    raise SystemExit(
+        "Native-hybrid full-document quality gate failed: "
+        + json.dumps({
+            "quality": full_quality,
+            "page_count": full_render.get("page_count"),
+            "accepted_pages": full_document_report["hybrid_accepted_page_count"],
+            "rejected_pages": full_document_report["hybrid_rejected_pages"],
+            "reading_sequence_cer": full_structure.get("reading_sequence_cer"),
+            "reading_sequence_order_preserved": full_structure.get("reading_sequence_order_preserved"),
+            "tables": full_quality.get("output_table_count"),
+        }, ensure_ascii=False)
+    )
 
 report = {
     "source": "Dubai government public legal PDF, first page",
@@ -537,7 +561,11 @@ report = {
         "rtl_arabic_present": any("\u0600" <= ch <= "\u06ff" for ch in export_text),
     },
     "scanned_pdf_ocr_to_docx": {
-        "status": "passed",
+        "status": "passed" if (
+            scanned_structure.get("reading_sequence_order_preserved") is True
+            and scanned_structure.get("reading_sequence_cer") is not None
+            and scanned_structure.get("reading_sequence_cer") <= 0.20
+        ) else "quality_warning",
         "engine": scanned_engine,
         "api_status": scanned_response.status_code,
         "output_bytes": len(scanned_docx),
@@ -545,6 +573,8 @@ report = {
         "arabic_chars": sum("\u0600" <= ch <= "\u06ff" for ch in scanned_text),
         "paragraphs": scanned_paragraphs,
         "structure": scanned_structure,
+        "reading_sequence_cer": scanned_structure.get("reading_sequence_cer"),
+        "reading_sequence_order_preserved": scanned_structure.get("reading_sequence_order_preserved"),
         "render": scanned_render,
         "cer_vs_pdf_text_reference": cer(reference, scanned_text),
     },
