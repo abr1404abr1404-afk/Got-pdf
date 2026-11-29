@@ -167,7 +167,7 @@ const failures = [];
     results.push({case:"authentic_handwritten_arabic_manuscript_ocr_review_edit",status:"passed",
       source:"Muharaf public handwritten Arabic manuscript dataset",
       reference_chars:handwritingReference.length,extracted_chars:handwrittenExtract.length,
-      arabic_chars:(handwrittenExtract.match(/[\\u0600-\\u06ff]/g)||[]).length,
+      arabic_chars:(handwrittenExtract.match(/[\u0600-\u06ff]/g)||[]).length,
       cer_vs_paired_transcription:handwritingCer,
       quality_band:handwritingCer<=0.05?"excellent":handwritingCer<=0.12?"good":handwritingCer<=0.20?"needs_review":"poor",
       edit_persisted:true,reference_text:handwritingReference.slice(0,5000),
