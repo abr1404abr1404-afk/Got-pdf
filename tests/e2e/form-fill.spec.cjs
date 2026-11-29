@@ -28,11 +28,17 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
       return {
         label: row.querySelector("label")?.textContent?.trim() || "",
         name: input?.name || "",
-        type: input?.type || input?.tagName?.toLowerCase() || ""
+        type: input?.type || input?.tagName?.toLowerCase() || "",
+        kind: row.dataset.fieldKind || "",
+        disabled: !!input?.disabled
       };
     }));
-    if (fieldMeta.some(field => !field.name)) {
-      throw new Error("Detected form fields without stable names: " + JSON.stringify(fieldMeta));
+    if (fieldMeta.some(field => !field.name || field.disabled || field.kind === "unsupported")) {
+      throw new Error("Detected form fields without stable names or supported controls: " + JSON.stringify(fieldMeta));
+    }
+    const checkbox = fieldMeta.find(field => field.label === "agree_terms");
+    if (!checkbox || checkbox.kind !== "check" || checkbox.type !== "checkbox") {
+      throw new Error("The AcroForm checkbox was not recognized as a checkbox: " + JSON.stringify(fieldMeta));
     }
     const data = Object.fromEntries(fieldMeta.map(field => [
       field.name,
