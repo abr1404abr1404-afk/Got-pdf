@@ -1,6 +1,6 @@
 import unittest
 
-from ocr_quality import assess_ocr_quality
+from ocr_quality import assess_ocr_quality, should_retry_ocr_quality
 
 
 class OcrQualityAssessmentTests(unittest.TestCase):
@@ -59,6 +59,13 @@ class OcrQualityAssessmentTests(unittest.TestCase):
         result = assess_ocr_quality(rows, 0, 0)
         self.assertTrue(result["review_recommended"])
         self.assertEqual(result["metrics"]["bbox_coverage_ratio"], 0.0)
+
+    def test_quality_retry_is_bounded_to_weak_non_timeout_results(self):
+        weak = {"warnings": ["low_recognition_confidence"], "review_recommended": True}
+        strong = {"warnings": [], "review_recommended": False}
+        self.assertTrue(should_retry_ocr_quality(weak))
+        self.assertFalse(should_retry_ocr_quality(weak, timed_out=True))
+        self.assertFalse(should_retry_ocr_quality(strong))
 
 
 if __name__ == "__main__":
