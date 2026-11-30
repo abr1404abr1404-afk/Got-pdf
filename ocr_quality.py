@@ -88,3 +88,15 @@ def assess_ocr_quality(
             "bbox_coverage_ratio": round(box_coverage, 4),
         },
     }
+
+
+def should_retry_ocr_quality(assessment: dict[str, Any], timed_out: bool = False) -> bool:
+    """Allow one alternate-preprocessing pass for weak results; never retry timeouts."""
+    if timed_out or not isinstance(assessment, dict):
+        return False
+    warnings = set(assessment.get("warnings", []))
+    return bool(warnings.intersection({
+        "no_text_detected", "low_recognition_confidence",
+        "very_little_text", "arabic_script_not_detected",
+        "very_low_page_coverage",
+    }))
