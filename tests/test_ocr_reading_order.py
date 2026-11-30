@@ -151,6 +151,7 @@ class OcrModeTests(unittest.TestCase):
             "PADDLE_OCR_OPT_IN": True,
             "importlib": type("ImportlibStub", (), {"util": type("UtilStub", (), {"find_spec": staticmethod(lambda name: True)})()})(),
             "_preprocess": lambda image: image,
+            "_ocr_page_routing": lambda image, available: {"engine_plan": {"candidates": ["paddleocr", "tesseract"] if available else ["tesseract"]}, "tesseract_psm": 11},
             "cv2": type("CV2Stub", (), {"COLOR_BGR2GRAY": 1, "COLOR_GRAY2BGR": 2, "ADAPTIVE_THRESH_GAUSSIAN_C": 3, "THRESH_BINARY": 4, "THRESH_OTSU": 5, "THRESH_BINARY_INV": 6, "cvtColor": staticmethod(lambda image, code: image), "adaptiveThreshold": staticmethod(lambda image, *args: image), "threshold": staticmethod(lambda image, *args: (0, image))})(),
             "_paddle": lambda image, language: (calls.append("paddle") or [], None),
             "_tesseract": lambda image, language, psm=11: (calls.append("tesseract") or [], None),
