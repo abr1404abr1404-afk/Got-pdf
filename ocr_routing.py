@@ -6,7 +6,37 @@ by the benchmark suite and human review.
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Iterable
+
+
+def measure_central_gutter(
+    projection: Iterable[float],
+    center_start: float = 0.35,
+    center_end: float = 0.65,
+    window_fraction: float = 0.04,
+) -> float:
+    """Measure a sustained low-ink central band, not a single whitespace gap."""
+    values = [max(0.0, min(1.0, float(value))) for value in projection]
+    if len(values) < 12:
+        return 0.0
+    start = max(0, min(len(values), int(len(values) * center_start)))
+    end = max(start, min(len(values), int(len(values) * center_end)))
+    center = values[start:end]
+    window = max(3, int(round(len(values) * window_fraction)))
+    if len(center) < window:
+        return 0.0
+
+    prefix = [0.0]
+    for value in center:
+        prefix.append(prefix[-1] + value)
+    lowest_mean = min(
+        (prefix[index + window] - prefix[index]) / window
+        for index in range(len(center) - window + 1)
+    )
+    page_mean = sum(values) / len(values)
+    if page_mean <= 0.01:
+        return 0.0
+    return max(0.0, min(1.0, 1.0 - lowest_mean / page_mean))
 
 
 def classify_page_features(features: dict[str, Any]) -> dict[str, Any]:
