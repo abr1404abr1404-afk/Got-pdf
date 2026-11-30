@@ -17,7 +17,7 @@ class AdaptiveOcrPassTests(unittest.TestCase):
         line = {"text": "المجلس", "confidence": 82.0, "bbox": [10, 10, 120, 40], "engine": "tesseract"}
         tess.return_value = ([line], None)
         layout.return_value = {"lines": [line], "tables": [], "direction": "rtl"}
-        with patch.object(main, "OCR_MODE", "tesseract"):
+        with patch.object(main, "OCR_MODE", "tesseract"), patch.object(main, "should_retry_ocr_quality", return_value=False):
             result = main._hybrid(self.image, "ara")
         self.assertEqual(tess.call_count, 1)
         self.assertEqual(result["lines"][0]["text"], "المجلس")
@@ -31,7 +31,7 @@ class AdaptiveOcrPassTests(unittest.TestCase):
         strong = {"text": "المجلس", "confidence": 72.0, "bbox": [10, 10, 120, 40], "engine": "tesseract"}
         tess.side_effect = [([weak], None), ([strong], None), ([strong], None)]
         layout.return_value = {"lines": [strong], "tables": [], "direction": "rtl"}
-        with patch.object(main, "OCR_MODE", "tesseract"):
+        with patch.object(main, "OCR_MODE", "tesseract"), patch.object(main, "should_retry_ocr_quality", return_value=False):
             result = main._hybrid(self.image, "ara")
         self.assertEqual(tess.call_count, 2)
         self.assertEqual(result["lines"][0]["text"], "المجلس")
@@ -43,7 +43,7 @@ class AdaptiveOcrPassTests(unittest.TestCase):
     @patch.object(main, "_preprocess", side_effect=lambda image: image)
     def test_timeout_does_not_trigger_another_expensive_ocr_pass(self, preprocess, tess, paddle, layout, style):
         layout.return_value = {"lines": [], "direction": "unknown", "column_count": 1, "regions": {}}
-        with patch.object(main, "OCR_MODE", "tesseract"):
+        with patch.object(main, "OCR_MODE", "tesseract"), patch.object(main, "should_retry_ocr_quality", return_value=False):
             result = main._hybrid(self.image, "ara")
         self.assertEqual(tess.call_count, 1)
         self.assertEqual(result["engine"], "none")
