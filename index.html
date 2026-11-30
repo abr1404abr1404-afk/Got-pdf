@@ -786,8 +786,8 @@ window.imgOcr=async function(pg,lang,auto){
     pg.ocr=keep;
     const qualityConfidence=keep.length?keep.reduce((sum,line)=>sum+(Number(line.c)||0),0)/keep.length:0;
     const qualityText=keep.map(line=>line.t||"").join(" ");
-    const qualityArabic=(qualityText.match(/[\\u0600-\\u06FF]/g)||[]).length;
-    const qualityLetters=(qualityText.match(/[\\p{L}\\p{N}]/gu)||[]).length;
+    const qualityArabic=(qualityText.match(/[\u0600-\u06FF]/g)||[]).length;
+    const qualityLetters=(qualityText.match(/[\p{L}\p{N}]/gu)||[]).length;
     pg.ocrQuality=backendQuality||{
       score_type:"heuristic_review_signal_not_accuracy",
       review_recommended:!keep.length||qualityConfidence<55||qualityLetters<12||(lang||"").includes("ara")&&qualityArabic/Math.max(1,qualityLetters)<.12,
