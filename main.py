@@ -1630,7 +1630,11 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     routing = _ocr_page_routing(prepared, bool(paddle_ready or PADDLEOCR_REMOTE_URL))
     if mode == "paddleocr" and not (paddle_ready or PADDLEOCR_REMOTE_URL):
         raise ValueError("PaddleOCR غير مفعّل أو غير مثبت على الخادم.")
-    if mode in {"hybrid", "paddleocr"} and remote_paddle_url:
+    use_paddle_candidate = (
+        mode == "paddleocr"
+        or (mode == "hybrid" and "paddleocr" in routing.get("engine_plan", {}).get("candidates", []))
+    )
+    if use_paddle_candidate and remote_paddle_url:
         paddle_rows, paddle_error = _paddle_remote(prepared, language)
         # If the remote worker is down, use the installed local Paddle runtime
         # when permitted, then keep Tesseract as the independent hybrid pass.
@@ -1641,7 +1645,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
                 paddle_rows, paddle_error = local_rows, None
             else:
                 paddle_error = f"{remote_error}; local PaddleOCR fallback: {local_error or 'no text'}"
-    elif mode in {"hybrid", "paddleocr"} and paddle_ready:
+    elif use_paddle_candidate and paddle_ready:
         paddle_rows, paddle_error = _paddle(prepared, language)
     else:
         paddle_rows, paddle_error = [], "PaddleOCR disabled or not installed; using Tesseract fallback"
