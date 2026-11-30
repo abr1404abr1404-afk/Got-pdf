@@ -42,7 +42,8 @@ from document_layout import analyze_layout, attach_table_regions
 from text_style import analyze_text_style
 from image_cleanup import preview_text_removal
 from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
-from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter\nfrom ocr_quality import assess_ocr_quality
+from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter
+from ocr_quality import assess_ocr_quality
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
