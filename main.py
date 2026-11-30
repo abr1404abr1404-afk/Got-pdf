@@ -42,6 +42,7 @@ from document_layout import analyze_layout, attach_table_regions
 from text_style import analyze_text_style
 from image_cleanup import preview_text_removal
 from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
+from ocr_routing import classify_page_features, choose_available_engines
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
@@ -1572,6 +1573,44 @@ def _document_focus_crop(image: np.ndarray) -> tuple[np.ndarray, tuple[int, int]
         return image, None
     return image[y0:y1, x0:x1].copy(), (x0, y0)
 
+def _ocr_page_routing(image: np.ndarray, paddle_available: bool) -> dict:
+    """Build a conservative per-page profile without claiming script recognition."""
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+    contrast = float(np.std(gray))
+    _, binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    ink_ratio = float(np.count_nonzero(binary)) / max(1, binary.size)
+    # Connected components are a cheap density signal, not a handwriting detector.
+    component_count = 0
+    try:
+        count, _, stats, _ = cv2.connectedComponentsWithStats(binary, 8)
+        component_count = sum(
+            1 for row in stats[1:count]
+            if row[cv2.CC_STAT_AREA] >= 2
+            and row[cv2.CC_STAT_WIDTH] >= 1
+            and row[cv2.CC_STAT_HEIGHT] >= 2
+        )
+    except cv2.error:
+        pass
+    # A persistent low-ink central vertical band can indicate a column gutter.
+    projection = np.mean(binary > 0, axis=0)
+    width = len(projection)
+    center_start, center_end = int(width * 0.35), int(width * 0.65)
+    center = projection[center_start:center_end]
+    mean_ink = float(np.mean(projection)) if width else 0.0
+    min_center = float(np.min(center)) if len(center) else mean_ink
+    gutter = max(0.0, min(1.0, 1.0 - min_center / max(0.01, mean_ink)))
+    profile = classify_page_features({
+        "width": int(gray.shape[1]), "height": int(gray.shape[0]),
+        "contrast": contrast, "ink_ratio": ink_ratio,
+        "component_count": component_count, "column_gutter": gutter,
+    })
+    engines = ["tesseract"]
+    if paddle_available:
+        engines.insert(0, "paddleocr")
+    profile["engine_plan"] = choose_available_engines(profile, engines)
+    return profile
+
+
 def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None) -> dict:
     original_height, original_width = image.shape[:2]
     focused_image, focus_offset = _document_focus_crop(image)
@@ -1588,6 +1627,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
             raise ValueError("PaddleOCR غير مفعّل أو غير مثبت على الخادم.")
         mode = requested
     paddle_ready = _paddle_runtime_available()
+    routing = _ocr_page_routing(prepared, bool(paddle_ready or PADDLEOCR_REMOTE_URL))
     if mode == "paddleocr" and not (paddle_ready or PADDLEOCR_REMOTE_URL):
         raise ValueError("PaddleOCR غير مفعّل أو غير مثبت على الخادم.")
     if mode in {"hybrid", "paddleocr"} and remote_paddle_url:
@@ -1610,7 +1650,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     # always run the independent Tesseract pass and merge geometrically-overlapping
     # results. Explicit Paddle-only mode remains available for constrained setups.
     if mode in {"hybrid", "tesseract"}:
-        tess_rows, first_error = _tesseract(prepared, language, 11)
+        tess_rows, first_error = _tesseract(prepared, language, int(routing.get("tesseract_psm", 11)))
         tess_errors: list[str] = [first_error] if first_error else []
         average_confidence = (
             sum(float(row.get("confidence", 0)) for row in tess_rows) / len(tess_rows)
@@ -1719,6 +1759,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         "engines": {"paddleocr": {"available": paddle_error is None, "error": paddle_error},
                     "tesseract": {"available": tess_error is None, "error": tess_error}},
         "document_focus_crop": bool(focus_offset),
+        "routing": routing,
     }
 
 
