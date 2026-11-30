@@ -93,14 +93,16 @@ class HybridOcrSelectionTests(unittest.TestCase):
 
     def test_hybrid_without_paddle_uses_tesseract_fallback(self):
         tess_row = dict(self.row, engine="tesseract")
-        with patch.object(main, "_preprocess", return_value=self.image), \
-             patch.object(main, "_paddle") as paddle, \
-             patch.object(main, "_tesseract", return_value=([tess_row], None)) as tesseract, \
-             patch.object(main, "analyze_layout", return_value={"lines": [tess_row], "direction": "rtl"}), \
-             patch.object(main, "analyze_text_style", return_value=None), \
-             patch.object(main, "_paddle_runtime_available", return_value=False), \
-             patch.object(main, "OCR_MODE", "hybrid"), \\
-             patch.object(main, "should_retry_ocr_quality", return_value=False):
+        with (
+            patch.object(main, "_preprocess", return_value=self.image),
+            patch.object(main, "_paddle") as paddle,
+            patch.object(main, "_tesseract", return_value=([tess_row], None)) as tesseract,
+            patch.object(main, "analyze_layout", return_value={"lines": [tess_row], "direction": "rtl"}),
+            patch.object(main, "analyze_text_style", return_value=None),
+            patch.object(main, "_paddle_runtime_available", return_value=False),
+            patch.object(main, "OCR_MODE", "hybrid"),
+            patch.object(main, "should_retry_ocr_quality", return_value=False),
+        ):
             result = main._hybrid(self.image, "ara")
         paddle.assert_not_called()
         tesseract.assert_called_once()
