@@ -43,7 +43,7 @@ from text_style import analyze_text_style
 from image_cleanup import preview_text_removal
 from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
 from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter
-from ocr_quality import assess_ocr_quality
+from ocr_quality import assess_ocr_quality, should_retry_ocr_quality
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
@@ -1720,6 +1720,42 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         merged, used = [], "none"
     h, w = prepared.shape[:2]
     merged = _reading_order(merged)
+    expected_arabic = "ara" in _lang_pair(language)[0]
+    quality_assessment = assess_ocr_quality(merged, w, h, expected_arabic=expected_arabic)
+    quality_retry = {"attempted": False, "accepted": False, "reason": "not_needed"}
+    # One bounded alternate-threshold pass only when the first result is weak.
+    # Never retry a timed-out page or explicit Paddle-only request.
+    if mode in {"hybrid", "tesseract"} and should_retry_ocr_quality(
+        quality_assessment, timed_out=bool(tess_error and "timeout" in tess_error.lower())
+    ):
+        quality_retry = {"attempted": True, "accepted": False, "reason": "quality_warning"}
+        try:
+            retry_gray = cv2.cvtColor(prepared, cv2.COLOR_BGR2GRAY)
+            retry_binary = cv2.threshold(
+                retry_gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU
+            )[1]
+            retry_rows, retry_error = _tesseract(
+                cv2.cvtColor(retry_binary, cv2.COLOR_GRAY2BGR),
+                language, 6, timeout_override=8
+            )
+            if retry_rows:
+                retry_merged = _reading_order(_dedupe((paddle_rows or []) + retry_rows))
+                retry_quality = assess_ocr_quality(
+                    retry_merged, w, h, expected_arabic=expected_arabic
+                )
+                if retry_quality["score"] > quality_assessment["score"]:
+                    merged = retry_merged
+                    quality_assessment = retry_quality
+                    used = "hybrid+quality-retry" if paddle_rows else "tesseract+quality-retry"
+                    quality_retry["accepted"] = True
+                    quality_retry["reason"] = "higher_heuristic_score"
+                else:
+                    quality_retry["reason"] = "candidate_not_better"
+            elif retry_error:
+                quality_retry["reason"] = "retry_no_text_or_error"
+        except (cv2.error, ValueError, RuntimeError) as retry_exception:
+            quality_retry["reason"] = "retry_failed"
+            quality_retry["error"] = str(retry_exception)[:180]
     layout = analyze_layout(merged, w, h)
     merged = layout["lines"]
     # Visual measurements help the editor preserve ink color and choose a closer
@@ -1751,14 +1787,15 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
                     ]
         w = int(round(original_width * prepared_scale_x))
         h = int(round(original_height * prepared_scale_y))
+    # Re-evaluate after any focus-crop coordinate mapping so diagnostics match final boxes.
     quality_assessment = assess_ocr_quality(
-        merged, w, h, expected_arabic="ara" in _lang_pair(language)[0]
+        merged, w, h, expected_arabic=expected_arabic
     )
     return {
         "engine": used,
         "image_width": w,
         "image_height": h,
-        "quality_assessment": quality_assessment,
+        "quality_assessment": quality_assessment,\n        "quality_retry": quality_retry,
         "lines": merged,
         "layout": {key: value for key, value in layout.items() if key != "lines"},
         "engines": {"paddleocr": {"available": paddle_error is None, "error": paddle_error},
