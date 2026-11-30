@@ -98,3 +98,9 @@ These results support retaining the single bounded retry for weak pages, but not
 | EasyOCR 1.7.2 | Benchmark-only | Do not select by default; it did not beat the Tesseract baseline in the measured sample |
 
 The existing UI exposes PaddleOCR-VL as an explicit advanced analysis action, with a clear notice that the file is sent to the configured worker only when the user starts the action. The ordinary editable OCR route remains lightweight. Surya is not yet wired into the production request path: its single-sample CER advantage (16.19% vs 19.13% for Tesseract PSM 11) came with roughly 75 seconds of runtime, so an always-on or automatic web fallback would be unsuitable for the current small/free backend. Promote it only after a separately hosted worker and a broader paired corpus demonstrate reliable gains and acceptable latency.
+
+## Automatic per-page candidate arbitration
+
+The production hybrid route now evaluates the available Tesseract and optional PaddleOCR candidates plus their deduplicated ensemble. It selects the candidate with the strongest explainable completeness signal, preferring the ensemble when it is within four heuristic points of the strongest individual result so complementary lines are not discarded. Text disagreement between Tesseract and PaddleOCR below 0.55 normalized sequence similarity raises a human-review flag. The API response exposes the selected candidate, per-candidate heuristic signals, agreement, and review recommendation.
+
+These scores are explicitly **not accuracy estimates** and are not substitutes for CER/WER against verified references. Surya and EasyOCR remain benchmark-only and are reported as unavailable in the production OCR route; PaddleOCR-VL remains a separately configured advanced layout-analysis service. This avoids silently claiming an engine is installed or routing documents to an engine that is not actually connected.
