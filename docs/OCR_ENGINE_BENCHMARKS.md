@@ -67,3 +67,34 @@ Latest completed comparable benchmark workflow runs:
 - Python/API, responsive UI emulation, frontend static checks, and real PDF-to-DOCX workflow: run `46499044699` (all jobs passed).
 
 The real scanned sample is not ground-truth labeled. No handwriting-accuracy claim is supported by this benchmark.
+
+## Paired quality-retry benchmark (15 verified samples)
+
+The latest CI run (46518413655) compared the production Tesseract pipeline with the same pipeline while disabling only the single Otsu quality-retry pass. Both paths ran against the same 15 paired samples (5 decorative Arabic, 5 handwritten manuscript, 5 printed legal), with reference transcriptions from the fixture manifest.
+
+| Metric | Baseline | With quality retry |
+|---|---:|---:|
+| Mean CER | 48.31% | 37.40% |
+| Mean WER | 103.11% | 64.46% |
+| Mean runtime per sample | 4.196 s | 4.845 s |
+
+The retry was attempted on 5/15 samples and accepted on 3/15. CER improved on 3 samples, stayed unchanged on 12, and worsened on none. The measured mean CER delta was -10.92 percentage points and mean WER delta was -38.65 points. Mean latency increased by about 0.65 seconds per sample.
+
+Category detail:
+- Decorative Arabic: CER 20.89%, unchanged; no retry was needed.
+- Handwritten manuscript: CER 102.86% to 70.11%; WER 237.99% to 122.03%; 3 of 5 samples improved, 2 unchanged. This remains poor handwriting recognition, not a solved capability.
+- Printed legal: CER 21.18%, unchanged; no retry was needed.
+
+These results support retaining the single bounded retry for weak pages, but not treating its heuristic score as accuracy. The handwritten subset is small and still has high residual error; all outputs remain subject to human review.
+
+## Engine selection policy: use heavier engines only when warranted
+
+| Engine | Current role | When to use |
+|---|---|---|
+| Tesseract | Default lightweight OCR; PSM selected by page routing | Clean printed pages and normal fast editing |
+| PaddleOCR PP-OCRv5 Arabic | Optional hybrid candidate when explicitly enabled/configured | Difficult layouts where a second independent OCR candidate is available; retain only if validated against ground truth |
+| PaddleOCR-VL 1.6 | Separate advanced document-structure action via the optional private worker (PADDLEOCR_VL_URL) | User-requested layout/table/complex-document analysis; it is not silently invoked on every page |
+| Surya OCR 0.22.0 | Offline/benchmark-only high-latency candidate | Deliberate batch/high-accuracy experiments, not interactive automatic fallback on the current evidence |
+| EasyOCR 1.7.2 | Benchmark-only | Do not select by default; it did not beat the Tesseract baseline in the measured sample |
+
+The existing UI exposes PaddleOCR-VL as an explicit advanced analysis action, with a clear notice that the file is sent to the configured worker only when the user starts the action. The ordinary editable OCR route remains lightweight. Surya is not yet wired into the production request path: its single-sample CER advantage (16.19% vs 19.13% for Tesseract PSM 11) came with roughly 75 seconds of runtime, so an always-on or automatic web fallback would be unsuitable for the current small/free backend. Promote it only after a separately hosted worker and a broader paired corpus demonstrate reliable gains and acceptable latency.
