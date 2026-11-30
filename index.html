@@ -643,7 +643,7 @@ window.imgOcr=async function(pg,lang,auto){
       pg.src={blob:sourceBlob,ox:0,oy:0,dw:sourceViewport.width/3,dh:sourceViewport.height/3,fromPdf:true};
     }
     const {ox=0,oy=0,dw,dh}=pg.src;
-    let raw=[], backendUsed=false;
+    let raw=[], backendUsed=false, backendQuality=null;
     // OCR runs on the user device by default: the Render Free API repeatedly times out on real Arabic scans.
     // A dedicated OCR service can be opted into without changing the API used by other PDF features.
     const configuredOcrBase=window.ALFALQI_OCR_API_BASE;
@@ -667,6 +667,7 @@ window.imgOcr=async function(pg,lang,auto){
         raw=(result.lines||[]).map(l=>({t:(l.text||"").trim().replace(/\s+/g," "),c:Number(l.confidence)||0,x0:ox+l.bbox[0]*mx,x1:ox+l.bbox[2]*mx,y0:oy+l.bbox[1]*my,y1:oy+l.bbox[3]*my,engine:l.engine,style:l.visual_style||null}));
         pg.tables=(result.tables||[]).map(table=>({rows:table.rows||[],row_count:table.row_count||0,column_count:table.column_count||0,direction:table.direction||"ltr"}));
         backendUsed=true;
+        backendQuality=result.quality_assessment||null;
         toast("اكتمل التحليل باستخدام "+(result.engine||"محرك الخادم")+"…");
       }catch(serverError){
         console.warn("Alfalqi OCR API unavailable; using browser fallback",serverError);
@@ -783,6 +784,16 @@ window.imgOcr=async function(pg,lang,auto){
       return arA?(Number(b.x1||0)-Number(a.x1||0)):(Number(a.x0||0)-Number(b.x0||0));
     });
     pg.ocr=keep;
+    const qualityConfidence=keep.length?keep.reduce((sum,line)=>sum+(Number(line.c)||0),0)/keep.length:0;
+    const qualityText=keep.map(line=>line.t||"").join(" ");
+    const qualityArabic=(qualityText.match(/[\\u0600-\\u06FF]/g)||[]).length;
+    const qualityLetters=(qualityText.match(/[\\p{L}\\p{N}]/gu)||[]).length;
+    pg.ocrQuality=backendQuality||{
+      score_type:"heuristic_review_signal_not_accuracy",
+      review_recommended:!keep.length||qualityConfidence<55||qualityLetters<12||(lang||"").includes("ara")&&qualityArabic/Math.max(1,qualityLetters)<.12,
+      warnings:[...(!keep.length?["no_text_detected"]:[]),...(keep.length&&qualityConfidence<55?["low_recognition_confidence"]:[]),...(qualityLetters<12?["very_little_text"]:[]),...((lang||"").includes("ara")&&qualityArabic/Math.max(1,qualityLetters)<.12?["arabic_script_not_detected"]:[])],
+      metrics:{line_count:keep.length,mean_confidence:Math.round(qualityConfidence),arabic_character_ratio:qualityArabic/Math.max(1,qualityLetters)}
+    };
     render();
     if(keep.length&&!editing)document.getElementById("edt").click();
     const tableCount=(pg.tables||[]).length;
@@ -2428,9 +2439,17 @@ function ocrReviewLoadCurrent(){
   const low=scored.filter(item=>item.score<55);
   const confidence=$("ocrReviewConfidence");
   confidence.classList.toggle("low",low.length>0);
-  confidence.textContent=scored.length
-    ?"متوسط ثقة التعرّف: "+Math.round(scored.reduce((sum,item)=>sum+item.score,0)/scored.length)+"٪. "+(low.length?"أسطر تحتاج مراجعة: "+low.map(item=>item.index).join("، ")+".":"لا توجد أسطر منخفضة الثقة وفق حد المراجعة.")
-    :"لم يوفّر محرك OCR درجات ثقة لهذه الصفحة.";
+  const quality=ocrReviewPage.ocrQuality||null;
+  const qualityWarning=quality&&quality.review_recommended
+    ?" تنبيه جودة: يُنصح بمراجعة النص ("+(quality.warnings||[]).map(code=>({
+      no_text_detected:"لم يُكتشف نص",low_recognition_confidence:"ثقة التعرف منخفضة",
+      very_little_text:"النص المكتشف قليل",arabic_script_not_detected:"لم تظهر حروف عربية كافية",
+      very_low_page_coverage:"تغطية الصفحة منخفضة"
+    }[code]||code)).join("، ")+"). هذا مؤشر مراجعة تقريبي وليس نسبة دقة."
+    :"";
+  confidence.textContent=(scored.length
+    ?"متوسط ثقة المحرك: "+Math.round(scored.reduce((sum,item)=>sum+item.score,0)/scored.length)+"٪. "+(low.length?"أسطر تحتاج مراجعة: "+low.map(item=>item.index).join("، ")+".":"لا توجد أسطر منخفضة الثقة وفق حد المراجعة.")
+    :"لم يوفّر محرك OCR درجات ثقة لهذه الصفحة.")+qualityWarning;
   $("ocrReviewPrev").disabled=ocrReviewIndex===0;$("ocrReviewNext").disabled=ocrReviewIndex===ocrReviewPages.length-1;
 }
 function openOcrReview(pg){
