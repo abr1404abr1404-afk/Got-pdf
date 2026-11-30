@@ -158,6 +158,8 @@ class OcrModeTests(unittest.TestCase):
             "_dedupe": lambda rows: rows,
             "_reading_order": lambda rows: rows,
             "analyze_layout": lambda rows, width, height: {"lines": rows},
+            "assess_ocr_quality": lambda rows, width, height, expected_arabic=True: {"score": 0.0, "review_recommended": True, "warnings": ["no_text_detected"]},
+            "_lang_pair": lambda language: ("ara+eng", "ar"),
         }
         exec(compile(module, "main.py", "exec"), namespace)
         image = type("ImageStub", (), {"shape": (100, 200, 3)})()
