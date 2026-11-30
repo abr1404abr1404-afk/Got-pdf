@@ -116,7 +116,7 @@ for index, lines in enumerate(decorative_texts, start=1):
     samples.append({
         "id": f"decorative-arabic-title-card-{index}",
         "image": image_name,
-        "reference": "\\n".join(lines),
+        "reference": "\n".join(lines),
         "category": "decorative_arabic",
         "language": "ara",
         "source": "Generated deterministic paired fixture with known exact text"
