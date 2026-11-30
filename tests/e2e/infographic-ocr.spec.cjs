@@ -85,6 +85,11 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await page.getByRole("button",{name:"مراجعة النص"}).first().click();
     const persisted=await page.locator("#ocrReviewText").inputValue();
     if(!persisted.includes("[ROI-EDIT-VERIFIED]"))throw new Error("Infographic OCR edit did not persist");
+    // The review dialog is a full-screen modal (z-index 30) and correctly
+    // blocks clicks on the underlying tabs. Close it explicitly before
+    // switching to the file tab; otherwise Playwright reports a false UI failure.
+    await page.locator("#ocrReviewCancel").click();
+    await page.locator("#ocrReview").waitFor({state:"hidden"});
     await page.locator("#hybrid-tab-file").click();
     await page.locator("#save").click();
     await page.locator("#rdm.on").waitFor({state:"visible"});
