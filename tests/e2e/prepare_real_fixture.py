@@ -9,61 +9,120 @@ URL = "https://dlp.dubai.gov.ae/Legislation%20Ar%20Reference/2025/%D9%82%D8%A7%D
 OUT = Path("tests/e2e/fixtures")
 OUT.mkdir(parents=True, exist_ok=True)
 
-# Authentic handwritten Arabic page from the public Muharaf research dataset.
-# Keep its paired transcription as ground truth for character error rate.
-MUHARAF_ROWS = "https://datasets-server.huggingface.co/rows?dataset=TheRealOKAI%2Fmuharaf-public-pages&config=default&split=train&offset=0&length=1"
-rows_response = requests.get(MUHARAF_ROWS, timeout=(20, 120), headers={"User-Agent": "GotPDF-handwriting-ocr-test/1.0"})
-rows_response.raise_for_status()
-rows = rows_response.json().get("rows") or []
-if not rows:
-    raise RuntimeError("Muharaf public dataset returned no handwritten rows")
-row = rows[0].get("row", {})
-image_info = row.get("image") or {}
-image_url = image_info.get("src") or image_info.get("url")
-if not image_url:
-    raise RuntimeError("Muharaf row did not include a downloadable image URL")
-image_response = requests.get(image_url, timeout=(20, 180), headers={"User-Agent": "GotPDF-handwriting-ocr-test/1.0"})
-image_response.raise_for_status()
-from PIL import Image
+# Build a paired ground-truth corpus across printed, handwritten, and
+# decorative Arabic. Keep original first-sample filenames for browser E2E tests.
+from PIL import Image, ImageDraw, ImageFont
 from io import BytesIO
-handwriting_path = OUT / "real-muharaf-handwriting.png"
-with Image.open(BytesIO(image_response.content)) as handwritten:
-    handwritten.convert("RGB").save(handwriting_path, format="PNG")
-handwriting_reference = str(row.get("text") or "").strip()
-if len(handwriting_reference) < 8:
-    raise RuntimeError("Muharaf sample has no usable paired transcription")
-(OUT / "real-muharaf-handwriting.txt").write_text(handwriting_reference, encoding="utf-8")
-response = requests.get(URL, timeout=(20, 180), headers={"User-Agent": "GotPDF-browser-ocr-test/1.0"})
+
+samples = []
+
+# Five distinct pages from the same authentic public government PDF. Each page
+# has embedded text, allowing exact paired reference text without transcription.
+response = requests.get(URL, timeout=(20, 180), headers={"User-Agent": "GotPDF-browser-OCR-test/1.0"})
 response.raise_for_status()
 pdf_path = OUT / "real-dubai-law.pdf"
 pdf_path.write_bytes(response.content)
 doc = pymupdf.open(pdf_path)
-page = doc[0]
-pix = page.get_pixmap(matrix=pymupdf.Matrix(2.5, 2.5), alpha=False)
-image_path = OUT / "real-dubai-law-page1.png"
-pix.save(image_path)
-(OUT / "real-dubai-law-page1.txt").write_text(page.get_text("text"), encoding="utf-8")
-metadata = {"source": URL, "page": 1, "pdf_bytes": len(response.content),
-            "image_width": pix.width, "image_height": pix.height,
-            "reference_chars": len(page.get_text("text"))}
-(OUT / "fixture-metadata.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
-manifest = {
-    "language": "ara",
-    "samples": [{
-        "id": "dubai-law-page1-real-raster",
-        "image": "real-dubai-law-page1.png",
-        "reference": page.get_text("text"),
+for page_index in range(min(5, doc.page_count)):
+    page = doc[page_index]
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(2.5, 2.5), alpha=False)
+    image_name = "real-dubai-law-page" + str(page_index + 1) + ".png"
+    text_name = "real-dubai-law-page" + str(page_index + 1) + ".txt"
+    pix.save(OUT / image_name)
+    reference = page.get_text("text")
+    (OUT / text_name).write_text(reference, encoding="utf-8")
+    samples.append({
+        "id": "dubai-law-page" + str(page_index + 1) + "-real-raster",
+        "image": image_name,
+        "reference": reference,
         "category": "printed_legal",
         "language": "ara"
-    }, {
-        "id": "muharaf-real-handwritten-arabic-page",
-        "image": "real-muharaf-handwriting.png",
-        "reference": handwriting_reference,
+    })
+    if page_index == 0:
+        metadata = {"source": URL, "page": 1, "pdf_bytes": len(response.content),
+                    "image_width": pix.width, "image_height": pix.height,
+                    "reference_chars": len(reference)}
+        (OUT / "fixture-metadata.json").write_text(
+            json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+# Five paired handwriting pages from the public Muharaf research dataset.
+MUHARAF_ROWS = "https://datasets-server.huggingface.co/rows?dataset=TheRealOKAI%2Fmuharaf-public-pages&config=default&split=train&offset=0&length=12"
+rows_response = requests.get(MUHARAF_ROWS, timeout=(20, 120), headers={"User-Agent": "GotPDF-handwriting-ocr-test/1.0"})
+rows_response.raise_for_status()
+rows = rows_response.json().get("rows") or []
+handwriting_count = 0
+for row_index, item in enumerate(rows):
+    row = item.get("row", {})
+    image_info = row.get("image") or {}
+    image_url = image_info.get("src") or image_info.get("url")
+    reference = str(row.get("text") or "").strip()
+    if not image_url or len(reference) < 8:
+        continue
+    try:
+        image_response = requests.get(image_url, timeout=(20, 180), headers={"User-Agent": "GotPDF-handwriting-ocr-test/1.0"})
+        image_response.raise_for_status()
+        with Image.open(BytesIO(image_response.content)) as handwritten:
+            image_name = "real-muharaf-handwriting.png" if handwriting_count == 0 else f"real-muharaf-handwriting-{handwriting_count + 1}.png"
+            handwritten.convert("RGB").save(OUT / image_name, format="PNG")
+    except Exception:
+        continue
+    text_name = "real-muharaf-handwriting.txt" if handwriting_count == 0 else f"real-muharaf-handwriting-{handwriting_count + 1}.txt"
+    (OUT / text_name).write_text(reference, encoding="utf-8")
+    handwriting_count += 1
+    samples.append({
+        "id": f"muharaf-real-handwritten-arabic-page-{handwriting_count}",
+        "image": image_name,
+        "reference": reference,
         "category": "handwritten_manuscript",
         "language": "ara",
         "source": "TheRealOKAI/muharaf-public-pages"
-    }]
-}
+    })
+    if handwriting_count >= 5:
+        break
+if handwriting_count < 5:
+    raise RuntimeError(f"Muharaf returned only {handwriting_count} usable paired handwriting samples; need 5")
+
+# Five deterministic decorative Arabic title-card samples. Text references are
+# authored alongside each image, so CER/WER are measured against exact strings.
+font_candidates = [
+    Path("/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf"),
+    Path("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"),
+    Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+]
+font_path = next((candidate for candidate in font_candidates if candidate.is_file()), None)
+if font_path is None:
+    raise RuntimeError("No supported Arabic font found for decorative OCR fixtures")
+decorative_texts = [
+    ["الفلقي للوثائق الرقمية", "تنظيم الوثائق وحفظ الحقوق", "دقة القراءة وجودة التحرير"],
+    ["منصة تحرير ملفات PDF", "النص العربي يحتاج عناية", "حافظ على ترتيب الكلمات"],
+    ["مركز المعرفة الرقمية", "قراءة النصوص وتنسيقها", "مراجعة دقيقة قبل التصدير"],
+    ["إدارة المستندات", "تحويل الصور إلى نصوص", "وضوح الخط أساس الدقة"],
+    ["أدوات عربية متقدمة", "استخراج النص وتحريره", "نتائج قابلة للمراجعة"],
+]
+for index, lines in enumerate(decorative_texts, start=1):
+    canvas = Image.new("RGB", (1200, 700), (246, 249, 247))
+    draw = ImageDraw.Draw(canvas)
+    draw.rounded_rectangle((28, 28, 1172, 672), radius=32, outline=(16, 116, 105), width=8)
+    draw.rounded_rectangle((52, 52, 1148, 648), radius=24, outline=(186, 210, 204), width=3)
+    font = ImageFont.truetype(str(font_path), 64 if index % 2 else 58)
+    small_font = ImageFont.truetype(str(font_path), 46)
+    draw.text((600, 170), lines[0], font=font, fill=(8, 112, 102), anchor="mm", direction="rtl", language="ar", stroke_width=1)
+    draw.line((190, 255, 1010, 255), fill=(180, 145, 76), width=5)
+    draw.text((600, 365), lines[1], font=small_font, fill=(39, 52, 58), anchor="mm", direction="rtl", language="ar")
+    draw.text((600, 505), lines[2], font=small_font, fill=(39, 52, 58), anchor="mm", direction="rtl", language="ar")
+    image_name = f"decorative-arabic-{index}.png"
+    canvas.save(OUT / image_name, format="PNG")
+    samples.append({
+        "id": f"decorative-arabic-title-card-{index}",
+        "image": image_name,
+        "reference": "\\n".join(lines),
+        "category": "decorative_arabic",
+        "language": "ara",
+        "source": "Generated deterministic paired fixture with known exact text"
+    })
+
+manifest = {"language": "ara", "samples": samples}
 (OUT / "ocr-ground-truth-manifest.json").write_text(
     json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
 )
