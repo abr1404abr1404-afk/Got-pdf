@@ -44,6 +44,16 @@ class PageRoutingTests(unittest.TestCase):
         self.assertEqual(plan["candidates"], ["tesseract"])
         self.assertFalse(plan["ensemble"])
 
+    def test_clean_printed_page_uses_only_measured_lightweight_primary(self):
+        profile = classify_page_features({
+            "width": 1200, "height": 1600, "contrast": 72,
+            "ink_ratio": 0.12, "component_count": 1200, "column_gutter": 0.2,
+        })
+        plan = choose_available_engines(profile, ["tesseract", "paddleocr"])
+        self.assertEqual(plan["primary"], "tesseract")
+        self.assertEqual(plan["candidates"], ["tesseract"])
+        self.assertFalse(plan["ensemble"])
+
     def test_router_prefers_configured_paddle_for_sparse_recovery(self):
         profile = classify_page_features({
             "width": 1200, "height": 1600, "contrast": 60,
