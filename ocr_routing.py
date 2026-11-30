@@ -60,6 +60,10 @@ def choose_available_engines(
         "enhanced_sparse", "sparse_text", "layout_aware"
     } else ["tesseract", "paddleocr"]
     selected = [name for name in preferred if name in available]
+    # Clean, dense printed pages use the measured lightweight baseline first.
+    # Difficult layouts keep an ensemble when both engines are configured.
+    if profile["strategy"] == "standard_block" and "tesseract" in available:
+        selected = ["tesseract"]
     # If only one engine is installed, keep the service usable.
     if not selected:
         selected = available[:1]
