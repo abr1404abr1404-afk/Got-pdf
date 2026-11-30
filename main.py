@@ -42,7 +42,7 @@ from document_layout import analyze_layout, attach_table_regions
 from text_style import analyze_text_style
 from image_cleanup import preview_text_removal
 from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
-from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter
+from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter\nfrom ocr_quality import assess_ocr_quality
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
@@ -1750,10 +1750,14 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
                     ]
         w = int(round(original_width * prepared_scale_x))
         h = int(round(original_height * prepared_scale_y))
+    quality_assessment = assess_ocr_quality(
+        merged, w, h, expected_arabic="ara" in _lang_pair(language)[0]
+    )
     return {
         "engine": used,
         "image_width": w,
         "image_height": h,
+        "quality_assessment": quality_assessment,
         "lines": merged,
         "layout": {key: value for key, value in layout.items() if key != "lines"},
         "engines": {"paddleocr": {"available": paddle_error is None, "error": paddle_error},
