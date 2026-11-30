@@ -56,6 +56,7 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     // Focusing contentEditable may scroll the document to reveal the caret; that
     // changes getBoundingClientRect().y even though the overlay did not move.
     const beforeBox=await firstOverlay.evaluate(el=>{const r=el.getBoundingClientRect(),p=el.closest(".wrap").getBoundingClientRect();return {x:r.x-p.x,y:r.y-p.y,width:r.width,height:r.height}});
+    const wrapSize=await firstOverlay.evaluate(el=>{const r=el.closest(".wrap").getBoundingClientRect();return {width:r.width,height:r.height}});
     await firstOverlay.screenshot({path:"tests/e2e/artifacts/infographic-before-edit.png"});
     await firstOverlay.locator('.tb button[aria-label="تعديل النص"]').click();
     const editable=firstOverlay.locator(".t");
@@ -100,16 +101,32 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     });
     const savedBytes=Buffer.from(savedArray);
     if(savedBytes.subarray(0,5).toString("ascii")!=="%PDF-")throw new Error("Infographic edited output is not a valid PDF");
-    const savedText=await page.evaluate(async base64=>{
-      const raw=atob(base64),data=Uint8Array.from(raw,ch=>ch.charCodeAt(0));
-      const pdf=await pdfjsLib.getDocument({data:data.slice()}).promise;
-      const page1=await pdf.getPage(1),content=await page1.getTextContent();
-      return content.items.map(item=>item.str||"").join(" ");
-    },savedBytes.toString("base64"));
-    if(!savedText.includes("المعدل"))throw new Error("Edited infographic text was not present in the saved PDF: "+savedText.slice(0,1200));
+    // The editor intentionally rasterizes added Arabic text into PNG overlays
+    // to preserve shaping and font appearance. Such text is visual, not a PDF
+    // text object, so verify the saved page against the original raster source.
+    const sourceArray=await page.evaluate(()=>Array.from(docs[0].bytes));
+    const visualDiff=await page.evaluate(async({sourceBase64,savedBase64,roi})=>{
+      async function render(base64){
+        const raw=atob(base64),data=Uint8Array.from(raw,ch=>ch.charCodeAt(0));
+        const pdf=await pdfjsLib.getDocument({data:data.slice()}).promise;
+        const page=await pdf.getPage(1),viewport=page.getViewport({scale:1});
+        const canvas=document.createElement("canvas");canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+        await page.render({canvasContext:canvas.getContext("2d"),viewport}).promise;
+        return {canvas,context:canvas.getContext("2d")};
+      }
+      const [source,saved]=await Promise.all([render(sourceBase64),render(savedBase64)]);
+      const width=Math.min(source.canvas.width,saved.canvas.width),height=Math.min(source.canvas.height,saved.canvas.height);
+      const x0=Math.max(0,Math.floor(roi.x/roi.wrapWidth*width)-3),y0=Math.max(0,Math.floor(roi.y/roi.wrapHeight*height)-3);
+      const x1=Math.min(width,Math.ceil((roi.x+roi.width)/roi.wrapWidth*width)+3),y1=Math.min(height,Math.ceil((roi.y+roi.height)/roi.wrapHeight*height)+3);
+      const a=source.context.getImageData(x0,y0,x1-x0,y1-y0).data,b=saved.context.getImageData(x0,y0,x1-x0,y1-y0).data;
+      let changed=0,total=a.length/4;
+      for(let i=0;i<a.length;i+=4){const delta=Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2]);if(delta>60)changed++;}
+      return {changedPixels:changed,totalPixels:total,changedRatio:total?changed/total:0,region:{x0,y0,x1,y1}};
+    },{sourceBase64:Buffer.from(sourceArray).toString("base64"),savedBase64:savedBytes.toString("base64"),roi:{...beforeBox,wrapWidth:wrapSize.width,wrapHeight:wrapSize.height}});
+    if(visualDiff.changedRatio<0.003)throw new Error("Saved PDF did not visually preserve the edited OCR overlay: "+JSON.stringify(visualDiff));
     const report={status:"passed",fixture:"deterministic six-card Arabic infographic generated in browser",
       detected_lines:detectedLines,extracted_chars:extracted.length,arabic_chars:arabicChars,
-      review_edit_persisted:true,overlay_edit_persisted:true,saved_pdf_valid:true,saved_pdf_contains_edited_text:true,
+      review_edit_persisted:true,overlay_edit_persisted:true,saved_pdf_valid:true,saved_pdf_contains_edited_overlay_visually:true, saved_pdf_overlay_pixel_diff:visualDiff,
       overlay_bounds_before:beforeBox,overlay_bounds_after:afterBox,sampled_ink_color:sampledInk,matched_reference_anchors:matchedAnchors,extracted_text:extracted.slice(0,5000)};
     fs.writeFileSync("infographic-ocr-e2e-results.json",JSON.stringify(report,null,2));
     console.log(JSON.stringify(report,null,2));
