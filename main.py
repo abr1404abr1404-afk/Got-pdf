@@ -1730,7 +1730,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     merged, engine_selection = select_ocr_candidate(
         candidate_rows, w, h, expected_arabic=expected_arabic
     )
-    used = engine_selection["selected"]
+    used = "hybrid" if engine_selection["selected"] == "ensemble" else engine_selection["selected"]
     quality_assessment = assess_ocr_quality(merged, w, h, expected_arabic=expected_arabic)
     quality_retry = {"attempted": False, "accepted": False, "reason": "not_needed"}
     # One bounded alternate-threshold pass only when the first result is weak.
