@@ -159,6 +159,7 @@ class OcrModeTests(unittest.TestCase):
             "_reading_order": lambda rows: rows,
             "analyze_layout": lambda rows, width, height: {"lines": rows},
             "assess_ocr_quality": lambda rows, width, height, expected_arabic=True: {"score": 0.0, "review_recommended": True, "warnings": ["no_text_detected"]},
+            "should_retry_ocr_quality": lambda assessment, timed_out=False: False,
             "_lang_pair": lambda language: ("ara+eng", "ar"),
         }
         exec(compile(module, "main.py", "exec"), namespace)
