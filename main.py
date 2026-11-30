@@ -1035,13 +1035,62 @@ def _tesseract(image: np.ndarray, language: str, page_segmentation: int = 6, tim
                             "words": word_boxes, "engine": "tesseract"})
         return _dedupe(outputs)
 
+    def quality(rows: list[dict]) -> float:
+        if not rows:
+            return 0.0
+        words = [word for row in rows for word in row.get("words", [])]
+        confidence = [float(word.get("confidence", 0)) for word in words]
+        if not confidence:
+            confidence = [float(row.get("confidence", 0)) for row in rows]
+        # Confidence is only a ranking signal between preprocessing variants,
+        # never presented as a calibrated probability to the user.
+        mean_confidence = sum(confidence) / max(1, len(confidence))
+        return mean_confidence + min(8.0, len(words) * 0.15)
+
     try:
         rows = recognize(image, page_segmentation, TESSERACT_TIMEOUT_SECONDS)
+        if rows and quality(rows) >= 58:
+            return rows, None
+        first_error = RuntimeError("Tesseract primary pass returned no text" if not rows else "Tesseract confidence was low")
+    except Exception as exc:
+        rows = []
+        first_error = exc
+
+    # Arabic dots and thin calligraphic strokes are easily lost by a single
+    # grayscale pass. Try two bounded binarization variants only when the
+    # primary result is empty or low-confidence, then keep the best-scoring
+    # result. All variants retain the same pixel dimensions and source boxes.
+    try:
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+        variants = []
+        _, otsu = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        variants.append(cv2.cvtColor(otsu, cv2.COLOR_GRAY2BGR))
+        if min(gray.shape[:2]) >= 31:
+            adaptive = cv2.adaptiveThreshold(
+                gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                cv2.THRESH_BINARY, 31, 11
+            )
+            variants.append(cv2.cvtColor(adaptive, cv2.COLOR_GRAY2BGR))
+        candidates = [(quality(rows), rows)] if rows else []
+        for variant_index, variant in enumerate(variants):
+            try:
+                candidate = recognize(
+                    variant, 6 if variant_index == 0 else 11,
+                    min(TESSERACT_RETRY_TIMEOUT_SECONDS, 10)
+                )
+                if candidate:
+                    candidates.append((quality(candidate), candidate))
+            except Exception:
+                continue
+        if candidates:
+            best_score, best_rows = max(candidates, key=lambda item: item[0])
+            if best_rows and (not rows or best_score > quality(rows)):
+                return best_rows, None
         if rows:
             return rows, None
-        first_error = RuntimeError("Tesseract primary page segmentation returned no text")
-    except Exception as exc:
-        first_error = exc
+    except Exception:
+        if rows:
+            return rows, None
 
     # Bounded recovery for sparse layouts and low-CPU hosts: retry once on a
     # smaller image using PSM 11. Restore the original image coordinates so
