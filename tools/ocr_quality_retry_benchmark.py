@@ -13,6 +13,11 @@ import statistics
 import time
 from pathlib import Path
 from unittest.mock import patch
+import sys
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 import main as ocr
 from tools.ocr_benchmark import _extract_text, error_rate
