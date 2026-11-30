@@ -1,9 +1,22 @@
 import unittest
 
-from ocr_routing import classify_page_features, choose_available_engines
+from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter
 
 
 class PageRoutingTests(unittest.TestCase):
+    def test_sustained_center_gutter_detects_two_column_layout(self):
+        projection = [0.18] * 1000
+        projection[450:550] = [0.0] * 100
+        self.assertGreaterEqual(measure_central_gutter(projection), 0.72)
+
+    def test_single_narrow_whitespace_gap_does_not_fake_a_column_gutter(self):
+        projection = [0.18] * 1000
+        projection[498:502] = [0.0] * 4
+        self.assertLess(measure_central_gutter(projection), 0.72)
+
+    def test_empty_projection_has_no_detected_gutter(self):
+        self.assertEqual(measure_central_gutter([]), 0.0)
+
     def test_dense_printed_page_uses_block_segmentation(self):
         profile = classify_page_features({
             "width": 1200, "height": 1600, "contrast": 72,
