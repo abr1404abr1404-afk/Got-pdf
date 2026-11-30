@@ -1,0 +1,71 @@
+"""Conservative per-page OCR routing based on measurable page characteristics.
+
+This module deliberately avoids claiming handwriting recognition from visual
+heuristics. It selects a bounded OCR strategy; engine quality is still measured
+by the benchmark suite and human review.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+
+def classify_page_features(features: dict[str, Any]) -> dict[str, Any]:
+    """Classify a rendered page from normalized, inexpensive image features."""
+    ink_ratio = max(0.0, min(1.0, float(features.get("ink_ratio", 0.0))))
+    contrast = max(0.0, min(255.0, float(features.get("contrast", 0.0))))
+    component_count = max(0, int(features.get("component_count", 0)))
+    width = max(1, int(features.get("width", 1)))
+    height = max(1, int(features.get("height", 1)))
+    column_gutter = max(0.0, min(1.0, float(features.get("column_gutter", 0.0))))
+
+    if contrast < 32 or ink_ratio < 0.002 or ink_ratio > 0.48:
+        kind = "low_quality_scan"
+        psm = 11
+        strategy = "enhanced_sparse"
+    elif column_gutter >= 0.72:
+        kind = "multi_column_or_layout_complex"
+        psm = 11
+        strategy = "layout_aware"
+    elif ink_ratio < 0.035 or component_count < 90:
+        kind = "sparse_or_decorative"
+        psm = 11
+        strategy = "sparse_text"
+    else:
+        kind = "printed_dense"
+        psm = 6
+        strategy = "standard_block"
+
+    return {
+        "document_type": kind,
+        "strategy": strategy,
+        "tesseract_psm": psm,
+        "features": {
+            "ink_ratio": round(ink_ratio, 4),
+            "contrast": round(contrast, 2),
+            "component_count": component_count,
+            "aspect_ratio": round(width / height, 4),
+            "column_gutter": round(column_gutter, 3),
+        },
+        "handwriting_detected": False,
+        "handwriting_note": "لا يمكن تأكيد الخط اليدوي من هذه المؤشرات وحدها؛ تُستخدم المعالجة الاحتياطية عند انخفاض الثقة.",
+    }
+
+
+def choose_available_engines(
+    profile: dict[str, Any], available_engines: list[str]
+) -> dict[str, Any]:
+    """Choose only installed/configured engines; never invent an unavailable engine."""
+    available = list(dict.fromkeys(str(x).lower() for x in available_engines if x))
+    preferred = ["paddleocr", "tesseract"] if profile["strategy"] in {
+        "enhanced_sparse", "sparse_text", "layout_aware"
+    } else ["tesseract", "paddleocr"]
+    selected = [name for name in preferred if name in available]
+    # If only one engine is installed, keep the service usable.
+    if not selected:
+        selected = available[:1]
+    return {
+        "primary": selected[0] if selected else "none",
+        "candidates": selected,
+        "ensemble": len(selected) > 1,
+        "selection_basis": "availability_and_page_profile",
+    }
