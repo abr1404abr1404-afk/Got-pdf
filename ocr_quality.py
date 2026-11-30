@@ -1,0 +1,90 @@
+"""Heuristic OCR quality diagnostics; scores are review signals, not accuracy claims."""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+
+def assess_ocr_quality(
+    rows: list[dict[str, Any]],
+    image_width: int,
+    image_height: int,
+    expected_arabic: bool = True,
+) -> dict[str, Any]:
+    """Summarize OCR completeness signals and explain when human review is prudent."""
+    width, height = max(1, int(image_width)), max(1, int(image_height))
+    text = " ".join(str(row.get("text", "")) for row in rows).strip()
+    compact = re.sub(r"\s+", "", text)
+    char_count = len(compact)
+    arabic_count = sum("\u0600" <= char <= "\u06ff" for char in compact)
+    arabic_ratio = arabic_count / max(1, char_count)
+
+    word_confidences = [
+        float(word.get("confidence", 0))
+        for row in rows
+        for word in row.get("words", [])
+        if word.get("confidence") is not None
+    ]
+    if not word_confidences:
+        word_confidences = [
+            float(row.get("confidence", 0))
+            for row in rows
+            if row.get("confidence") is not None
+        ]
+    mean_confidence = (
+        sum(max(0.0, min(100.0, value)) for value in word_confidences)
+        / len(word_confidences)
+        if word_confidences else 0.0
+    )
+
+    page_area = float(width * height)
+    box_area = 0.0
+    for row in rows:
+        box = row.get("bbox") or []
+        if len(box) != 4:
+            continue
+        try:
+            x0, y0, x1, y1 = (float(value) for value in box)
+        except (TypeError, ValueError):
+            continue
+        box_area += max(0.0, x1 - x0) * max(0.0, y1 - y0)
+    box_coverage = min(1.0, box_area / page_area)
+
+    # Weighted heuristic: it is intentionally not a calibrated probability.
+    confidence_signal = mean_confidence
+    text_signal = min(100.0, char_count / 160.0 * 100.0)
+    line_signal = min(100.0, len(rows) / 8.0 * 100.0)
+    geometry_signal = min(100.0, box_coverage / 0.25 * 100.0)
+    score = round(
+        confidence_signal * 0.50
+        + text_signal * 0.20
+        + line_signal * 0.15
+        + geometry_signal * 0.15,
+        1,
+    )
+
+    warnings: list[str] = []
+    if not compact:
+        warnings.append("no_text_detected")
+    if mean_confidence < 55.0:
+        warnings.append("low_recognition_confidence")
+    if char_count < 12:
+        warnings.append("very_little_text")
+    if expected_arabic and char_count >= 12 and arabic_ratio < 0.08:
+        warnings.append("arabic_script_not_detected")
+    if rows and box_coverage < 0.001:
+        warnings.append("very_low_page_coverage")
+
+    return {
+        "score": score,
+        "score_type": "heuristic_review_signal_not_accuracy",
+        "review_recommended": bool(warnings) or score < 55.0,
+        "warnings": warnings,
+        "metrics": {
+            "line_count": len(rows),
+            "character_count": char_count,
+            "mean_confidence": round(mean_confidence, 1),
+            "arabic_character_ratio": round(arabic_ratio, 3),
+            "bbox_coverage_ratio": round(box_coverage, 4),
+        },
+    }
