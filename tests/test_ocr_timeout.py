@@ -39,6 +39,11 @@ class BoundedOcrTests(unittest.TestCase):
                 "par_num": [1], "line_num": [1], "conf": ["80"],
                 "left": [10], "top": [10], "width": [100], "height": [25],
             },
+            {
+                "text": ["المجلس"], "page_num": [1], "block_num": [1],
+                "par_num": [1], "line_num": [1], "conf": ["80"],
+                "left": [10], "top": [10], "width": [100], "height": [25],
+            },
         ]
         with patch.object(main, "TESSERACT_RETRY_MAX_EDGE", 900), patch.object(main, "TESSERACT_RETRY_TIMEOUT_SECONDS", 12):
             rows, error = main._tesseract(image, "ara")
@@ -49,7 +54,7 @@ class BoundedOcrTests(unittest.TestCase):
         # must remain in the original image coordinate system.
         self.assertEqual(rows[0]["bbox"], [10, 10, 110, 35])
         self.assertEqual(rows[0]["words"][0]["bbox"], [10, 10, 110, 35])
-        self.assertEqual(image_to_data.call_count, 2)
+        self.assertEqual(image_to_data.call_count, 3)
         self.assertEqual(image_to_data.call_args.kwargs["timeout"], 10)
         self.assertEqual(max(image_to_data.call_args.args[0].shape[:2]), 1800)
 
