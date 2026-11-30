@@ -42,7 +42,7 @@ from document_layout import analyze_layout, attach_table_regions
 from text_style import analyze_text_style
 from image_cleanup import preview_text_removal
 from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
-from ocr_routing import classify_page_features, choose_available_engines
+from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
@@ -1594,11 +1594,7 @@ def _ocr_page_routing(image: np.ndarray, paddle_available: bool) -> dict:
     # A persistent low-ink central vertical band can indicate a column gutter.
     projection = np.mean(binary > 0, axis=0)
     width = len(projection)
-    center_start, center_end = int(width * 0.35), int(width * 0.65)
-    center = projection[center_start:center_end]
-    mean_ink = float(np.mean(projection)) if width else 0.0
-    min_center = float(np.min(center)) if len(center) else mean_ink
-    gutter = max(0.0, min(1.0, 1.0 - min_center / max(0.01, mean_ink)))
+    gutter = measure_central_gutter(projection)
     profile = classify_page_features({
         "width": int(gray.shape[1]), "height": int(gray.shape[0]),
         "contrast": contrast, "ink_ratio": ink_ratio,
