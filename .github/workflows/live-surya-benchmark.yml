@@ -2,7 +2,7 @@ name: Surya Arabic OCR alternative benchmark
 # Manual real-document comparison run.
 on:
   push:
-    branches: [main]
+    branches: [main, "feature/**"]
     paths:
       - "scripts/live_surya_benchmark.py"
       - ".github/workflows/live-surya-benchmark.yml"
