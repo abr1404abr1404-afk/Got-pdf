@@ -32,7 +32,7 @@ class HybridOcrSelectionTests(unittest.TestCase):
         analyze_layout.return_value = {
             "lines": [dict(self.row)], "direction": "rtl"
         }
-        with patch.object(main, "_paddle_runtime_available", return_value=True), patch.object(main, "OCR_MODE", "hybrid"):
+        with patch.object(main, "_paddle_runtime_available", return_value=True), patch.object(main, "OCR_MODE", "hybrid"), patch.object(main, "should_retry_ocr_quality", return_value=False):
             result = main._hybrid(self.image, "ara")
         tesseract.assert_called_once()
         self.assertEqual(result["engine"], "hybrid")
@@ -58,7 +58,7 @@ class HybridOcrSelectionTests(unittest.TestCase):
                 "engine": "tesseract",
             }], "direction": "rtl"
         }
-        with patch.object(main, "_paddle_runtime_available", return_value=True), patch.object(main, "OCR_MODE", "hybrid"):
+        with patch.object(main, "_paddle_runtime_available", return_value=True), patch.object(main, "OCR_MODE", "hybrid"), patch.object(main, "should_retry_ocr_quality", return_value=False):
             result = main._hybrid(self.image, "ara")
         tesseract.assert_called_once()
         self.assertEqual(result["engine"], "hybrid")
@@ -84,7 +84,7 @@ class HybridOcrSelectionTests(unittest.TestCase):
                 "engine": "tesseract",
             }], "direction": "rtl"
         }
-        with patch.object(main, "OCR_MODE", "hybrid"):
+        with patch.object(main, "OCR_MODE", "hybrid"), patch.object(main, "should_retry_ocr_quality", return_value=False):
             result = main._hybrid(self.image, "ara", "tesseract")
         tesseract.assert_called_once()
         paddle.assert_not_called()
@@ -99,7 +99,8 @@ class HybridOcrSelectionTests(unittest.TestCase):
              patch.object(main, "analyze_layout", return_value={"lines": [tess_row], "direction": "rtl"}), \
              patch.object(main, "analyze_text_style", return_value=None), \
              patch.object(main, "_paddle_runtime_available", return_value=False), \
-             patch.object(main, "OCR_MODE", "hybrid"):
+             patch.object(main, "OCR_MODE", "hybrid"), \\
+             patch.object(main, "should_retry_ocr_quality", return_value=False):
             result = main._hybrid(self.image, "ara")
         paddle.assert_not_called()
         tesseract.assert_called_once()
