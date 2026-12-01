@@ -31,6 +31,8 @@ def _load_model():
             _model = easyocr.Reader(["ar", "en"], gpu=os.getenv("OCR_GPU", "false").lower() == "true")
         elif ENGINE == "surya":
             # Surya 2.x delegates inference to a separately hosted vLLM/llama.cpp backend.
+            if not os.getenv("SURYA_INFERENCE_URL", "").strip():
+                raise RuntimeError("SURYA_INFERENCE_URL must point to a running Surya inference backend")
             from surya import SuryaInferenceManager, RecognitionPredictor
             manager = SuryaInferenceManager()
             _model = (manager, RecognitionPredictor(manager))
