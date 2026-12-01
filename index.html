@@ -517,9 +517,26 @@ function downloadOcrTables(pg){
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 async function prep(blob){
-  const d0=await decode(blob),W=d0.w,H=d0.h,sc=Math.min(2.5,Math.max(1,2200/Math.max(W,H))),c=document.createElement("canvas");
-  c.width=Math.round(W*sc);c.height=Math.round(H*sc);
-  const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.imageSmoothingQuality="high";g.drawImage(d0.el,0,0,c.width,c.height);
+  const device=window.GotPdfDevice&&window.GotPdfDevice.getProfile?window.GotPdfDevice.getProfile():{};
+  const targetEdge=device.profile==="conservative"?1500:device.profile==="high"?2400:2000;
+  if(device.worker&&device.offscreenCanvas&&window.GotPdfDevice&&window.GotPdfDevice.preprocessImage){
+    try{
+      const processed=await window.GotPdfDevice.preprocessImage(blob,{maxEdge:targetEdge,mode:"ocr",timeoutMs:60000});
+      const decoded=await decode(processed.blob),canvas=document.createElement("canvas");
+      canvas.width=decoded.w;canvas.height=decoded.h;
+      const context=canvas.getContext("2d",{willReadFrequently:true});
+      context.drawImage(decoded.el,0,0,canvas.width,canvas.height);
+      if(decoded.el&&typeof decoded.el.close==="function")decoded.el.close();
+      return canvas;
+    }catch(localWorkerError){
+      console.warn("Local OCR worker preprocessing unavailable; using safe canvas fallback.",localWorkerError);
+    }
+  }
+  const d0=await decode(blob),W=d0.w,H=d0.h;
+  const maxPixels=device.profile==="conservative"?3500000:device.profile==="high"?14000000:7000000;
+  const sc=Math.min(2.5,targetEdge/Math.max(W,H),Math.sqrt(maxPixels/Math.max(1,W*H))),c=document.createElement("canvas");
+  c.width=Math.max(1,Math.round(W*sc));c.height=Math.max(1,Math.round(H*sc));
+  const g=c.getContext("2d",{willReadFrequently:true});g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.imageSmoothingQuality="high";g.drawImage(d0.el,0,0,c.width,c.height);
   try{
     const id=g.getImageData(0,0,c.width,c.height),d=id.data,hist=new Uint32Array(256),tot=c.width*c.height;let sum=0;
     for(let i=0;i<d.length;i+=4){const y=Math.round(.299*d[i]+.587*d[i+1]+.114*d[i+2]);d[i]=d[i+1]=d[i+2]=y;hist[y]++;sum+=y}
