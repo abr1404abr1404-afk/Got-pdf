@@ -235,7 +235,7 @@ async def _guard_assistant_daily_budget(request: Request) -> None:
     if not SUPABASE_URL or not SUPABASE_ANON_KEY:
         raise HTTPException(503, "حدود الاستخدام اليومية غير مهيأة على الخادم.")
     user_limit = max(1, int(os.getenv("ASSISTANT_DAILY_USER_LIMIT", "10")))
-    global_limit = max(1, int(os.getenv("ASSISTANT_DAILY_GLOBAL_LIMIT", "100")))
+    global_limit = max(1, int(os.getenv("ASSISTANT_DAILY_GLOBAL_LIMIT", "50")))
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=4.0)) as client:
             response = await client.post(
