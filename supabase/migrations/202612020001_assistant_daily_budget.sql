@@ -20,7 +20,7 @@ revoke all on public.assistant_daily_totals from anon, authenticated;
 
 create or replace function public.consume_assistant_daily_budget(
     p_user_daily_limit integer default 10,
-    p_global_daily_limit integer default 100
+    p_global_daily_limit integer default 50
 )
 returns boolean
 language plpgsql
@@ -36,6 +36,9 @@ begin
     if v_user_id is null then
         raise exception 'AUTH_REQUIRED' using errcode = '42501';
     end if;
+
+    delete from public.assistant_daily_usage where usage_date < v_day - 30;
+    delete from public.assistant_daily_totals where usage_date < v_day - 30;
 
     insert into public.assistant_daily_totals (usage_date, request_count)
     values (v_day, 0)
