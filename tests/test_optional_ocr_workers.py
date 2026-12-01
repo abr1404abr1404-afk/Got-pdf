@@ -1,0 +1,30 @@
+import unittest
+import numpy as np
+from optional_ocr_workers import normalize_worker_rows, run_optional_ocr_worker
+
+class OptionalOcrWorkerTests(unittest.TestCase):
+    def test_normalizes_arabic_and_clips_boxes(self):
+        rows = normalize_worker_rows({"lines":[{"text":"المجلس","confidence":0.91,"bbox":[-5,2,140,50]},
+            {"text":"bad","confidence":80,"bbox":[10,10,10,20]}]}, "surya", 100, 80)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["text"], "المجلس")
+        self.assertEqual(rows[0]["bbox"], [0,2,100,50])
+        self.assertEqual(rows[0]["engine"], "surya")
+
+    def test_rejects_malformed_payload(self):
+        self.assertEqual(normalize_worker_rows({"result":[]}, "easyocr", 20, 20), [])
+
+    def test_requires_https(self):
+        rows, error = run_optional_ocr_worker(np.zeros((20,20,3),dtype=np.uint8),
+            "ara", "http://localhost:8000", engine="surya")
+        self.assertEqual(rows, [])
+        self.assertEqual(error, "worker_url_must_use_https")
+
+    def test_unconfigured_worker_is_safe_noop(self):
+        rows, error = run_optional_ocr_worker(np.zeros((20,20,3),dtype=np.uint8),
+            "ara", "", engine="easyocr")
+        self.assertEqual(rows, [])
+        self.assertEqual(error, "not_configured")
+
+if __name__ == "__main__":
+    unittest.main()

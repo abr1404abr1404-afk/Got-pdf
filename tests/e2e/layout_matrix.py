@@ -206,6 +206,42 @@ def run():
                     + sum(len(cell.text) for table in document.tables for row in table.rows for cell in row.cells),
                 "visual": visual_metrics(pdf, response.content),
             }
+            if kind == "two-column":
+                report["expected_engine"] = "native-column-layout"
+                report["expected_page_count"] = 1
+                report["column_route_selected"] = report["engine"] == "native-column-layout"
+                report["page_count_matches_source"] = report["visual"].get("output_pages") == 1
+                if not report["column_route_selected"]:
+                    raise AssertionError(f"two-column route not selected: {report['engine']}")
+                if not report["page_count_matches_source"]:
+                    raise AssertionError(
+                        f"two-column one-page fixture expanded to {report['visual'].get('output_pages')} Word pages"
+                    )
+                if not document.tables or len(document.tables[0].rows[0].cells) != 3:
+                    raise AssertionError("two-column export did not create left/gutter/right Word cells")
+                first_cell = document.tables[0].cell(0, 0).text
+                gutter_cell = document.tables[0].cell(0, 1).text
+                third_cell = document.tables[0].cell(0, 2).text
+                if "LEFT COLUMN" not in first_cell or "RIGHT COLUMN" not in third_cell:
+                    raise AssertionError("two-column text was not retained in its expected side-by-side Word cells")
+                if gutter_cell.strip():
+                    raise AssertionError("two-column layout gutter unexpectedly contains text")
+                heading_paragraphs = [paragraph.text for paragraph in document.paragraphs]
+                table_text = [
+                    cell.text
+                    for table in document.tables
+                    for row in table.rows
+                    for cell in row.cells
+                ]
+                if not any("Two Column Layout" in value for value in heading_paragraphs):
+                    raise AssertionError("full-width page heading was not retained as a standalone paragraph")
+                if any("Two Column Layout" in value for value in table_text):
+                    raise AssertionError("full-width page heading was incorrectly moved into a text column")
+                report["parallel_columns_verified"] = True
+                report["heading_outside_columns_verified"] = True
+                report["gutter_empty_verified"] = True
+                report["first_column_text_chars"] = len(first_cell)
+                report["second_column_text_chars"] = len(third_cell)
             reports.append(report)
             (OUT / f"layout-matrix-{kind}.docx").write_bytes(response.content)
     result = {"fixture_type": "synthetic diagnostic matrix", "cases": reports}

@@ -28,56 +28,77 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
       return {
         label: row.querySelector("label")?.textContent?.trim() || "",
         name: input?.name || "",
-        type: input?.type || input?.tagName?.toLowerCase() || ""
+        type: input?.type || input?.tagName?.toLowerCase() || "",
+        kind: row.dataset.fieldKind || "",
+        disabled: !!input?.disabled
       };
     }));
-    if (fieldMeta.some(field => !field.name)) {
-      throw new Error("Detected form fields without stable names: " + JSON.stringify(fieldMeta));
+    if (fieldMeta.some(field => !field.name || field.disabled || field.kind === "unsupported")) {
+      throw new Error("Detected form fields without stable names or supported controls: " + JSON.stringify(fieldMeta));
+    }
+    const checkbox = fieldMeta.find(field => field.label === "agree_terms");
+    if (!checkbox || checkbox.kind !== "check" || checkbox.type !== "checkbox") {
+      throw new Error("The AcroForm checkbox was not recognized as a checkbox: " + JSON.stringify(fieldMeta));
     }
     const data = Object.fromEntries(fieldMeta.map(field => [
       field.name,
       field.type === "checkbox" ? true : "AUTO-FILL-VERIFIED"
     ]));
+    await page.locator("#pdfFillImportBtn").click();
     await page.locator("#pdfFillImportFile").setInputFiles({
       name: "form-data.json",
       mimeType: "application/json",
       buffer: Buffer.from(JSON.stringify(data), "utf8")
     });
-    const status = await page.locator("#pdfFillStatus").textContent();
+    const statusNode = page.locator("#pdfFillStatus");
+    await page.waitForFunction(() => {
+      const value = document.querySelector("#pdfFillStatus")?.textContent || "";
+      return value.includes("تم إدخال بيانات") || value.includes("تعذّر استيراد البيانات");
+    }, { timeout: 15000 });
+    const status = await statusNode.textContent();
     if (!status.includes("2 حقل")) throw new Error("JSON autofill did not match both fields: " + status);
 
     await page.locator("#pdfFillApply").click();
     await page.locator("#pdfFillModal.on").waitFor({ state: "hidden" });
     await page.locator("#hybrid-tab-file").click();
 
-    const downloadPromise = page.waitForEvent("download");
+    // Normal browser mode exposes the generated PDF through the save sheet.
+    // The host-only downloads bridge is not present in the CI browser.
     await page.locator("#save").click();
-    const download = await downloadPromise;
-    const savedPath = await download.path();
-    if (!savedPath) throw new Error("The saved PDF download has no local file.");
-    const bytes = fs.readFileSync(savedPath);
+    await page.locator("#rdm.on").waitFor({ state: "visible" });
+    const savedName = await page.locator("#rdd").getAttribute("download");
+    const savedArray = await page.evaluate(async () => {
+      const link = document.querySelector("#rdd");
+      if (!link?.href?.startsWith("blob:")) throw new Error("The save sheet did not expose a PDF Blob URL.");
+      const response = await fetch(link.href);
+      if (!response.ok) throw new Error("Could not read the prepared PDF Blob.");
+      return Array.from(new Uint8Array(await response.arrayBuffer()));
+    });
+    const bytes = Buffer.from(savedArray);
     if (bytes.subarray(0, 5).toString("ascii") !== "%PDF-") throw new Error("Saved output is not a PDF.");
 
     const verified = await page.evaluate(async base64 => {
       const raw = atob(base64);
       const data = Uint8Array.from(raw, char => char.charCodeAt(0));
-      const pdf = await pdfjsLib.getDocument({ data }).promise;
+      const pdf = await pdfjsLib.getDocument({ data: data.slice() }).promise;
       const page = await pdf.getPage(1);
       const content = await page.getTextContent();
       const text = content.items.map(item => item.str || "").join(" ");
-      let remainingFields = null;
+      let remainingFields = null, remainingFieldNames = [];
       try {
-        const editable = await PDFLib.PDFDocument.load(data);
-        remainingFields = editable.getForm().getFields().length;
-      } catch (_) {}
-      return { pageCount: pdf.numPages, text, remainingFields };
+        const editable = await PDFLib.PDFDocument.load(data.slice());
+        const fields = editable.getForm().getFields();
+        remainingFields = fields.length;
+        remainingFieldNames = fields.map(field => field.getName());
+      } catch (error) { remainingFieldNames = ["inspection-error: " + error.message]; }
+      return { pageCount: pdf.numPages, text, remainingFields, remainingFieldNames };
     }, bytes.toString("base64"));
 
     if (!verified.text.includes("AUTO-FILL-VERIFIED")) {
       throw new Error("The saved PDF does not contain the imported text field value.");
     }
     if (verified.remainingFields !== 0) {
-      throw new Error("Form fields were not flattened into the saved PDF.");
+      throw new Error("Form fields were not flattened into the saved PDF: " + JSON.stringify(verified));
     }
     if (errors.length) throw new Error("Browser errors: " + errors.join(" | "));
 
@@ -91,7 +112,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
       fields_flattened: verified.remainingFields === 0,
       saved_pdf_valid: true,
       page_count: verified.pageCount,
-      download_name: download.suggestedFilename(),
+      download_name: savedName,
       browser_errors: errors
     };
     fs.writeFileSync("form-fill-e2e-results.json", JSON.stringify(report, null, 2));

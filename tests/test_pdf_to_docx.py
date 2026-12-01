@@ -184,6 +184,32 @@ class PdfToDocxTests(unittest.TestCase):
             ["يمين أعلى", "يمين أسفل", "يسار أعلى", "يسار أسفل"],
         )
 
+    def test_single_column_ocr_uses_geometric_order_and_rtl_right_anchor(self):
+        from docx.oxml.ns import qn
+        from pdf_to_docx import create_ocr_docx
+
+        converted = Document(io.BytesIO(create_ocr_docx([{
+            "direction": "rtl",
+            "dpi": 240,
+            "page_width_pt": 420,
+            "page_height_pt": 595,
+            "image_width": 1400,
+            "image_height": 1983,
+            "layout": {"column_count": 1},
+            "lines": [
+                {"text": "السطر الثاني", "bbox": [500, 400, 1100, 450], "reading_order": 1},
+                {"text": "السطر الأول", "bbox": [500, 180, 1100, 230], "reading_order": 2},
+            ],
+        }])))
+        paragraphs = [p for p in converted.paragraphs if p.text.strip()]
+
+        self.assertEqual([p.text for p in paragraphs], ["السطر الأول", "السطر الثاني"])
+        first_format = paragraphs[0].paragraph_format
+        self.assertAlmostEqual(first_format.left_indent.pt if first_format.left_indent else 0, 0, delta=0.1)
+        self.assertGreater(first_format.right_indent.pt, 0)
+        self.assertIsNotNone(paragraphs[0]._p.pPr.find(qn("w:bidi")))
+
+
     def test_native_pdf_line_merge_keeps_columns_separate(self):
         import main
 
@@ -204,11 +230,82 @@ class PdfToDocxTests(unittest.TestCase):
         page = SimpleNamespace(get_images=lambda full=True: [], find_tables=lambda: SimpleNamespace(tables=[]))
         simple = {"layout": {"column_count": 1}, "lines": [{"bbox": [1, 1, 20, 10], "text": "نص"}]}
         self.assertTrue(main._native_pdf_page_is_simple(page, simple))
+        self.assertEqual(main._native_pdf_page_simple_rejection_reasons(page, simple), [])
 
-        table_page = SimpleNamespace(get_images=lambda full=True: [], find_tables=lambda: SimpleNamespace(tables=[object()]))
+        valid_table = SimpleNamespace(
+            bbox=(10, 10, 110, 80),
+            extract=lambda: [
+                ["الاسم", "العمر"],
+                ["علي", "12"],
+            ],
+        )
+        table_page = SimpleNamespace(
+            get_images=lambda full=True: [],
+            find_tables=lambda: SimpleNamespace(tables=[valid_table]),
+        )
         self.assertFalse(main._native_pdf_page_is_simple(table_page, simple))
+        self.assertEqual(main._native_pdf_page_simple_rejection_reasons(table_page, simple), ["detected_tables"])
         multi_column = {"layout": {"column_count": 2}, "lines": simple["lines"]}
         self.assertFalse(main._native_pdf_page_is_simple(page, multi_column))
+        self.assertEqual(main._native_pdf_page_simple_rejection_reasons(page, multi_column), ["multiple_columns"])
+
+    def test_native_pdf_table_extraction_preserves_rtl_cells_and_geometry(self):
+        from types import SimpleNamespace
+        import main
+
+        table = SimpleNamespace(
+            bbox=(10, 20, 110, 80),
+            extract=lambda: [
+                ["الاسم", "العمر"],
+                ["علي", "12"],
+            ],
+        )
+        page = SimpleNamespace(
+            find_tables=lambda: SimpleNamespace(tables=[table])
+        )
+        tables = main._native_pdf_extract_tables(page, 2.0)
+
+        self.assertEqual(len(tables), 1)
+        self.assertEqual(tables[0]["bbox"], [20, 40, 220, 160])
+        self.assertEqual(tables[0]["rows"], [["العمر", "الاسم"], ["12", "علي"]])
+        self.assertEqual(tables[0]["direction"], "rtl")
+        self.assertEqual(tables[0]["source"], "pymupdf-native-table")
+
+    def test_native_pdf_table_extraction_ignores_invalid_or_empty_tables(self):
+        from types import SimpleNamespace
+        import main
+
+        invalid = SimpleNamespace(bbox=(10, 10, 10, 50), extract=lambda: [["x", "y"]])
+        empty = SimpleNamespace(bbox=(10, 10, 50, 50), extract=lambda: [["", None]])
+        page = SimpleNamespace(
+            find_tables=lambda: SimpleNamespace(tables=[invalid, empty])
+        )
+        self.assertEqual(main._native_pdf_extract_tables(page, 2.0), [])
+
+    def test_native_pdf_table_extraction_rejects_paragraph_like_false_positives(self):
+        from types import SimpleNamespace
+        import main
+
+        # These are the kinds of sparse one-cell rows PyMuPDF can return for
+        # ordinary Arabic paragraph blocks and standalone article headings.
+        paragraph_like = SimpleNamespace(
+            bbox=(10, 10, 500, 240),
+            extract=lambda: [
+                ["", "فقرة عربية طويلة تشغل عرض الصفحة بالكامل"],
+                ["", "عنوان المادة (22)"],
+                ["", "فقرة عربية أخرى"],
+                ["", "تكملة الفقرة"],
+            ],
+        )
+        heading_like = SimpleNamespace(
+            bbox=(10, 10, 200, 40),
+            extract=lambda: [["", "المادة (22)"]],
+        )
+        page = SimpleNamespace(
+            find_tables=lambda: SimpleNamespace(tables=[paragraph_like, heading_like])
+        )
+
+        self.assertEqual(main._native_pdf_extract_tables(page, 1.0), [])
 
     def test_native_simple_route_rejects_pages_with_images(self):
         from types import SimpleNamespace
@@ -320,7 +417,12 @@ class PdfToDocxTests(unittest.TestCase):
             }],
         }])))
         paragraph = converted.paragraphs[0]
-        self.assertAlmostEqual(paragraph.paragraph_format.left_indent.pt, 30, delta=0.1)
+        # RTL text is anchored by its right edge and may expand leftward
+        # instead of being forced into a narrow box that causes extra wrapping.
+        self.assertAlmostEqual(
+            paragraph.paragraph_format.left_indent.pt if paragraph.paragraph_format.left_indent else 0,
+            0, delta=0.1
+        )
         self.assertAlmostEqual(paragraph.paragraph_format.right_indent.pt, 70, delta=0.1)
 
     def test_rejects_more_than_twenty_pages(self):

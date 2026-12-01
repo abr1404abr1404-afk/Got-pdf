@@ -130,6 +130,7 @@ def create_ocr_docx(pages: list[dict]) -> bytes:
     """Rebuild editable Word paragraphs from OCR lines while retaining RTL, size and spacing cues."""
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.enum.section import WD_SECTION
     from docx.shared import Inches, Pt
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
@@ -148,10 +149,14 @@ def create_ocr_docx(pages: list[dict]) -> bytes:
     document.core_properties.author = "الفلقي PDF"
     for page_index, page in enumerate(pages):
         if page_index:
-            document.add_page_break()
+            # A page break inside one section cannot preserve different page sizes:
+            # Word applies the last section geometry to every page in that section.
+            # Use a new section per source page so mixed A4/Letter/legal PDFs stay sized.
+            section = document.add_section(WD_SECTION.NEW_PAGE)
+        else:
+            section = document.sections[-1]
         # Match the source PDF's physical page size when geometry is available.
         # This avoids silently rebuilding A4/legal pages on Word's default Letter canvas.
-        section = document.sections[-1]
         try:
             page_width_pt = float(page.get("page_width_pt", 0) or 0)
             page_height_pt = float(page.get("page_height_pt", 0) or 0)
@@ -180,6 +185,179 @@ def create_ocr_docx(pages: list[dict]) -> bytes:
         except (TypeError, ValueError, ZeroDivisionError):
             points_per_pixel_x = points_per_pixel_y = 72.0 / dpi
         direction = page.get("direction", "rtl")
+        if page.get("column_layout") and int((page.get("layout") or {}).get("column_count", 1) or 1) == 2:
+            from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
+
+            column_lines = [
+                line for line in (page.get("lines") or [])
+                if int(line.get("column", 0) or 0) in {1, 2}
+            ]
+            spanning_lines = [
+                line for line in (page.get("lines") or [])
+                if int(line.get("column", 0) or 0) == 0
+            ]
+            if len(column_lines) >= 4:
+                def line_box(line):
+                    box = line.get("bbox") or [0, 0, 0, 0]
+                    try:
+                        return [float(value) for value in box]
+                    except (TypeError, ValueError):
+                        return [0.0, 0.0, 0.0, 0.0]
+
+                first_column_y = min(line_box(line)[1] for line in column_lines)
+                top_lines = sorted(
+                    [line for line in spanning_lines if line_box(line)[1] <= first_column_y],
+                    key=lambda line: line_box(line)[1],
+                )
+                bottom_lines = sorted(
+                    [line for line in spanning_lines if line not in top_lines],
+                    key=lambda line: line_box(line)[1],
+                )
+                column_ids = {1, 2}
+                x_min = {
+                    column_id: min(line_box(line)[0] for line in column_lines
+                                   if int(line.get("column", 0) or 0) == column_id)
+                    for column_id in column_ids
+                }
+                visual_left_id = min(column_ids, key=lambda value: x_min[value])
+                visual_right_id = max(column_ids, key=lambda value: x_min[value])
+                visual_left_lines = [line for line in column_lines
+                                     if int(line.get("column", 0) or 0) == visual_left_id]
+                visual_right_lines = [line for line in column_lines
+                                      if int(line.get("column", 0) or 0) == visual_right_id]
+                left_x0 = min(line_box(line)[0] for line in visual_left_lines)
+                left_x1 = max(line_box(line)[2] for line in visual_left_lines)
+                right_x0 = min(line_box(line)[0] for line in visual_right_lines)
+                right_x1 = max(line_box(line)[2] for line in visual_right_lines)
+                split_px = float((page.get("layout") or {}).get("column_split", (left_x1 + right_x0) / 2))
+                gutter_px = max(0.0, right_x0 - left_x1)
+                left_width_pt = max(24.0, (split_px - gutter_px / 2 - left_x0) * points_per_pixel_x)
+                right_width_pt = max(24.0, (right_x1 - split_px - gutter_px / 2) * points_per_pixel_x)
+                gutter_width_pt = max(0.0, gutter_px * points_per_pixel_x)
+                left_indent_pt = max(0.0, left_x0 * points_per_pixel_x)
+                table_width_pt = left_width_pt + gutter_width_pt + right_width_pt
+                if table_width_pt > float(section.page_width.pt):
+                    overflow = table_width_pt - float(section.page_width.pt)
+                    right_width_pt = max(24.0, right_width_pt - overflow)
+                    table_width_pt = left_width_pt + gutter_width_pt + right_width_pt
+
+                def append_column_paragraph(container, line, previous_bottom, paragraph=None):
+                    box = line_box(line)
+                    y0, y1 = box[1], box[3]
+                    if paragraph is None:
+                        paragraph = container.add_paragraph()
+                    else:
+                        paragraph.text = ""
+                    paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT if direction == "rtl" else WD_ALIGN_PARAGRAPH.LEFT
+                    paragraph.paragraph_format.space_before = Pt(max(0.0, (y0 - previous_bottom) * points_per_pixel_y))
+                    paragraph.paragraph_format.space_after = Pt(0)
+                    line_height_pt = max(6.0, (y1 - y0) * points_per_pixel_y)
+                    paragraph.paragraph_format.line_spacing = Pt(line_height_pt)
+                    if direction == "rtl":
+                        p_pr = paragraph._p.get_or_add_pPr()
+                        bidi = p_pr.find(qn("w:bidi"))
+                        if bidi is None:
+                            bidi = OxmlElement("w:bidi")
+                            p_pr.append(bidi)
+                        bidi.set(qn("w:val"), "1")
+                    run = paragraph.add_run(str(line.get("text", "")).strip())
+                    run.font.name = "Arial"
+                    run.font.size = Pt(max(6.0, min(36.0, line_height_pt * 0.82)))
+                    r_pr = run._element.get_or_add_rPr()
+                    if r_pr.rFonts is not None:
+                        r_pr.rFonts.set(qn("w:cs"), "Arial")
+                    if any(0x0600 <= ord(char) <= 0x06ff for char in run.text):
+                        rtl = r_pr.find(qn("w:rtl"))
+                        if rtl is None:
+                            rtl = OxmlElement("w:rtl")
+                            r_pr.append(rtl)
+                        rtl.set(qn("w:val"), "1")
+                    return max(previous_bottom, y1)
+
+                top_bottom = 0.0
+                for line in top_lines:
+                    top_bottom = append_column_paragraph(document, line, top_bottom)
+
+                table = document.add_table(rows=1, cols=3)
+                table.autofit = False
+                table.alignment = WD_TABLE_ALIGNMENT.LEFT
+                table_width = table._tbl.tblPr.find(qn("w:tblW"))
+                if table_width is None:
+                    table_width = OxmlElement("w:tblW")
+                    table._tbl.tblPr.append(table_width)
+                table_width.set(qn("w:w"), str(int(round(table_width_pt * 20))))
+                table_width.set(qn("w:type"), "dxa")
+                indent = table._tbl.tblPr.find(qn("w:tblInd"))
+                if indent is None:
+                    indent = OxmlElement("w:tblInd")
+                    table._tbl.tblPr.append(indent)
+                indent.set(qn("w:w"), str(int(round(left_indent_pt * 20))))
+                indent.set(qn("w:type"), "dxa")
+                layout_element = table._tbl.tblPr.find(qn("w:tblLayout"))
+                if layout_element is None:
+                    layout_element = OxmlElement("w:tblLayout")
+                    table._tbl.tblPr.append(layout_element)
+                layout_element.set(qn("w:type"), "fixed")
+                borders = table._tbl.tblPr.find(qn("w:tblBorders"))
+                if borders is None:
+                    borders = OxmlElement("w:tblBorders")
+                    table._tbl.tblPr.append(borders)
+                for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+                    border = borders.find(qn("w:" + edge))
+                    if border is None:
+                        border = OxmlElement("w:" + edge)
+                        borders.append(border)
+                    border.set(qn("w:val"), "nil")
+                bidi_table = table._tbl.tblPr.find(qn("w:bidiVisual"))
+                if bidi_table is None:
+                    bidi_table = OxmlElement("w:bidiVisual")
+                    table._tbl.tblPr.append(bidi_table)
+                bidi_table.set(qn("w:val"), "1" if direction == "rtl" else "0")
+
+                physical_widths = [left_width_pt, gutter_width_pt, right_width_pt]
+                if direction == "rtl":
+                    physical_widths = [right_width_pt, gutter_width_pt, left_width_pt]
+                    logical_ids = [visual_right_id, None, visual_left_id]
+                else:
+                    logical_ids = [visual_left_id, None, visual_right_id]
+                grid_columns = table._tbl.tblGrid.gridCol_lst
+                for cell_index, width_pt in enumerate(physical_widths):
+                    width_twips = str(int(round(width_pt * 20)))
+                    if cell_index < len(grid_columns):
+                        grid_columns[cell_index].set(qn("w:w"), width_twips)
+                    table.columns[cell_index].width = Pt(width_pt)
+                    cell = table.cell(0, cell_index)
+                    cell.width = Pt(width_pt)
+                    cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
+                    cell.text = ""
+                    tc_pr = cell._tc.get_or_add_tcPr()
+                    margins = tc_pr.find(qn("w:tcMar"))
+                    if margins is None:
+                        margins = OxmlElement("w:tcMar")
+                        tc_pr.append(margins)
+                    for side in ("top", "left", "bottom", "right"):
+                        margin = margins.find(qn("w:" + side))
+                        if margin is None:
+                            margin = OxmlElement("w:" + side)
+                            margins.append(margin)
+                        margin.set(qn("w:w"), "0")
+                        margin.set(qn("w:type"), "dxa")
+                    column_id = logical_ids[cell_index]
+                    if column_id is None:
+                        continue
+                    content = sorted(
+                        [line for line in column_lines if int(line.get("column", 0) or 0) == column_id],
+                        key=lambda line: line_box(line)[1],
+                    )
+                    previous_bottom = top_bottom
+                    for line_index, line in enumerate(content):
+                        paragraph = cell.paragraphs[0] if line_index == 0 else None
+                        previous_bottom = append_column_paragraph(cell, line, previous_bottom, paragraph)
+
+                last_column_bottom = max(line_box(line)[3] for line in column_lines)
+                for line in bottom_lines:
+                    append_column_paragraph(document, line, last_column_bottom)
+                continue
         table_regions = []
         for table_data in (page.get("tables") or []):
             if not isinstance(table_data, dict):
@@ -220,7 +398,17 @@ def create_ocr_docx(pages: list[dict]) -> bytes:
         paragraph_positions = []
         # Layout analysis assigns columns in reading order; within each column,
         # preserve top-to-bottom placement and use OCR boxes to approximate spacing.
-        if any(line.get("reading_order") is not None for line in lines):
+        layout_columns = int((page.get("layout") or {}).get("column_count", 0) or 0)
+        if layout_columns == 1:
+            # In a verified single-column page, geometric top-to-bottom order is
+            # more reliable than heuristic region ranks that can place headers
+            # or footers after the body. Keep RTL line text intact; only order lines.
+            lines.sort(key=lambda line: (
+                float((line.get("bbox") or [0, 0, 0, 0])[1]),
+                -float((line.get("bbox") or [0, 0, 0, 0])[0]) if direction == "rtl"
+                else float((line.get("bbox") or [0, 0, 0, 0])[0]),
+            ))
+        elif any(line.get("reading_order") is not None for line in lines):
             def reading_key(line):
                 try:
                     rank = int(line.get("reading_order"))
@@ -269,8 +457,15 @@ def create_ocr_docx(pages: list[dict]) -> bytes:
                         factor = max(0.0, (page_width_pt - 8) / max(1.0, left_gap + right_gap))
                         left_gap *= factor
                         right_gap *= factor
-                    paragraph.paragraph_format.left_indent = Pt(left_gap)
-                    paragraph.paragraph_format.right_indent = Pt(right_gap)
+                    # RTL lines are right-anchored: constrain the right edge but
+                    # let text expand leftward to avoid artificial wrapping inside
+                    # the measured glyph box. LTR lines use the mirrored rule.
+                    if direction == "rtl":
+                        paragraph.paragraph_format.left_indent = Pt(0)
+                        paragraph.paragraph_format.right_indent = Pt(right_gap)
+                    else:
+                        paragraph.paragraph_format.left_indent = Pt(left_gap)
+                        paragraph.paragraph_format.right_indent = Pt(0)
                 except (TypeError, ValueError, IndexError):
                     pass
             if direction == "rtl":

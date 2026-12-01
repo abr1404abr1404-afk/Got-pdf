@@ -140,21 +140,38 @@ class OcrModeTests(unittest.TestCase):
         main_tree = ast.parse(SOURCE)
         hybrid = next(node for node in main_tree.body if isinstance(node, ast.FunctionDef) and node.name == "_hybrid")
         paddle_helper = next(node for node in main_tree.body if isinstance(node, ast.FunctionDef) and node.name == "_paddle_runtime_available")
-        module = ast.Module(body=[paddle_helper, hybrid], type_ignores=[])
+        focus_crop = next(node for node in main_tree.body if isinstance(node, ast.FunctionDef) and node.name == "_document_focus_crop")
+        module = ast.Module(body=[paddle_helper, focus_crop, hybrid], type_ignores=[])
         ast.fix_missing_locations(module)
         calls = []
         namespace = {
             "np": type("NumpyStub", (), {"ndarray": object}),
+            "cv2": type("CV2FocusStub", (), {})(),
             "OCR_MODE": mode,
             "PADDLE_OCR_OPT_IN": True,
             "importlib": type("ImportlibStub", (), {"util": type("UtilStub", (), {"find_spec": staticmethod(lambda name: True)})()})(),
             "_preprocess": lambda image: image,
+            "_ocr_page_routing": lambda image, available: {"engine_plan": {"candidates": ["paddleocr", "tesseract"] if available else ["tesseract"]}, "tesseract_psm": 11},
             "cv2": type("CV2Stub", (), {"COLOR_BGR2GRAY": 1, "COLOR_GRAY2BGR": 2, "ADAPTIVE_THRESH_GAUSSIAN_C": 3, "THRESH_BINARY": 4, "THRESH_OTSU": 5, "THRESH_BINARY_INV": 6, "cvtColor": staticmethod(lambda image, code: image), "adaptiveThreshold": staticmethod(lambda image, *args: image), "threshold": staticmethod(lambda image, *args: (0, image))})(),
             "_paddle": lambda image, language: (calls.append("paddle") or [], None),
             "_tesseract": lambda image, language, psm=11: (calls.append("tesseract") or [], None),
             "_dedupe": lambda rows: rows,
             "_reading_order": lambda rows: rows,
             "analyze_layout": lambda rows, width, height: {"lines": rows},
+            "assess_ocr_quality": lambda rows, width, height, expected_arabic=True: {"score": 0.0, "review_recommended": True, "warnings": ["no_text_detected"]},
+            "should_retry_ocr_quality": lambda assessment, timed_out=False: False,
+            "_lang_pair": lambda language: ("ara+eng", "ar"),
+            "select_ocr_candidate": lambda candidates, width, height, expected_arabic=True: ([], {"selected": "none", "scores": {}, "agreement": None, "review_recommended": True, "reason": "no_engine_returned_text", "score_type": "heuristic_review_signal_not_accuracy"}),
+            "engine_capability_report": lambda statuses: statuses,
+            "run_optional_ocr_worker": lambda *args, **kwargs: ([], "not_configured"),
+            "OPTIONAL_OCR_ALL_PAGES": False,
+            "OPTIONAL_OCR_WORKER_TIMEOUT": 45,
+            "SURYA_OCR_URL": "",
+            "SURYA_OCR_API_KEY": "",
+            "EASYOCR_OCR_URL": "",
+            "EASYOCR_OCR_API_KEY": "",
+            "PADDLEOCR_VL_URL": "",
+            "analyze_text_style": lambda *args, **kwargs: None,
         }
         exec(compile(module, "main.py", "exec"), namespace)
         image = type("ImageStub", (), {"shape": (100, 200, 3)})()
@@ -169,6 +186,21 @@ class OcrModeTests(unittest.TestCase):
 
     def test_tesseract_mode_skips_paddle(self):
         self.assertEqual(self.run_mode("tesseract"), ["tesseract", "tesseract"])
+
+
+
+
+class BrowserArabicOcrRegressionTests(unittest.TestCase):
+    def test_browser_ocr_collapses_whitespace_with_real_regex(self):
+        source = pathlib.Path("index.html").read_text(encoding="utf-8")
+        self.assertIn(r'replace(/\s+/g," ")', source)
+        self.assertNotIn(r'replace(/\\s+/g," ")', source)
+
+    def test_browser_ocr_detects_arabic_unicode_ranges_for_rtl(self):
+        source = pathlib.Path("index.html").read_text(encoding="utf-8")
+        expected = r'[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]'
+        self.assertGreaterEqual(source.count(expected), 2)
+        self.assertNotIn(r'[\\u0600-\\u06ff', source)
 
 
 if __name__ == "__main__":

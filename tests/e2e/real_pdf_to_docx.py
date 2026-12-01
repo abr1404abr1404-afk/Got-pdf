@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import io
+import math
 import json
+import os
 import re
 import subprocess
 import tempfile
 import unicodedata
 from pathlib import Path
 import sys
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -374,6 +377,167 @@ if len(normalize(scanned_text)) < 10:
 
 native_docx_render = render_docx_metrics(native_docx, source[0])
 
+# Full-document experiment: opt in to the native editable layout only when every
+# page is searchable, single-column, and free of detected tables/illustrations.
+# Keep this diagnostic separate from the default production setting until the
+# complete real PDF passes page-count and text-coverage gates.
+full_source_bytes = source.tobytes()
+full_reference = "\n".join(page.get_text("text") or "" for page in source)
+full_page_gate_diagnostics = []
+full_hybrid_diagnostics = []
+native_scale = main.OCR_DPI / 72.0
+for page_index in range(source.page_count):
+    page = source.load_page(page_index)
+    page_result = main._native_pdf_page_result(page, native_scale)
+    rejection_reasons = (
+        ["native_text_unavailable"]
+        if page_result is None
+        else main._native_pdf_page_simple_rejection_reasons(page, page_result)
+    )
+    full_page_gate_diagnostics.append({
+        "page": page_index + 1,
+        "eligible": not rejection_reasons,
+        "rejection_reasons": rejection_reasons,
+        "column_count": (
+            (page_result.get("layout") or {}).get("column_count")
+            if page_result is not None else None
+        ),
+    })
+
+    # Mirror the hybrid converter's table recovery gate and record the exact
+    # page-level reason it accepts or rejects a document.
+    hybrid_reason = None
+    detected_table_count = 0
+    table_detection_error = None
+    table_detection_source = None
+    if page_result is None:
+        hybrid_reason = "native_text_unavailable"
+    elif any(reason != "detected_tables" for reason in rejection_reasons):
+        hybrid_reason = "unsupported_page_structure:" + ",".join(
+            reason for reason in rejection_reasons if reason != "detected_tables"
+        )
+    elif "detected_tables" in rejection_reasons:
+        try:
+            native_tables = main._native_pdf_extract_tables(page, native_scale)
+            detected_table_count = len(native_tables or [])
+            if detected_table_count:
+                table_detection_source = "pymupdf-native-table"
+            else:
+                render_width = max(1, math.ceil(page.rect.width * native_scale))
+                render_height = max(1, math.ceil(page.rect.height * native_scale))
+                main.validate_pixel_dimensions(render_width, render_height, main.MAX_RENDERED_PIXELS)
+                pix = page.get_pixmap(matrix=main.pymupdf.Matrix(native_scale, native_scale), alpha=False)
+                pixels = main.np.frombuffer(pix.samples, dtype=main.np.uint8).reshape(pix.height, pix.width, pix.n)
+                if pix.n == 4:
+                    rendered = main.cv2.cvtColor(pixels, main.cv2.COLOR_RGBA2BGR)
+                else:
+                    rendered = main.cv2.cvtColor(pixels, main.cv2.COLOR_RGB2BGR)
+                detected_tables = main._detect_tables(rendered, page_result.get("lines") or [])
+                detected_table_count = len(detected_tables or [])
+                if detected_table_count:
+                    table_detection_source = "opencv-raster-fallback"
+            if not detected_table_count:
+                hybrid_reason = "native_and_raster_table_detection_found_no_regions"
+        except Exception as exc:
+            table_detection_error = f"{type(exc).__name__}: {exc}"
+            hybrid_reason = "table_detection_exception"
+    full_hybrid_diagnostics.append({
+        "page": page_index + 1,
+        "hybrid_page_accepted": hybrid_reason is None,
+        "hybrid_rejection_reason": hybrid_reason,
+        "detected_table_count": detected_table_count,
+        "table_detection_source": table_detection_source,
+        "table_detection_error": table_detection_error,
+    })
+with patch.dict(os.environ, {"PDF_DOCX_HYBRID_NATIVE_PAGES": "true", "PDF_DOCX_NATIVE_SIMPLE_PAGES": "false"}):
+    with TestClient(main.app) as client:
+        full_response = client.post(
+            "/api/convert/pdf-to-docx",
+            files={"file": ("real-dubai-law-full.pdf", full_source_bytes, "application/pdf")},
+        )
+if full_response.status_code != 200:
+    raise SystemExit(
+        f"Full-document PDF-to-Word API failed: {full_response.status_code} {full_response.text[:1000]}"
+    )
+full_docx = full_response.content
+if not full_docx.startswith(b"PK"):
+    raise SystemExit("Full-document conversion did not produce a DOCX package.")
+full_text, full_paragraphs, full_images = read_docx(full_docx)
+full_quality = analyze_pdf_docx_quality(full_source_bytes, full_docx)
+full_render = render_docx_metrics(full_docx, source[0])
+full_structure = docx_structure_metrics(full_docx, full_reference)
+(OUT / "real-dubai-law-full-document-candidate.docx").write_bytes(full_docx)
+full_document_report = {
+    # A full-document pass requires pagination, text completeness and reading order.
+    # Keep a warning when any one of these gates fails; do not silently bless a
+    # visually plausible DOCX whose text sequence is scrambled.
+    "status": "passed" if (
+        full_quality.get("text_coverage_percent", 0) >= 95
+        and full_quality.get("text_precision_percent", 0) >= 95
+        and full_render.get("page_count") == source.page_count
+        and sum(1 for item in full_hybrid_diagnostics if item["hybrid_page_accepted"]) == source.page_count
+        and not any(not item["hybrid_page_accepted"] for item in full_hybrid_diagnostics)
+        # The authentic source pages 12 and 13 are ordinary Arabic prose,
+        # not tables. A correct converter must reject PyMuPDF's false positives.
+        and full_quality.get("output_table_count", 0) == 0
+        and all(
+            next((item for item in full_hybrid_diagnostics if item["page"] == page_number), {}).get("hybrid_page_accepted") is True
+            and next((item for item in full_hybrid_diagnostics if item["page"] == page_number), {}).get("detected_table_count", 0) == 0
+            and next((item for item in full_hybrid_diagnostics if item["page"] == page_number), {}).get("table_detection_source") is None
+            for page_number in (12, 13)
+        )
+        and full_structure.get("reading_sequence_order_preserved") is True
+        and (full_structure.get("reading_sequence_cer") is not None)
+        and full_structure.get("reading_sequence_cer") <= 0.10
+    ) else "quality_warning",
+    "requested_experiment": "native-hybrid-pages",
+    "hybrid_native_pages_enabled": True,
+    "engine": full_response.headers.get("X-Conversion-Engine", "unknown"),
+    "source_page_count": source.page_count,
+    "native_simple_page_gate": {
+        "eligible_page_count": sum(1 for item in full_page_gate_diagnostics if item["eligible"]),
+        "rejected_page_count": sum(1 for item in full_page_gate_diagnostics if not item["eligible"]),
+        "pages": full_page_gate_diagnostics,
+    },
+    "hybrid_page_diagnostics": full_hybrid_diagnostics,
+    "hybrid_rejected_pages": [
+        item for item in full_hybrid_diagnostics if not item["hybrid_page_accepted"]
+    ],
+    "unexpected_table_detection_pages": [
+        item for item in full_hybrid_diagnostics
+        if item["page"] in (12, 13) and item["detected_table_count"] > 0
+    ],
+    "hybrid_accepted_page_count": sum(
+        1 for item in full_hybrid_diagnostics if item["hybrid_page_accepted"]
+    ),
+    "output_page_count": full_render.get("page_count"),
+    "page_count_match": full_render.get("page_count") == source.page_count,
+    "editable_chars": len(full_text),
+    "paragraphs": full_paragraphs,
+    "images": full_images,
+    "quality": full_quality,
+    "reading_sequence_cer": full_structure.get("reading_sequence_cer"),
+    "reading_sequence_order_preserved": full_structure.get("reading_sequence_order_preserved"),
+    "render": full_render,
+}
+
+if full_document_report["status"] != "passed":
+    raise SystemExit(
+        "Native-hybrid full-document quality gate failed: "
+        + json.dumps({
+            "quality": full_quality,
+            "page_count": full_render.get("page_count"),
+            "accepted_pages": full_document_report["hybrid_accepted_page_count"],
+            "rejected_pages": full_document_report["hybrid_rejected_pages"],
+            "reading_sequence_cer": full_structure.get("reading_sequence_cer"),
+            "reading_sequence_order_preserved": full_structure.get("reading_sequence_order_preserved"),
+            "tables": full_quality.get("output_table_count"),
+            "page_12_13_table_candidates": [
+                item for item in full_hybrid_diagnostics if item["page"] in (12, 13)
+            ],
+        }, ensure_ascii=False)
+    )
+
 report = {
     "source": "Dubai government public legal PDF, first page",
     "source_url": "https://dlp.dubai.gov.ae/",
@@ -383,6 +547,7 @@ report = {
     "native_layout_candidate": native_layout_candidate,
     "native_merged_candidate": native_merged_candidate,
     "native_words_candidate": native_words_candidate,
+    "full_document_native_hybrid_experiment": full_document_report,
     "formatted_pdf_to_docx": {
         "status": "passed" if native_quality.get("text_coverage_percent", 0) >= 95 and native_docx_render.get("page_count") == source.page_count else "quality_warning",
         "engine": native_engine,
@@ -405,7 +570,11 @@ report = {
         "rtl_arabic_present": any("\u0600" <= ch <= "\u06ff" for ch in export_text),
     },
     "scanned_pdf_ocr_to_docx": {
-        "status": "passed",
+        "status": "passed" if (
+            scanned_structure.get("reading_sequence_order_preserved") is True
+            and scanned_structure.get("reading_sequence_cer") is not None
+            and scanned_structure.get("reading_sequence_cer") <= 0.20
+        ) else "quality_warning",
         "engine": scanned_engine,
         "api_status": scanned_response.status_code,
         "output_bytes": len(scanned_docx),
@@ -413,6 +582,8 @@ report = {
         "arabic_chars": sum("\u0600" <= ch <= "\u06ff" for ch in scanned_text),
         "paragraphs": scanned_paragraphs,
         "structure": scanned_structure,
+        "reading_sequence_cer": scanned_structure.get("reading_sequence_cer"),
+        "reading_sequence_order_preserved": scanned_structure.get("reading_sequence_order_preserved"),
         "render": scanned_render,
         "cer_vs_pdf_text_reference": cer(reference, scanned_text),
     },

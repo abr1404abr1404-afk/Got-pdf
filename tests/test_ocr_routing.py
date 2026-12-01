@@ -1,0 +1,88 @@
+import unittest
+
+from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter
+
+
+class PageRoutingTests(unittest.TestCase):
+    def test_sustained_center_gutter_detects_two_column_layout(self):
+        projection = [0.18] * 1000
+        projection[450:550] = [0.0] * 100
+        self.assertGreaterEqual(measure_central_gutter(projection), 0.72)
+
+    def test_single_narrow_whitespace_gap_does_not_fake_a_column_gutter(self):
+        projection = [0.18] * 1000
+        projection[498:502] = [0.0] * 4
+        self.assertLess(measure_central_gutter(projection), 0.72)
+
+    def test_empty_projection_has_no_detected_gutter(self):
+        self.assertEqual(measure_central_gutter([]), 0.0)
+
+    def test_dense_printed_page_uses_block_segmentation(self):
+        profile = classify_page_features({
+            "width": 1200, "height": 1600, "contrast": 72,
+            "ink_ratio": 0.12, "component_count": 1200, "column_gutter": 0.2,
+        })
+        self.assertEqual(profile["document_type"], "printed_dense")
+        self.assertEqual(profile["tesseract_psm"], 6)
+
+    def test_sparse_decorative_page_uses_sparse_segmentation(self):
+        profile = classify_page_features({
+            "width": 1200, "height": 1600, "contrast": 60,
+            "ink_ratio": 0.018, "component_count": 55, "column_gutter": 0.1,
+        })
+        self.assertEqual(profile["document_type"], "sparse_or_decorative")
+        self.assertEqual(profile["tesseract_psm"], 11)
+
+    def test_low_quality_scan_selects_enhanced_strategy(self):
+        profile = classify_page_features({
+            "width": 1000, "height": 1400, "contrast": 18,
+            "ink_ratio": 0.08, "component_count": 400, "column_gutter": 0.1,
+        })
+        self.assertEqual(profile["strategy"], "enhanced_sparse")
+
+    def test_complex_layout_is_classified(self):
+        profile = classify_page_features({
+            "width": 1600, "height": 1200, "contrast": 65,
+            "ink_ratio": 0.11, "component_count": 900, "column_gutter": 0.9,
+        })
+        self.assertEqual(profile["document_type"], "multi_column_or_layout_complex")
+
+    def test_router_never_selects_unavailable_engines(self):
+        profile = classify_page_features({
+            "width": 1200, "height": 1600, "contrast": 60,
+            "ink_ratio": 0.02, "component_count": 40, "column_gutter": 0.1,
+        })
+        plan = choose_available_engines(profile, ["tesseract"])
+        self.assertEqual(plan["primary"], "tesseract")
+        self.assertEqual(plan["candidates"], ["tesseract"])
+        self.assertFalse(plan["ensemble"])
+
+    def test_clean_printed_page_uses_only_measured_lightweight_primary(self):
+        profile = classify_page_features({
+            "width": 1200, "height": 1600, "contrast": 72,
+            "ink_ratio": 0.12, "component_count": 1200, "column_gutter": 0.2,
+        })
+        plan = choose_available_engines(profile, ["tesseract", "paddleocr"])
+        self.assertEqual(plan["primary"], "tesseract")
+        self.assertEqual(plan["candidates"], ["tesseract"])
+        self.assertFalse(plan["ensemble"])
+
+    def test_router_prefers_configured_paddle_for_sparse_recovery(self):
+        profile = classify_page_features({
+            "width": 1200, "height": 1600, "contrast": 60,
+            "ink_ratio": 0.02, "component_count": 40, "column_gutter": 0.1,
+        })
+        plan = choose_available_engines(profile, ["tesseract", "paddleocr"])
+        self.assertEqual(plan["primary"], "paddleocr")
+        self.assertTrue(plan["ensemble"])
+
+    def test_handwriting_is_not_claimed_from_heuristics(self):
+        profile = classify_page_features({
+            "width": 1200, "height": 1600, "contrast": 60,
+            "ink_ratio": 0.02, "component_count": 40, "column_gutter": 0.1,
+        })
+        self.assertFalse(profile["handwriting_detected"])
+
+
+if __name__ == "__main__":
+    unittest.main()

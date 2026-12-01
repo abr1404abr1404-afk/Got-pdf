@@ -1,9 +1,14 @@
 name: Real Arabic OCR browser end-to-end
 on:
   push:
-    branches: [main]
+    branches: [main, "feature/**"]
     paths:
       - "index.html"
+      - "main.py"
+      - "paddle-worker/**"
+      - "paddle_vl_client.py"
+      - "pdf_to_docx.py"
+      - "tests/test_ocr_configuration.py"
       - "config.js"
       - "pdf_image_tools.py"
       - "searchable_pdf.py"
@@ -11,6 +16,7 @@ on:
       - "tests/test_pdf_image_tools.py"
       - "tests/test_ocr_preprocessing_benchmark.py"
       - "tests/e2e/**"
+      - "tests/e2e/infographic-ocr.spec.cjs"
       - ".github/workflows/real-arabic-ocr-browser.yml"
   workflow_dispatch:
 permissions:
@@ -34,7 +40,7 @@ jobs:
       - name: Prepare authentic public Arabic PDF and image fixtures
         run: |
           python -m pip install --upgrade pip
-          python -m pip install requests pymupdf
+          python -m pip install requests pymupdf Pillow
           python tests/e2e/prepare_real_fixture.py
       - name: Install API and Word conversion runtime dependencies
         run: |
@@ -65,6 +71,8 @@ jobs:
         run: node tests/e2e/form-fill.spec.cjs
       - name: Test real PDF and image OCR through the browser UI
         run: node tests/e2e/real-arabic-ocr.spec.cjs
+      - name: Test Arabic infographic region OCR and edit persistence
+        run: node tests/e2e/infographic-ocr.spec.cjs
       - name: Test mobile zoom, floating text toolbar, and bottom-page dragging
         run: node tests/e2e/editor-interaction.spec.cjs
       - name: Test both Word export paths on a real Arabic PDF and scanned page
@@ -76,6 +84,9 @@ jobs:
           name: real-arabic-ocr-browser-results
           path: |
             browser-ocr-e2e-results.json
+            infographic-ocr-e2e-results.json
+            tests/e2e/artifacts/infographic-before-edit.png
+            tests/e2e/artifacts/infographic-after-edit.png
             button-audit-results.json
             tests/e2e/artifacts/real-pdf-to-docx-results.json
             tests/e2e/artifacts/*.docx

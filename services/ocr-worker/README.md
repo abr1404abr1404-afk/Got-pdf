@@ -1,0 +1,52 @@
+# Independent Arabic OCR workers
+
+This directory builds two separate, authenticated OCR services. Deploy each image
+as its own container/service; do not add either model to the primary Got-pdf Render API.
+
+## Build
+
+From the repository root:
+
+```bash
+docker build -f services/ocr-worker/Dockerfile.easyocr -t gotpdf-easyocr .
+docker build -f services/ocr-worker/Dockerfile.surya -t gotpdf-surya .
+```
+
+## Required runtime environment
+
+- `OCR_WORKER_API_KEY`: long random secret; required for OCR requests.
+- `OCR_WORKER_MAX_BYTES`: optional upload limit, default 12 MB.
+- `OCR_WORKER_MAX_PIXELS`: optional pixel limit, default 18 MP.
+- `OCR_WORKER_CONCURRENCY`: optional bounded concurrency, default 1.
+- `OCR_GPU`: EasyOCR only; set true only when the worker host has a supported GPU.
+- Surya requires `SURYA_INFERENCE_URL` for a separately running OpenAI-compatible inference backend, `SURYA_INFERENCE_BACKEND` (`vllm` or `llamacpp`), and optionally `SURYA_INFERENCE_API_KEY`. The adapter container does not bundle or launch the model backend.
+- Surya additionally requires `SURYA_INFERENCE_URL` pointing to an OpenAI-compatible Surya inference backend, `SURYA_INFERENCE_BACKEND` (`vllm` or `llamacpp`), and optionally `SURYA_INFERENCE_API_KEY`. The API container is only the HTTP adapter; it does not bundle the large inference backend.
+
+Expose the service through HTTPS. The API provides `GET /api/health` and
+`POST /api/ocr/image` with multipart `file`, `language`, and `engine`. The OCR
+response uses the Got-pdf worker contract: `lines[].text`, `confidence` (0-100),
+and `bbox` (`[x0,y0,x1,y1]` in source image coordinates).
+
+## Configure Got-pdf
+
+On the Got-pdf API service, set the matching worker URL and secret:
+
+- Surya: `SURYA_OCR_URL`, `SURYA_OCR_API_KEY`.
+- EasyOCR: `EASYOCR_OCR_URL`, `EASYOCR_OCR_API_KEY`.
+- Optional evaluation: `OPTIONAL_OCR_ALL_PAGES=true`.
+- Timeout: `OPTIONAL_OCR_WORKER_TIMEOUT` (8-90 seconds).
+
+Keep `OPTIONAL_OCR_ALL_PAGES=false` in normal operation. The automatic page
+routing currently targets difficult page layouts; visual heuristics do not yet
+guarantee detection of handwriting. The all-page setting is for controlled
+benchmarks only. Do not place secrets in the frontend or repository.
+
+## Operational notes
+
+The first request may initialize the model/backend and be slower. Surya 2.x is a client/orchestrator and needs a separately running vLLM or llama.cpp inference endpoint; this API image does not start that backend itself. Configure adequate resources for that backend. EasyOCR also benefits from GPU. Keep concurrency
+low until measured. Do not log uploaded document contents. Apply provider-side
+request limits and private networking where supported.
+
+## Surya model licensing
+
+The current Surya package documentation states that the code is Apache 2.0, while the model weights use a modified Open Rail-M license with commercial-use conditions. Review the current model-weight license and obtain any required commercial rights before using Surya in a commercial Got-pdf offering. This setup note is not legal advice.

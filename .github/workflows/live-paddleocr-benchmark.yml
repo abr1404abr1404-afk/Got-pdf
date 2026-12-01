@@ -1,7 +1,12 @@
 name: PaddleOCR Arabic real-document benchmark
 on:
-  push:
+  pull_request:
     branches: [main]
+    paths:
+      - "scripts/live_paddleocr_benchmark.py"
+      - ".github/workflows/live-paddleocr-benchmark.yml"
+  push:
+    branches: [main, "feature/**"]
     paths:
       - "scripts/live_paddleocr_benchmark.py"
       - ".github/workflows/live-paddleocr-benchmark.yml"

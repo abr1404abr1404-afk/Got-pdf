@@ -23,6 +23,17 @@ The worker itself does not enforce the optional bearer token. If the API and wor
 
 After connecting, `/api/health` reports whether the URL is configured. This is not a live reachability check; submit a real PDF and image to verify the worker.
 
+## Automatic PDF-to-Word routing
+
+When `PADDLEOCR_VL_URL` is configured, the standard `/api/convert/pdf-to-docx` endpoint now tries PaddleOCR-VL first for unencrypted PDFs within the worker page limit. It requests DOCX export and uses the returned native DOCX when the worker supplies one; otherwise the client reconstructs an editable DOCX from all parsed Markdown pages.
+
+- Password-protected PDFs remain on the local authenticated conversion path. The password is never sent to the remote worker.
+- If the worker times out, is unreachable, or returns an invalid result, the endpoint falls back to the existing adaptive converter so conversion remains available.
+- Response headers expose `X-Conversion-Engine`, `X-Conversion-Document-Engine`, and `X-Conversion-Advanced-Fallback`. A fallback is not counted as a PaddleOCR-VL success.
+- The worker URL alone does not prove model readiness. Verify a real document end-to-end and inspect the conversion headers before treating the advanced path as production-ready.
+
+The lightweight Render Free API remains Tesseract-first until the remote OCR worker is actually configured. When `PADDLEOCR_REMOTE_URL` is set, `OCR_MODE=hybrid` is now accepted even if local `ENABLE_PADDLE_OCR` remains false; the remote service is selected only when it is reachable and authenticated, with the configured fallback behavior retained.
+
 ## API behavior
 
 - `POST /api/document/parse`: returns per-page Markdown and structured layout JSON.

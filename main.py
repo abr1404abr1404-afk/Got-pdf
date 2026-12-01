@@ -42,6 +42,10 @@ from document_layout import analyze_layout, attach_table_regions
 from text_style import analyze_text_style
 from image_cleanup import preview_text_removal
 from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
+from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter
+from ocr_quality import assess_ocr_quality, should_retry_ocr_quality
+from ocr_engine_selection import select_ocr_candidate, engine_capability_report
+from optional_ocr_workers import run_optional_ocr_worker
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
@@ -50,8 +54,13 @@ try:
 except Exception:
     pass
 
+def _paddle_ocr_enabled(local_opt_in: bool, remote_url: str = "") -> bool:
+    """Allow PaddleOCR when explicitly enabled locally or when a private worker is configured."""
+    return bool(local_opt_in or str(remote_url or "").strip())
+
+
 def _resolve_ocr_mode(requested: str, paddle_opt_in: bool) -> str:
-    """Keep lightweight Tesseract as the safe default; enable Paddle only by explicit opt-in."""
+    """Keep lightweight Tesseract as the safe default; enable Paddle only by explicit opt-in or worker configuration."""
     value = str(requested or "tesseract").strip().lower()
     if value == "paddle":
         value = "paddleocr"
@@ -79,16 +88,25 @@ TESSERACT_RETRY_MAX_EDGE = min(1200, max(700, int(os.getenv("TESSERACT_RETRY_MAX
 OCR_MAX_IMAGE_EDGE = min(2400, max(900, int(os.getenv("OCR_MAX_IMAGE_EDGE", "1400"))))
 PDF_NATIVE_TEXT_MIN_CHARS = max(10, int(os.getenv("PDF_NATIVE_TEXT_MIN_CHARS", "30")))
 OCR_PREPROCESS_TARGET_EDGE = min(1600, max(800, int(os.getenv("OCR_PREPROCESS_TARGET_EDGE", "1000"))))
+PADDLEOCR_REMOTE_URL = os.getenv("PADDLEOCR_REMOTE_URL", "").strip().rstrip("/")
+PADDLEOCR_REMOTE_API_KEY = os.getenv("PADDLEOCR_REMOTE_API_KEY", "").strip()
+SURYA_OCR_URL = os.getenv("SURYA_OCR_URL", "").strip().rstrip("/")
+SURYA_OCR_API_KEY = os.getenv("SURYA_OCR_API_KEY", "").strip()
+EASYOCR_OCR_URL = os.getenv("EASYOCR_OCR_URL", "").strip().rstrip("/")
+EASYOCR_OCR_API_KEY = os.getenv("EASYOCR_OCR_API_KEY", "").strip()
+OPTIONAL_OCR_WORKER_TIMEOUT = min(90, max(8, int(os.getenv("OPTIONAL_OCR_WORKER_TIMEOUT", "45"))))
+OPTIONAL_OCR_ALL_PAGES = os.getenv("OPTIONAL_OCR_ALL_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
 PADDLE_OCR_OPT_IN = os.getenv("ENABLE_PADDLE_OCR", "false").strip().lower() in {"1", "true", "yes", "on"}
-OCR_MODE = _resolve_ocr_mode(os.getenv("OCR_MODE", "tesseract"), PADDLE_OCR_OPT_IN)
+OCR_MODE = _resolve_ocr_mode(
+    os.getenv("OCR_MODE", "tesseract"),
+    _paddle_ocr_enabled(PADDLE_OCR_OPT_IN, PADDLEOCR_REMOTE_URL),
+)
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4.1-mini").strip()
 OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
 GOTENBERG_URL = os.getenv("GOTENBERG_URL", "").strip().rstrip("/")
 PADDLEOCR_VL_URL = os.getenv("PADDLEOCR_VL_URL", "").strip().rstrip("/")
 PADDLEOCR_VL_API_KEY = os.getenv("PADDLEOCR_VL_API_KEY", "").strip()
-PADDLEOCR_REMOTE_URL = os.getenv("PADDLEOCR_REMOTE_URL", "").strip().rstrip("/")
-PADDLEOCR_REMOTE_API_KEY = os.getenv("PADDLEOCR_REMOTE_API_KEY", "").strip()
 PADDLE_LOCAL_FALLBACK = os.getenv("PADDLE_LOCAL_FALLBACK", "false").strip().lower() in {"1", "true", "yes", "on"}
 MAX_CONVERTED_MB = min(100, max(1, int(os.getenv("MAX_CONVERTED_MB", "40"))))
 
@@ -289,6 +307,115 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
             })
 
         if not needs_ocr:
+            # Multi-column pages have a known weakness in pdf2docx: some one-page
+            # layouts overflow to two Word pages. Prefer positioned native PDF text
+            # when geometry is available and the page has no tables or illustrations.
+            native_column_pages = []
+            native_column_enabled = os.getenv("PDF_DOCX_NATIVE_COLUMNS", "true").strip().lower() in {"1", "true", "yes", "on"}
+            if native_column_enabled:
+                for index in range(source.page_count):
+                    page = source.load_page(index)
+                    result = _native_pdf_page_result(page, scale)
+                    split_pt = _native_pdf_column_split(page)
+                    if result is None or split_pt is None:
+                        native_column_pages = []
+                        break
+                    result = _apply_native_two_column_order(result, split_pt, scale)
+                    layout = (result or {}).get("layout") or {}
+                    if int(layout.get("column_count", 1) or 1) != 2:
+                        native_column_pages = []
+                        break
+                    try:
+                        if page.get_images(full=True) or getattr(page.find_tables(), "tables", []):
+                            native_column_pages = []
+                            break
+                    except Exception:
+                        native_column_pages = []
+                        break
+                    native_column_pages.append({
+                        "page": index + 1,
+                        "dpi": OCR_DPI,
+                        "page_width_pt": float(page.rect.width),
+                        "page_height_pt": float(page.rect.height),
+                        "image_width": int(result.get("image_width") or 0),
+                        "image_height": int(result.get("image_height") or 0),
+                        "direction": layout.get("direction", "rtl"),
+                        "layout": layout,
+                        "column_layout": True,
+                        "preserve_positioning": False,
+                        "lines": _merge_native_pdf_lines(result.get("lines") or []),
+                    })
+                if native_column_pages:
+                    source.close()
+                    output = create_ocr_docx(native_column_pages)
+                    return (output, "native-column-layout", "") if include_quality_text else (output, "native-column-layout")
+
+            # Experimental hybrid route: reconstruct searchable single-column pages
+            # from native PDF text, while recovering detected table geometry from a
+            # bounded page render. Reject the whole route if any page has another
+            # structural feature or table detection cannot be reproduced.
+            native_hybrid_enabled = os.getenv("PDF_DOCX_HYBRID_NATIVE_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
+            if native_hybrid_enabled:
+                hybrid_pages = []
+                hybrid_ok = True
+                for index in range(source.page_count):
+                    page = source.load_page(index)
+                    result = _native_pdf_page_result(page, scale)
+                    if result is None:
+                        hybrid_ok = False
+                        break
+                    reasons = _native_pdf_page_simple_rejection_reasons(page, result)
+                    if any(reason != "detected_tables" for reason in reasons):
+                        hybrid_ok = False
+                        break
+                    tables = []
+                    if "detected_tables" in reasons:
+                        # Prefer the same native table geometry that caused this page
+                        # to be rejected. Raster line detection is only a fallback:
+                        # it can miss borderless or lightly ruled legal tables.
+                        tables = _native_pdf_extract_tables(page, scale)
+                        if not tables:
+                            width = max(1, math.ceil(page.rect.width * scale))
+                            height = max(1, math.ceil(page.rect.height * scale))
+                            try:
+                                validate_pixel_dimensions(width, height, MAX_RENDERED_PIXELS)
+                                pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+                                image = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
+                                if pix.n == 4:
+                                    image = cv2.cvtColor(image, cv2.COLOR_RGBA2BGR)
+                                else:
+                                    image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+                                tables = _detect_tables(image, result.get("lines") or [])
+                            except Exception:
+                                hybrid_ok = False
+                                break
+                        if not tables:
+                            hybrid_ok = False
+                            break
+                        result = attach_table_regions({**result, "tables": tables}, tables)
+                    hybrid_pages.append({
+                        "page": index + 1,
+                        "dpi": OCR_DPI,
+                        "page_width_pt": float(page.rect.width),
+                        "page_height_pt": float(page.rect.height),
+                        "image_width": int(result.get("image_width") or 0),
+                        "image_height": int(result.get("image_height") or 0),
+                        "direction": (result.get("layout") or {}).get("direction", "rtl"),
+                        "lines": _merge_native_pdf_lines(result.get("lines") or []),
+                        "tables": result.get("tables") or [],
+                        "images": [],
+                    })
+                if hybrid_ok and len(hybrid_pages) == source.page_count:
+                    source.close()
+                    output = create_ocr_docx(hybrid_pages)
+                    source_text = "\\n".join(
+                        str(line.get("text", "")).strip()
+                        for page_data in hybrid_pages
+                        for line in (page_data.get("lines") or [])
+                        if str(line.get("text", "")).strip()
+                    )
+                    return (output, "native-hybrid-layout", source_text) if include_quality_text else (output, "native-hybrid-layout")
+
             # Experimental and opt-in: only use native reconstruction when every
             # page is text-only, single-column, and confidently free of tables.
             native_simple_enabled = os.getenv("PDF_DOCX_NATIVE_SIMPLE_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
@@ -427,24 +554,231 @@ def _merge_native_pdf_lines(lines: list[dict]) -> list[dict]:
     return sorted(merged, key=lambda item: int(item.get("reading_order", 0) or 0))
 
 
-def _native_pdf_page_is_simple(page, result: dict) -> bool:
-    """Conservative gate for the opt-in native DOCX route; reject structural pages."""
+def _native_pdf_extract_tables(page, scale: float) -> list[dict]:
+    """Extract editable table cells and geometry from PyMuPDF's native table finder."""
+    try:
+        finder = page.find_tables()
+        native_tables = getattr(finder, "tables", []) or []
+    except Exception:
+        return []
+
+    extracted_tables = []
+    for native_table in native_tables[:30]:
+        try:
+            bounds = getattr(native_table, "bbox", None)
+            if not isinstance(bounds, (list, tuple)) or len(bounds) != 4:
+                continue
+            x0, y0, x1, y1 = (float(value) for value in bounds)
+            if x1 <= x0 or y1 <= y0:
+                continue
+            raw_rows = native_table.extract()
+            if not isinstance(raw_rows, list):
+                continue
+            rows = []
+            for raw_row in raw_rows[:200]:
+                if not isinstance(raw_row, (list, tuple)):
+                    continue
+                row = [str(cell or "").strip() for cell in raw_row[:30]]
+                if any(row):
+                    rows.append(row)
+            if not rows:
+                continue
+            max_columns = max((len(row) for row in rows), default=0)
+            if max_columns < 2:
+                continue
+            rows = [row + [""] * (max_columns - len(row)) for row in rows]
+            # PyMuPDF's table finder can mistake aligned Arabic paragraphs or
+            # article headings for tables. Require repeated multi-cell rows and
+            # at least two columns populated across multiple rows before accepting.
+            populated_per_row = [
+                sum(1 for cell in row if cell.strip())
+                for row in rows
+            ]
+            if sum(1 for count in populated_per_row if count >= 2) < 2:
+                continue
+            populated_per_column = [
+                sum(1 for row in rows if row[column].strip())
+                for column in range(max_columns)
+            ]
+            if sum(1 for count in populated_per_column if count >= 2) < 2:
+                continue
+            all_text = " ".join(cell for row in rows for cell in row)
+            arabic_count = sum(0x0600 <= ord(char) <= 0x06ff for char in all_text)
+            latin_count = sum("a" <= char.lower() <= "z" for char in all_text)
+            direction = "rtl" if arabic_count > latin_count else "ltr"
+            if direction == "rtl":
+                rows = [list(reversed(row)) for row in rows]
+            extracted_tables.append({
+                "bbox": [
+                    round(x0 * scale), round(y0 * scale),
+                    round(x1 * scale), round(y1 * scale),
+                ],
+                "rows": rows,
+                "row_count": len(rows),
+                "column_count": max_columns,
+                "direction": direction,
+                "source": "pymupdf-native-table",
+            })
+        except Exception:
+            # One malformed table must not discard other valid tables on the page.
+            continue
+    return extracted_tables
+
+
+def _native_pdf_page_simple_rejection_reasons(page, result: dict) -> list[str]:
+    """Explain why a page cannot safely use native text-to-DOCX reconstruction."""
+    reasons = []
     layout = result.get("layout") or {}
-    if int(layout.get("column_count", 1) or 1) > 1:
-        return False
+    try:
+        if int(layout.get("column_count", 1) or 1) > 1:
+            reasons.append("multiple_columns")
+    except (TypeError, ValueError):
+        reasons.append("unknown_column_layout")
     try:
         if page.get_images(full=True):
-            return False
+            reasons.append("embedded_images")
     except Exception:
-        return False
+        reasons.append("image_inspection_failed")
     try:
-        if getattr(page.find_tables(), "tables", []):
-            return False
+        # A raw find_tables() hit is only a candidate. Validate its extracted
+        # cell grid so paragraph fragments and single-cell headings do not
+        # force an otherwise text-only page into the table reconstruction path.
+        if _native_pdf_extract_tables(page, 1.0):
+            reasons.append("detected_tables")
     except Exception:
         # If table detection is unavailable or uncertain, prefer pdf2docx.
-        return False
+        reasons.append("table_inspection_failed")
     lines = result.get("lines") or []
-    return bool(lines) and all(line.get("bbox") and len(line["bbox"]) == 4 for line in lines)
+    if not lines:
+        reasons.append("no_text_lines")
+    elif any(not line.get("bbox") or len(line["bbox"]) != 4 for line in lines):
+        reasons.append("missing_line_geometry")
+    return reasons
+
+
+def _native_pdf_page_is_simple(page, result: dict) -> bool:
+    """Conservative gate for the opt-in native DOCX route; reject structural pages."""
+    return not _native_pdf_page_simple_rejection_reasons(page, result)
+
+
+def _native_pdf_column_split(page) -> float | None:
+    """Find a two-column gutter from positioned PDF words."""
+    try:
+        words = page.get_text("words", sort=False)
+    except Exception:
+        return None
+    width = float(page.rect.width)
+    tokens = []
+    for item in words:
+        if len(item) < 5 or not str(item[4]).strip():
+            continue
+        try:
+            x0, y0, x1, y1 = (float(v) for v in item[:4])
+        except (TypeError, ValueError):
+            continue
+        if x1 > x0 and y1 > y0:
+            tokens.append((x0, y0, x1, y1))
+    if len(tokens) < 16 or width < 200:
+        return None
+    edges = sorted({t[2] for t in tokens} | {t[0] for t in tokens})
+    best = None
+    for left_edge, right_edge in zip(edges, edges[1:]):
+        gap = right_edge - left_edge
+        split = (left_edge + right_edge) / 2
+        if gap < width * 0.025 or not width * 0.2 < split < width * 0.8:
+            continue
+        left = [t for t in tokens if t[2] <= left_edge + 0.5]
+        right = [t for t in tokens if t[0] >= right_edge - 0.5]
+        if len(left) < 8 or len(right) < 8:
+            continue
+        lt, lb = min(t[1] for t in left), max(t[3] for t in left)
+        rt, rb = min(t[1] for t in right), max(t[3] for t in right)
+        overlap = max(0.0, min(lb, rb) - max(lt, rt))
+        coverage = overlap / max(1.0, min(lb - lt, rb - rt))
+        if coverage < 0.35:
+            continue
+        score = gap * min(len(left), len(right))
+        if best is None or score > best[0]:
+            best = (score, split)
+    return best[1] if best else None
+
+
+def _apply_native_two_column_order(result: dict, split_pt: float, scale: float) -> dict:
+    """Assign column IDs and reading order using the detected gutter."""
+    lines = [dict(line) for line in (result.get("lines") or [])]
+    split = split_pt * scale
+    direction = (result.get("layout") or {}).get("direction", "rtl")
+    spanning, left, right = [], [], []
+    for index, line in enumerate(lines):
+        box = line.get("bbox") or [0, 0, 0, 0]
+        try:
+            x0, y0, x1, y1 = (float(v) for v in box)
+        except (TypeError, ValueError):
+            continue
+        if x0 < split < x1:
+            spanning.append((index, y0))
+        elif (x0 + x1) / 2 < split:
+            left.append((index, y0))
+        else:
+            right.append((index, y0))
+    if len(left) < 2 or len(right) < 2:
+        return result
+    # Use the later top edge of the two actual columns. A page title may be
+    # mistakenly classified into one side because its short text box does not
+    # cross the gutter; comparing both column starts exposes that case.
+    first_y = max(min(y for _, y in left), min(y for _, y in right))
+    # A page title can sit over the left text column without crossing the gutter.
+    # Promote clearly earlier lines to full-width content instead of trapping them
+    # inside the first column.
+    heights = []
+    for line in lines:
+        box = line.get("bbox") or []
+        if len(box) == 4:
+            try:
+                heights.append(max(1.0, float(box[3]) - float(box[1])))
+            except (TypeError, ValueError):
+                pass
+    median_height = sorted(heights)[len(heights) // 2] if heights else 12.0
+    heading_cutoff = first_y - max(4.0, median_height * 0.7)
+    for index, line in enumerate(lines):
+        box = line.get("bbox") or []
+        if len(box) != 4:
+            continue
+        try:
+            y0 = float(box[1])
+        except (TypeError, ValueError):
+            continue
+        if y0 < heading_cutoff:
+            left = [item for item in left if item[0] != index]
+            right = [item for item in right if item[0] != index]
+            if not any(item[0] == index for item in spanning):
+                spanning.append((index, y0))
+            line["column"] = 0
+    top = [item for item in spanning if item[1] <= first_y]
+    other = [item for item in spanning if item[1] > first_y]
+    ordered = sorted(top, key=lambda item: item[1])
+    groups = [right, left] if direction == "rtl" else [left, right]
+    for group in groups:
+        ordered.extend(sorted(group, key=lambda item: item[1]))
+    ordered.extend(sorted(other, key=lambda item: item[1]))
+    for column_id, group in enumerate(groups, start=1):
+        for index, _ in group:
+            lines[index]["column"] = column_id
+    for index, _ in spanning:
+        lines[index]["column"] = 0
+    for rank, (index, _) in enumerate(ordered, start=1):
+        lines[index]["reading_order"] = rank
+    enriched = dict(result)
+    enriched["lines"] = lines
+    layout = dict(result.get("layout") or {})
+    layout.update({
+        "column_count": 2,
+        "column_split": round(split, 2),
+        "reading_order": [index for index, _ in ordered],
+        "analysis": "native-pdf-word-gutter",
+    })
+    enriched["layout"] = layout
+    return enriched
 
 
 def _native_pdf_page_result_words(page, scale: float) -> dict | None:
@@ -711,13 +1045,62 @@ def _tesseract(image: np.ndarray, language: str, page_segmentation: int = 6, tim
                             "words": word_boxes, "engine": "tesseract"})
         return _dedupe(outputs)
 
+    def quality(rows: list[dict]) -> float:
+        if not rows:
+            return 0.0
+        words = [word for row in rows for word in row.get("words", [])]
+        confidence = [float(word.get("confidence", 0)) for word in words]
+        if not confidence:
+            confidence = [float(row.get("confidence", 0)) for row in rows]
+        # Confidence is only a ranking signal between preprocessing variants,
+        # never presented as a calibrated probability to the user.
+        mean_confidence = sum(confidence) / max(1, len(confidence))
+        return mean_confidence + min(8.0, len(words) * 0.15)
+
     try:
         rows = recognize(image, page_segmentation, TESSERACT_TIMEOUT_SECONDS)
+        if rows and quality(rows) >= 58:
+            return rows, None
+        first_error = RuntimeError("Tesseract primary pass returned no text" if not rows else "Tesseract confidence was low")
+    except Exception as exc:
+        rows = []
+        first_error = exc
+
+    # Arabic dots and thin calligraphic strokes are easily lost by a single
+    # grayscale pass. Try two bounded binarization variants only when the
+    # primary result is empty or low-confidence, then keep the best-scoring
+    # result. All variants retain the same pixel dimensions and source boxes.
+    try:
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+        variants = []
+        _, otsu = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        variants.append(cv2.cvtColor(otsu, cv2.COLOR_GRAY2BGR))
+        if min(gray.shape[:2]) >= 31:
+            adaptive = cv2.adaptiveThreshold(
+                gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                cv2.THRESH_BINARY, 31, 11
+            )
+            variants.append(cv2.cvtColor(adaptive, cv2.COLOR_GRAY2BGR))
+        candidates = [(quality(rows), rows)] if rows else []
+        for variant_index, variant in enumerate(variants):
+            try:
+                candidate = recognize(
+                    variant, 6 if variant_index == 0 else 11,
+                    min(TESSERACT_RETRY_TIMEOUT_SECONDS, 10)
+                )
+                if candidate:
+                    candidates.append((quality(candidate), candidate))
+            except Exception:
+                continue
+        if candidates:
+            best_score, best_rows = max(candidates, key=lambda item: item[0])
+            if best_rows and (not rows or best_score > quality(rows)):
+                return best_rows, None
         if rows:
             return rows, None
-        first_error = RuntimeError("Tesseract primary page segmentation returned no text")
-    except Exception as exc:
-        first_error = exc
+    except Exception:
+        if rows:
+            return rows, None
 
     # Bounded recovery for sparse layouts and low-CPU hosts: retry once on a
     # smaller image using PSM 11. Restore the original image coordinates so
@@ -1163,8 +1546,82 @@ def _paddle_runtime_available() -> bool:
     return bool(PADDLE_OCR_OPT_IN and importlib.util.find_spec("paddleocr") and importlib.util.find_spec("paddle"))
 
 
+def _document_focus_crop(image: np.ndarray) -> tuple[np.ndarray, tuple[int, int] | None]:
+    """Crop dark viewer chrome around a clearly bounded bright document/poster.
+    Only activates for a large page-like region surrounded by darker UI.
+    """
+    height, width = image.shape[:2]
+    if min(height, width) < 240:
+        return image, None
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    threshold = int(np.clip(np.percentile(gray, 65), 120, 185))
+    mask = cv2.threshold(gray, threshold, 255, cv2.THRESH_BINARY)[1]
+    kernel_size = max(9, min(31, (min(height, width) // 18) | 1))
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (kernel_size, kernel_size))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    candidates = []
+    for contour in contours:
+        x, y, w, h = cv2.boundingRect(contour)
+        area_ratio = (w * h) / float(width * height)
+        aspect = w / float(max(1, h))
+        if area_ratio < 0.12 or w < width * 0.35 or h < height * 0.30:
+            continue
+        if not 0.30 <= aspect <= 1.65:
+            continue
+        if x <= width * 0.015 and y <= height * 0.015 and x + w >= width * 0.985 and y + h >= height * 0.985:
+            continue
+        candidates.append((w * h, x, y, w, h))
+    if not candidates:
+        return image, None
+    _, x, y, w, h = max(candidates)
+    pad_x, pad_y = max(2, int(w * 0.012)), max(2, int(h * 0.012))
+    x0, y0 = max(0, x - pad_x), max(0, y - pad_y)
+    x1, y1 = min(width, x + w + pad_x), min(height, y + h + pad_y)
+    if (x1 - x0) * (y1 - y0) < width * height * 0.12:
+        return image, None
+    return image[y0:y1, x0:x1].copy(), (x0, y0)
+
+def _ocr_page_routing(image: np.ndarray, paddle_available: bool) -> dict:
+    """Build a conservative per-page profile without claiming script recognition."""
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+    contrast = float(np.std(gray))
+    _, binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    ink_ratio = float(np.count_nonzero(binary)) / max(1, binary.size)
+    # Connected components are a cheap density signal, not a handwriting detector.
+    component_count = 0
+    try:
+        count, _, stats, _ = cv2.connectedComponentsWithStats(binary, 8)
+        component_count = sum(
+            1 for row in stats[1:count]
+            if row[cv2.CC_STAT_AREA] >= 2
+            and row[cv2.CC_STAT_WIDTH] >= 1
+            and row[cv2.CC_STAT_HEIGHT] >= 2
+        )
+    except cv2.error:
+        pass
+    # A persistent low-ink central vertical band can indicate a column gutter.
+    projection = np.mean(binary > 0, axis=0)
+    width = len(projection)
+    gutter = measure_central_gutter(projection)
+    profile = classify_page_features({
+        "width": int(gray.shape[1]), "height": int(gray.shape[0]),
+        "contrast": contrast, "ink_ratio": ink_ratio,
+        "component_count": component_count, "column_gutter": gutter,
+    })
+    engines = ["tesseract"]
+    if paddle_available:
+        engines.insert(0, "paddleocr")
+    profile["engine_plan"] = choose_available_engines(profile, engines)
+    return profile
+
+
 def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None) -> dict:
-    prepared = _preprocess(image)
+    original_height, original_width = image.shape[:2]
+    focused_image, focus_offset = _document_focus_crop(image)
+    prepared = _preprocess(focused_image)
+    prepared_scale_x = prepared.shape[1] / max(1, focused_image.shape[1])
+    prepared_scale_y = prepared.shape[0] / max(1, focused_image.shape[0])
     remote_paddle_url = globals().get("PADDLEOCR_REMOTE_URL", "")
     mode = OCR_MODE if OCR_MODE in {"hybrid", "paddleocr", "tesseract"} else "hybrid"
     if engine_override:
@@ -1175,9 +1632,20 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
             raise ValueError("PaddleOCR غير مفعّل أو غير مثبت على الخادم.")
         mode = requested
     paddle_ready = _paddle_runtime_available()
+    routing = _ocr_page_routing(prepared, bool(paddle_ready or PADDLEOCR_REMOTE_URL))
+    optional_route = routing.get("strategy") in {"enhanced_sparse", "sparse_text", "layout_aware"}
+    optional_all_pages = bool(globals().get("OPTIONAL_OCR_ALL_PAGES", False))
+    optional_route = optional_route or optional_all_pages
+    routing["optional_workers_all_pages"] = optional_all_pages
+    optional_urls = (("surya", globals().get("SURYA_OCR_URL", "")), ("easyocr", globals().get("EASYOCR_OCR_URL", "")))
+    routing["optional_engine_candidates"] = ([name for name, url in optional_urls if url] if optional_route else [])
     if mode == "paddleocr" and not (paddle_ready or PADDLEOCR_REMOTE_URL):
         raise ValueError("PaddleOCR غير مفعّل أو غير مثبت على الخادم.")
-    if mode in {"hybrid", "paddleocr"} and remote_paddle_url:
+    use_paddle_candidate = (
+        mode == "paddleocr"
+        or (mode == "hybrid" and "paddleocr" in routing.get("engine_plan", {}).get("candidates", []))
+    )
+    if use_paddle_candidate and remote_paddle_url:
         paddle_rows, paddle_error = _paddle_remote(prepared, language)
         # If the remote worker is down, use the installed local Paddle runtime
         # when permitted, then keep Tesseract as the independent hybrid pass.
@@ -1188,7 +1656,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
                 paddle_rows, paddle_error = local_rows, None
             else:
                 paddle_error = f"{remote_error}; local PaddleOCR fallback: {local_error or 'no text'}"
-    elif mode in {"hybrid", "paddleocr"} and paddle_ready:
+    elif use_paddle_candidate and paddle_ready:
         paddle_rows, paddle_error = _paddle(prepared, language)
     else:
         paddle_rows, paddle_error = [], "PaddleOCR disabled or not installed; using Tesseract fallback"
@@ -1197,7 +1665,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     # always run the independent Tesseract pass and merge geometrically-overlapping
     # results. Explicit Paddle-only mode remains available for constrained setups.
     if mode in {"hybrid", "tesseract"}:
-        tess_rows, first_error = _tesseract(prepared, language, 11)
+        tess_rows, first_error = _tesseract(prepared, language, int(routing.get("tesseract_psm", 11)))
         tess_errors: list[str] = [first_error] if first_error else []
         average_confidence = (
             sum(float(row.get("confidence", 0)) for row in tess_rows) / len(tess_rows)
@@ -1246,7 +1714,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
             if tess_rows else 0.0
         )
         tiled_error = None
-        if not timed_out and height / max(1, width) >= 1.35 and final_confidence < 82.0:
+        if not timed_out and height / max(1, width) >= 1.35 and (final_confidence < 82.0 or focus_offset is not None):
             tiled_rows, tiled_error = _tesseract_tiled(prepared, language)
             if tiled_rows:
                 tess_rows = _dedupe_tiled(tess_rows + tiled_rows)
@@ -1255,17 +1723,79 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         tess_error = "; ".join(tess_errors) if tess_errors else None
     else:
         tess_rows, tess_error = [], "disabled by explicit PaddleOCR-only mode"
-    if paddle_rows and tess_rows:
-        merged = _dedupe(paddle_rows + tess_rows)
-        used = "hybrid"
-    elif paddle_rows:
-        merged, used = paddle_rows, "paddleocr"
-    elif tess_rows:
-        merged, used = tess_rows, "tesseract"
-    else:
-        merged, used = [], "none"
+    optional_engine_rows: dict[str, list[dict]] = {}
+    optional_engine_errors: dict[str, str | None] = {}
+    # Run specialist workers only for difficult page profiles; failures are isolated.
+    if mode in {"hybrid", "tesseract"} and optional_route:
+        for worker_name, worker_url, worker_key in (
+            ("surya", globals().get("SURYA_OCR_URL", ""), globals().get("SURYA_OCR_API_KEY", "")),
+            ("easyocr", globals().get("EASYOCR_OCR_URL", ""), globals().get("EASYOCR_OCR_API_KEY", "")),
+        ):
+            if not worker_url:
+                optional_engine_errors[worker_name] = "not_configured"
+                continue
+            worker_rows, worker_error = run_optional_ocr_worker(
+                prepared, language, worker_url, worker_key, worker_name,
+                timeout_seconds=globals().get("OPTIONAL_OCR_WORKER_TIMEOUT", 45),
+            )
+            optional_engine_rows[worker_name] = worker_rows
+            optional_engine_errors[worker_name] = worker_error
+
     h, w = prepared.shape[:2]
-    merged = _reading_order(merged)
+    expected_arabic = "ara" in _lang_pair(language)[0]
+    candidate_rows: dict[str, list[dict]] = {}
+    if tess_rows:
+        candidate_rows["tesseract"] = tess_rows
+    if paddle_rows:
+        candidate_rows["paddleocr"] = paddle_rows
+    for worker_name, worker_rows in optional_engine_rows.items():
+        if worker_rows:
+            candidate_rows[worker_name] = worker_rows
+    all_rows = [row for rows in candidate_rows.values() for row in rows]
+    if len(candidate_rows) > 1:
+        candidate_rows["ensemble"] = _reading_order(_dedupe(all_rows))
+    elif candidate_rows:
+        only_name = next(iter(candidate_rows))
+        candidate_rows[only_name] = _reading_order(candidate_rows[only_name])
+    merged, engine_selection = select_ocr_candidate(
+        candidate_rows, w, h, expected_arabic=expected_arabic
+    )
+    used = "hybrid" if engine_selection["selected"] == "ensemble" else engine_selection["selected"]
+    quality_assessment = assess_ocr_quality(merged, w, h, expected_arabic=expected_arabic)
+    quality_retry = {"attempted": False, "accepted": False, "reason": "not_needed"}
+    # One bounded alternate-threshold pass only when the first result is weak.
+    # Never retry a timed-out page or explicit Paddle-only request.
+    if mode in {"hybrid", "tesseract"} and should_retry_ocr_quality(
+        quality_assessment, timed_out=bool(tess_error and "timeout" in tess_error.lower())
+    ):
+        quality_retry = {"attempted": True, "accepted": False, "reason": "quality_warning"}
+        try:
+            retry_gray = cv2.cvtColor(prepared, cv2.COLOR_BGR2GRAY)
+            retry_binary = cv2.threshold(
+                retry_gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU
+            )[1]
+            retry_rows, retry_error = _tesseract(
+                cv2.cvtColor(retry_binary, cv2.COLOR_GRAY2BGR),
+                language, 6, timeout_override=8
+            )
+            if retry_rows:
+                retry_merged = _reading_order(_dedupe((paddle_rows or []) + retry_rows))
+                retry_quality = assess_ocr_quality(
+                    retry_merged, w, h, expected_arabic=expected_arabic
+                )
+                if retry_quality["score"] > quality_assessment["score"]:
+                    merged = retry_merged
+                    quality_assessment = retry_quality
+                    used = "hybrid+quality-retry" if paddle_rows else "tesseract+quality-retry"
+                    quality_retry["accepted"] = True
+                    quality_retry["reason"] = "higher_heuristic_score"
+                else:
+                    quality_retry["reason"] = "candidate_not_better"
+            elif retry_error:
+                quality_retry["reason"] = "retry_no_text_or_error"
+        except (cv2.error, ValueError, RuntimeError) as retry_exception:
+            quality_retry["reason"] = "retry_failed"
+            quality_retry["error"] = str(retry_exception)[:180]
     layout = analyze_layout(merged, w, h)
     merged = layout["lines"]
     # Visual measurements help the editor preserve ink color and choose a closer
@@ -1275,14 +1805,50 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
             line["visual_style"] = analyze_text_style(prepared, line.get("bbox", []), text=line.get("text", ""))
         except (ValueError, TypeError, cv2.error):
             line["visual_style"] = None
+    if focus_offset:
+        offset_x, offset_y = focus_offset
+        for line in merged:
+            box = line.get("bbox")
+            if isinstance(box, (list, tuple)) and len(box) == 4:
+                line["bbox"] = [
+                    int(round(box[0] + offset_x * prepared_scale_x)),
+                    int(round(box[1] + offset_y * prepared_scale_y)),
+                    int(round(box[2] + offset_x * prepared_scale_x)),
+                    int(round(box[3] + offset_y * prepared_scale_y)),
+                ]
+            for word in line.get("words", []):
+                word_box = word.get("bbox")
+                if isinstance(word_box, (list, tuple)) and len(word_box) == 4:
+                    word["bbox"] = [
+                        int(round(word_box[0] + offset_x * prepared_scale_x)),
+                        int(round(word_box[1] + offset_y * prepared_scale_y)),
+                        int(round(word_box[2] + offset_x * prepared_scale_x)),
+                        int(round(word_box[3] + offset_y * prepared_scale_y)),
+                    ]
+        w = int(round(original_width * prepared_scale_x))
+        h = int(round(original_height * prepared_scale_y))
+    # Re-evaluate after any focus-crop coordinate mapping so diagnostics match final boxes.
+    quality_assessment = assess_ocr_quality(
+        merged, w, h, expected_arabic=expected_arabic
+    )
     return {
         "engine": used,
         "image_width": w,
         "image_height": h,
+        "quality_assessment": quality_assessment,
+        "quality_retry": quality_retry,
         "lines": merged,
         "layout": {key: value for key, value in layout.items() if key != "lines"},
-        "engines": {"paddleocr": {"available": paddle_error is None, "error": paddle_error},
-                    "tesseract": {"available": tess_error is None, "error": tess_error}},
+        "engines": engine_capability_report({
+            "tesseract": {"available": bool(tess_rows) or not tess_error, "error": tess_error},
+            "paddleocr": {"available": bool(paddle_rows) or paddle_error is None, "error": paddle_error},
+            "surya": {"available": bool(optional_engine_rows.get("surya")), "configured": bool(SURYA_OCR_URL), "error": optional_engine_errors.get("surya", "not_run"), "role": "optional_remote_candidate"},
+            "easyocr": {"available": bool(optional_engine_rows.get("easyocr")), "configured": bool(EASYOCR_OCR_URL), "error": optional_engine_errors.get("easyocr", "not_run"), "role": "optional_remote_candidate"},
+            "paddleocr_vl": {"available": bool(PADDLEOCR_VL_URL), "role": "advanced_layout_analysis"},
+        }),
+        "engine_selection": engine_selection,
+        "document_focus_crop": bool(focus_offset),
+        "routing": routing,
     }
 
 
@@ -1346,6 +1912,10 @@ async def health():
             "paddlepaddle_installed": paddlepaddle_installed,
             "paddleocr_enabled": paddle_enabled,
             "paddleocr_remote_configured": bool(PADDLEOCR_REMOTE_URL),
+            "surya_worker_configured": bool(SURYA_OCR_URL),
+            "easyocr_worker_configured": bool(EASYOCR_OCR_URL),
+            "optional_ocr_worker_timeout_seconds": OPTIONAL_OCR_WORKER_TIMEOUT,
+            "optional_ocr_workers_all_pages": OPTIONAL_OCR_ALL_PAGES,
             "paddleocr_remote_status": remote_status,
             "paddleocr_remote_reachable": remote_reachable,
             "paddleocr_remote_model_loaded": remote_model_loaded,
@@ -1395,7 +1965,8 @@ async def health():
                 "ocr.image": {
                     "available": "eng" in languages,
                     "arabic_available": "ara" in languages,
-                    "engines": {"tesseract": bool(languages), "paddleocr": paddle_enabled},
+                    "engines": {"tesseract": bool(languages), "paddleocr": paddle_enabled,
+                                "surya": bool(SURYA_OCR_URL), "easyocr": bool(EASYOCR_OCR_URL)},
                     "languages": languages,
                 },
                 "ocr.pdf": {
@@ -1546,17 +2117,62 @@ async def pdf_to_docx(request: Request, file: UploadFile = File(...), password: 
     _guard_expensive_request(request, "pdf-to-docx", client_limit=3, global_limit=8)
     data = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
     _check_size(data)
-    try:
-        output, conversion_engine, quality_source_text = await _run_cpu(_convert_pdf_to_docx_adaptive, data, password, True)
-    except PermissionError as exc:
-        raise HTTPException(403, str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
+    output = None
+    conversion_engine = ""
+    quality_source_text = ""
+    advanced_fallback = False
+    advanced_docx_engine = ""
+
+    # Prefer the dedicated document-understanding engine when it is configured
+    # and the source is an unencrypted PDF within the worker's page limit.
+    # Password-protected files stay on the local authenticated path: passwords
+    # are never forwarded to a remote inference service.
+    remote_eligible = False
+    if PADDLEOCR_VL_URL and not password:
+        try:
+            source_probe = pymupdf.open(stream=data, filetype="pdf")
+            remote_eligible = (
+                not source_probe.needs_pass
+                and 1 <= source_probe.page_count <= MAX_PDF_PAGES
+            )
+            source_probe.close()
+        except Exception:
+            remote_eligible = False
+
+    if remote_eligible:
+        try:
+            parsed, advanced_output = await parse_with_paddle_vl(
+                data, PADDLEOCR_VL_URL, 0, PADDLEOCR_VL_API_KEY,
+                export_docx=True, timeout_seconds=300,
+            )
+            if not advanced_output or not advanced_output.startswith(b"PK"):
+                raise PaddleVLError("لم ينتج محرك تحليل المستندات ملف Word صالحًا.")
+            output = advanced_output
+            conversion_engine = "paddleocr-vl-1.6"
+            quality_source_text = str(parsed.get("markdown") or "")
+            advanced_docx_engine = str(parsed.get("docx_engine") or "PaddleOCR-VL")
+        except (httpx.TimeoutException, httpx.HTTPStatusError, httpx.RequestError, PaddleVLError):
+            # Keep the existing converter as a transparent fallback so a
+            # temporary worker outage does not make PDF-to-Word unavailable.
+            advanced_fallback = True
+
+    if output is None:
+        try:
+            output, conversion_engine, quality_source_text = await _run_cpu(
+                _convert_pdf_to_docx_adaptive, data, password, True
+            )
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
     quality = await _run_cpu(analyze_pdf_docx_quality, data, output, quality_source_text or None)
     if conversion_engine == "ocr-layout":
         quality["analysis_status"] = "ocr_reconstructed"
     quality_headers = {
         "X-Conversion-Engine": conversion_engine,
+        "X-Conversion-Advanced-Fallback": "true" if advanced_fallback else "false",
+        "X-Conversion-Document-Engine": advanced_docx_engine or conversion_engine,
         "X-Conversion-Analysis": str(quality.get("analysis_status", "analysis_unavailable")),
         "X-Conversion-Text-Basis": str(quality.get("source_text_basis", "native-pdf")),
         "X-Conversion-Source-Words": str(quality.get("source_word_count", 0)),
