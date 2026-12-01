@@ -16,14 +16,14 @@
     const worker = typeof Worker !== "undefined";
     const offscreenCanvas = typeof OffscreenCanvas !== "undefined";
     const webgpu = !!(nav.gpu && typeof nav.gpu.requestAdapter === "function");
-    const indexedDB = typeof indexedDB !== "undefined";
+    const hasIndexedDB = typeof indexedDB !== "undefined";
     const opfs = !!(typeof navigator !== "undefined" && navigator.storage && navigator.storage.getDirectory);
     const lowMemory = memoryGB <= 2 || cores <= 2 || isIOS;
     const maxWorkers = lowMemory ? 1 : clamp(Math.floor(cores / 2), 1, 3);
     const maxImagePixels = lowMemory ? 3_500_000 : memoryGB <= 4 ? 7_000_000 : 14_000_000;
     state.profile = {
       cores, memoryGB, isIOS, wasm, worker, offscreenCanvas, webgpu,
-      indexedDB, opfs, maxWorkers, maxImagePixels,
+      indexedDB: hasIndexedDB, opfs, maxWorkers, maxImagePixels,
       profile: lowMemory ? "conservative" : memoryGB >= 8 && cores >= 8 ? "high" : "balanced",
       localPdfEditing: true,
       localOcrReady: false,
