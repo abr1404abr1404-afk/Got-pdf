@@ -1634,9 +1634,11 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     paddle_ready = _paddle_runtime_available()
     routing = _ocr_page_routing(prepared, bool(paddle_ready or PADDLEOCR_REMOTE_URL))
     optional_route = routing.get("strategy") in {"enhanced_sparse", "sparse_text", "layout_aware"}
-    optional_route = optional_route or OPTIONAL_OCR_ALL_PAGES
-    routing["optional_workers_all_pages"] = OPTIONAL_OCR_ALL_PAGES
-    routing["optional_engine_candidates"] = ([name for name, url in (("surya", SURYA_OCR_URL), ("easyocr", EASYOCR_OCR_URL)) if url] if optional_route else [])
+    optional_all_pages = bool(globals().get("OPTIONAL_OCR_ALL_PAGES", False))
+    optional_route = optional_route or optional_all_pages
+    routing["optional_workers_all_pages"] = optional_all_pages
+    optional_urls = (("surya", globals().get("SURYA_OCR_URL", "")), ("easyocr", globals().get("EASYOCR_OCR_URL", "")))
+    routing["optional_engine_candidates"] = ([name for name, url in optional_urls if url] if optional_route else [])
     if mode == "paddleocr" and not (paddle_ready or PADDLEOCR_REMOTE_URL):
         raise ValueError("PaddleOCR غير مفعّل أو غير مثبت على الخادم.")
     use_paddle_candidate = (
@@ -1726,15 +1728,15 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     # Run specialist workers only for difficult page profiles; failures are isolated.
     if mode in {"hybrid", "tesseract"} and optional_route:
         for worker_name, worker_url, worker_key in (
-            ("surya", SURYA_OCR_URL, SURYA_OCR_API_KEY),
-            ("easyocr", EASYOCR_OCR_URL, EASYOCR_OCR_API_KEY),
+            ("surya", globals().get("SURYA_OCR_URL", ""), globals().get("SURYA_OCR_API_KEY", "")),
+            ("easyocr", globals().get("EASYOCR_OCR_URL", ""), globals().get("EASYOCR_OCR_API_KEY", "")),
         ):
             if not worker_url:
                 optional_engine_errors[worker_name] = "not_configured"
                 continue
             worker_rows, worker_error = run_optional_ocr_worker(
                 prepared, language, worker_url, worker_key, worker_name,
-                timeout_seconds=OPTIONAL_OCR_WORKER_TIMEOUT,
+                timeout_seconds=globals().get("OPTIONAL_OCR_WORKER_TIMEOUT", 45),
             )
             optional_engine_rows[worker_name] = worker_rows
             optional_engine_errors[worker_name] = worker_error
