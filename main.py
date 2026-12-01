@@ -163,13 +163,6 @@ _paddle_remote_retry_after = 0.0
 _paddle_remote_state_lock = threading.Lock()
 _request_limiter = SlidingWindowRateLimiter(max_keys=4096)
 
-# Daily assistant budgets. These counters are process-local; use a shared database
-# counter before scaling to multiple Render instances or workers.
-ASSISTANT_DAILY_USER_LIMIT = max(1, int(os.getenv("ASSISTANT_DAILY_USER_LIMIT", "10")))
-ASSISTANT_DAILY_GLOBAL_LIMIT = max(1, int(os.getenv("ASSISTANT_DAILY_GLOBAL_LIMIT", "100")))
-_assistant_daily_lock = threading.Lock()
-_assistant_daily_usage: dict[str, int] = {}
-_assistant_daily_day = time.strftime("%Y-%m-%d", time.gmtime())
 _ocr_semaphore = asyncio.Semaphore(OCR_CONCURRENCY)
 _cpu_semaphore = asyncio.Semaphore(1)
 _office_semaphore = asyncio.Semaphore(1)
@@ -236,30 +229,54 @@ def _assistant_api_key(request: Request) -> tuple[str, str]:
         "يمكن لمسؤول الفلقي تفعيلها بإعداد مفتاح الخدمة؛ أو استخدام مفتاح API شخصي اختياري.",
     )
 
-def _guard_assistant_daily_budget(user_id: str) -> None:
-    """Reserve one daily request for the platform-funded assistant only."""
-    global _assistant_daily_day, _assistant_daily_usage
-    today = time.strftime("%Y-%m-%d", time.gmtime())
-    with _assistant_daily_lock:
-        if today != _assistant_daily_day:
-            _assistant_daily_day = today
-            _assistant_daily_usage = {}
-        user_key = str(user_id)
-        user_count = _assistant_daily_usage.get(user_key, 0)
-        total_count = sum(_assistant_daily_usage.values())
-        if user_count >= ASSISTANT_DAILY_USER_LIMIT:
-            raise HTTPException(
-                429,
-                f"وصلت إلى الحد اليومي للمساعد العادي ({ASSISTANT_DAILY_USER_LIMIT} طلبات). جرّب غدًا أو استخدم خيارك الاحترافي إن كان متاحًا لك.",
-                headers={"Retry-After": "86400"},
+async def _guard_assistant_daily_budget(request: Request) -> None:
+    """Atomically reserve a durable daily budget through Supabase Auth + Postgres RPC."""
+    token = _extract_bearer_token(request.headers.get("authorization"))
+    if not SUPABASE_URL or not SUPABASE_ANON_KEY:
+        raise HTTPException(503, "حدود الاستخدام اليومية غير مهيأة على الخادم.")
+    user_limit = max(1, int(os.getenv("ASSISTANT_DAILY_USER_LIMIT", "10")))
+    global_limit = max(1, int(os.getenv("ASSISTANT_DAILY_GLOBAL_LIMIT", "100")))
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=4.0)) as client:
+            response = await client.post(
+                SUPABASE_URL + "/rest/v1/rpc/consume_assistant_daily_budget",
+                headers={
+                    "apikey": SUPABASE_ANON_KEY,
+                    "Authorization": "Bearer " + token,
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "p_user_daily_limit": user_limit,
+                    "p_global_daily_limit": global_limit,
+                },
             )
-        if total_count >= ASSISTANT_DAILY_GLOBAL_LIMIT:
-            raise HTTPException(
-                429,
-                "وصل المساعد العادي إلى الحد اليومي المتاح لجميع المستخدمين. ستُتاح الطلبات مجددًا غدًا.",
-                headers={"Retry-After": "86400"},
-            )
-        _assistant_daily_usage[user_key] = user_count + 1
+        if response.status_code >= 400:
+            try:
+                error = response.json()
+            except ValueError:
+                error = {}
+            message = str(error.get("message", "")) if isinstance(error, dict) else ""
+            if "USER_LIMIT" in message:
+                raise HTTPException(
+                    429,
+                    f"وصلت إلى الحد اليومي للمساعد العادي ({user_limit} طلبات). جرّب غدًا.",
+                    headers={"Retry-After": "86400"},
+                )
+            if "GLOBAL_LIMIT" in message:
+                raise HTTPException(
+                    429,
+                    "وصل المساعد العادي إلى الحد اليومي المتاح لجميع المستخدمين. ستُتاح الطلبات مجددًا غدًا.",
+                    headers={"Retry-After": "86400"},
+                )
+            if response.status_code in {401, 403}:
+                raise HTTPException(401, "انتهت جلسة الدخول أو تعذّر التحقق منها. سجّل الدخول مجددًا.")
+            raise HTTPException(503, "تعذّر التحقق من حصة المساعد اليومية. أُوقف الطلب لحماية ميزانية الخدمة.")
+    except HTTPException:
+        raise
+    except httpx.TimeoutException as exc:
+        raise HTTPException(503, "تأخر التحقق من حصة المساعد اليومية. أُوقف الطلب لحماية ميزانية الخدمة.") from exc
+    except httpx.RequestError as exc:
+        raise HTTPException(503, "تعذّر الوصول إلى نظام حدود الاستخدام. أُوقف الطلب لحماية ميزانية الخدمة.") from exc
 
 
 def _guard_expensive_request(
@@ -2466,11 +2483,11 @@ async def export_xlsx(payload: ExportRequest, request: Request):
 @app.post("/api/assistant/chat")
 async def assistant_chat(payload: AssistantRequest, request: Request):
     """Send extracted text only after explicit user consent in the browser."""
-    user_id = await _require_ai_user(request)
+    await _require_ai_user(request)
     api_key, key_source = _assistant_api_key(request)
     _guard_expensive_request(request, "assistant", client_limit=10, global_limit=40)
     if key_source == "platform":
-        _guard_assistant_daily_budget(user_id)
+        await _guard_assistant_daily_budget(request)
 
     system_prompt = (
         "أنت مساعد مستندات داخل تطبيق الفلقي PDF. أجب باللغة التي يستخدمها السائل. "
@@ -2522,11 +2539,11 @@ async def assistant_chat(payload: AssistantRequest, request: Request):
 @app.post("/api/assistant/extract")
 async def assistant_extract(payload: ExtractRequest, request: Request):
     """Extract structured facts from locally extracted document text after browser consent."""
-    user_id = await _require_ai_user(request)
+    await _require_ai_user(request)
     api_key, key_source = _assistant_api_key(request)
     _guard_expensive_request(request, "assistant", client_limit=10, global_limit=40)
     if key_source == "platform":
-        _guard_assistant_daily_budget(user_id)
+        await _guard_assistant_daily_budget(request)
 
     system_prompt = (
         "أنت محرك استخراج بيانات للمستندات. أعد JSON صالحًا فقط بالشكل "
