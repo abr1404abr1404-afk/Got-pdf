@@ -8,7 +8,7 @@ import threading
 from typing import Any
 
 import numpy as np
-from fastapi import FastAPI, File, Header, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from PIL import Image, UnidentifiedImageError
 
 ENGINE = os.getenv("OCR_ENGINE", "easyocr").strip().lower()
@@ -119,7 +119,7 @@ def health():
     return {"ok": True, "engine": ENGINE, "model_loaded": _model is not None}
 
 @app.post("/api/ocr/image")
-async def ocr_image(file: UploadFile = File(...), language: str = "ara+eng", engine: str | None = None, authorization: str | None = Header(default=None)):
+async def ocr_image(file: UploadFile = File(...), language: str = Form("ara+eng"), engine: str | None = Form(default=None), authorization: str | None = Header(default=None)):
     if not API_KEY:
         raise HTTPException(503, "OCR worker authentication is not configured")
     supplied = (authorization or "").removeprefix("Bearer ").strip()
@@ -131,12 +131,13 @@ async def ocr_image(file: UploadFile = File(...), language: str = "ara+eng", eng
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "Image exceeds worker upload limit")
     try:
-        image = Image.open(io.BytesIO(content)).convert("RGB")
-        image.load()
+        with Image.open(io.BytesIO(content)) as source:
+            if source.width * source.height > MAX_PIXELS:
+                raise HTTPException(413, "Image dimensions exceed worker limit")
+            image = source.convert("RGB")
+            image.load()
     except (UnidentifiedImageError, OSError, ValueError):
         raise HTTPException(400, "Unsupported or invalid image")
-    if image.width * image.height > MAX_PIXELS:
-        raise HTTPException(413, "Image dimensions exceed worker limit")
     if not _semaphore.acquire(blocking=False):
         raise HTTPException(429, "OCR worker is busy; retry later")
     try:
