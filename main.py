@@ -95,6 +95,7 @@ SURYA_OCR_API_KEY = os.getenv("SURYA_OCR_API_KEY", "").strip()
 EASYOCR_OCR_URL = os.getenv("EASYOCR_OCR_URL", "").strip().rstrip("/")
 EASYOCR_OCR_API_KEY = os.getenv("EASYOCR_OCR_API_KEY", "").strip()
 OPTIONAL_OCR_WORKER_TIMEOUT = min(90, max(8, int(os.getenv("OPTIONAL_OCR_WORKER_TIMEOUT", "45"))))
+OPTIONAL_OCR_ALL_PAGES = os.getenv("OPTIONAL_OCR_ALL_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
 PADDLE_OCR_OPT_IN = os.getenv("ENABLE_PADDLE_OCR", "false").strip().lower() in {"1", "true", "yes", "on"}
 OCR_MODE = _resolve_ocr_mode(
     os.getenv("OCR_MODE", "tesseract"),
@@ -1633,6 +1634,8 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     paddle_ready = _paddle_runtime_available()
     routing = _ocr_page_routing(prepared, bool(paddle_ready or PADDLEOCR_REMOTE_URL))
     optional_route = routing.get("strategy") in {"enhanced_sparse", "sparse_text", "layout_aware"}
+    optional_route = optional_route or OPTIONAL_OCR_ALL_PAGES
+    routing["optional_workers_all_pages"] = OPTIONAL_OCR_ALL_PAGES
     routing["optional_engine_candidates"] = ([name for name, url in (("surya", SURYA_OCR_URL), ("easyocr", EASYOCR_OCR_URL)) if url] if optional_route else [])
     if mode == "paddleocr" and not (paddle_ready or PADDLEOCR_REMOTE_URL):
         raise ValueError("PaddleOCR غير مفعّل أو غير مثبت على الخادم.")
@@ -1910,6 +1913,7 @@ async def health():
             "surya_worker_configured": bool(SURYA_OCR_URL),
             "easyocr_worker_configured": bool(EASYOCR_OCR_URL),
             "optional_ocr_worker_timeout_seconds": OPTIONAL_OCR_WORKER_TIMEOUT,
+            "optional_ocr_workers_all_pages": OPTIONAL_OCR_ALL_PAGES,
             "paddleocr_remote_status": remote_status,
             "paddleocr_remote_reachable": remote_reachable,
             "paddleocr_remote_model_loaded": remote_model_loaded,
