@@ -21,6 +21,7 @@ enhanced scans, sparse/decorative text, and complex layouts.
 - EASYOCR_OCR_URL: HTTPS origin for the EasyOCR worker.
 - EASYOCR_OCR_API_KEY: bearer token for EasyOCR (secret).
 - OPTIONAL_OCR_WORKER_TIMEOUT: seconds; default 45, maximum 90.
+- OPTIONAL_OCR_ALL_PAGES: set true only for controlled evaluation to run configured specialist workers on every page, including handwriting samples; default false.
 
 Leave URLs empty to disable the optional engine. Never put API keys in the
 frontend or commit them. Deploy one worker per engine, then configure its URL
