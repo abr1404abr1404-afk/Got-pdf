@@ -173,6 +173,10 @@ class AssistantBudgetTests(unittest.IsolatedAsyncioTestCase):
                 f"{route_name} must reserve budget for platform key",
             )
 
+    def test_frontend_rejects_whitespace_in_personal_key(self):
+        frontend = pathlib.Path("index.html").read_text(encoding="utf-8")
+        self.assertIn(r"/\\s/.test(key)", frontend)
+
     def test_sql_migration_enforces_limits_lock_and_permissions(self):
         sql = pathlib.Path(
             "supabase/migrations/202612020001_assistant_daily_budget.sql"
