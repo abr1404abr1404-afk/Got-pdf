@@ -3326,7 +3326,7 @@ async function getAiAccessToken(){
  try{const refreshed=await aiAuthRequest("token?grant_type=refresh_token",{refresh_token:aiAuthState.refreshToken});persistAiSession(refreshed);return aiAuthState.accessToken}
  catch(error){clearAiSession();throw new Error("انتهت جلسة الدخول. سجّل الدخول مجددًا.")}
 }
-async function submitAiAuth(mode){
+async async function submitAiAuth(mode){
  const email=$("aiAuthEmail").value.trim(),password=$("aiAuthPassword").value;
  if(!email||!$("aiAuthEmail").checkValidity()){ $("aiAuthStatus").textContent="أدخل بريدًا إلكترونيًا صالحًا.";return}
  if(password.length<8){$("aiAuthStatus").textContent="كلمة المرور يجب أن تكون 8 أحرف على الأقل.";return}
