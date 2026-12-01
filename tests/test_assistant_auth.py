@@ -53,7 +53,12 @@ class AssistantAuthTests(unittest.TestCase):
                 node for node in TREE.body
                 if isinstance(node, ast.AsyncFunctionDef) and node.name == route_name
             )
-            first = route.body[0]
+            statements = route.body[1:] if (
+                route.body and isinstance(route.body[0], ast.Expr)
+                and isinstance(route.body[0].value, ast.Constant)
+                and isinstance(route.body[0].value.value, str)
+            ) else route.body
+            first = statements[0]
             self.assertIsInstance(first, ast.Expr)
             self.assertIsInstance(first.value, ast.Await)
             self.assertIsInstance(first.value.value, ast.Call)
