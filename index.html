@@ -3479,7 +3479,7 @@ function aiRequestHeaders(){
  if($("aiUsePersonalKey").checked){
   const key=$("aiPersonalKey").value.trim();
   if(!key)throw new Error("أدخل مفتاح API الشخصي أو أوقف خيار الحساب الاحترافي.");
-  if(key.length>512||/\\s/.test(key))throw new Error("صيغة مفتاح API غير صالحة.");
+  if(key.length>512||/\s/.test(key))throw new Error("صيغة مفتاح API غير صالحة.");
   headers["X-User-OpenAI-Key"]=key;
  }
  return headers;
