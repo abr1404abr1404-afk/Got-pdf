@@ -47,6 +47,18 @@ class AssistantAuthTests(unittest.TestCase):
             extract_bearer_token("Bearer   ")
         self.assertEqual(caught.exception.status_code, 401)
 
+    def test_chat_and_extract_routes_require_verified_account_first(self):
+        for route_name in ("assistant_chat", "assistant_extract"):
+            route = next(
+                node for node in TREE.body
+                if isinstance(node, ast.AsyncFunctionDef) and node.name == route_name
+            )
+            first = route.body[0]
+            self.assertIsInstance(first, ast.Expr)
+            self.assertIsInstance(first.value, ast.Await)
+            self.assertIsInstance(first.value.value, ast.Call)
+            self.assertEqual(first.value.value.func.id, "_require_ai_user")
+
 
 if __name__ == "__main__":
     unittest.main()
