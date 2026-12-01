@@ -1,5 +1,7 @@
 from __future__ import annotations
 import hmac
+import html
+from html.parser import HTMLParser
 import io
 import os
 import threading
@@ -28,9 +30,10 @@ def _load_model():
             import easyocr
             _model = easyocr.Reader(["ar", "en"], gpu=os.getenv("OCR_GPU", "false").lower() == "true")
         elif ENGINE == "surya":
-            from surya.detection import DetectionPredictor
-            from surya.recognition import RecognitionPredictor
-            _model = (DetectionPredictor(), RecognitionPredictor())
+            # Surya 2.x delegates inference to a separately hosted vLLM/llama.cpp backend.
+            from surya import SuryaInferenceManager, RecognitionPredictor
+            manager = SuryaInferenceManager()
+            _model = (manager, RecognitionPredictor(manager))
         else:
             raise RuntimeError("OCR_ENGINE must be easyocr or surya")
         return _model
@@ -59,26 +62,55 @@ def _easyocr(image: Image.Image, model) -> list[dict]:
             rows.append({"text": text, "confidence": round(float(item[2]) * 100, 2), "bbox": box})
     return rows
 
+class _TextExtractor(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+
+    def handle_data(self, data):
+        if data and data.strip():
+            self.parts.append(data.strip())
+
+
+def _plain_text(value: str) -> str:
+    parser = _TextExtractor()
+    try:
+        parser.feed(html.unescape(value))
+        parser.close()
+        return " ".join(parser.parts)
+    except Exception:
+        return html.unescape(value)
+
+
 def _surya(image: Image.Image, model) -> list[dict]:
-    detection_predictor, recognition_predictor = model
-    predictions = recognition_predictor([image.convert("RGB")], task_names=["ocr_with_boxes"], det_predictor=detection_predictor)
+    _, recognition_predictor = model
+    predictions = recognition_predictor([image.convert("RGB")])
     if not predictions:
         return []
-    prediction = predictions[0]
-    lines = getattr(prediction, "text_lines", []) or []
+    blocks = getattr(predictions[0], "blocks", []) or []
     rows = []
-    for line in lines:
-        text = str(getattr(line, "text", "") or "").strip()
-        polygon = getattr(line, "polygon", None)
-        box = _bbox(polygon, image.width, image.height) if polygon else None
-        confidence = getattr(line, "confidence", 0.0)
+    for block in blocks:
+        label = str(getattr(block, "label", "Text") or "Text").lower()
+        if label in {"picture", "figure", "diagram", "image"}:
+            continue
+        raw_text = getattr(block, "text", None) or getattr(block, "html", "")
+        text = _plain_text(str(raw_text or "")).strip()
+        polygon = getattr(block, "polygon", None)
+        box_value = polygon if polygon else getattr(block, "bbox", None)
+        if box_value and len(box_value) == 4 and not isinstance(box_value[0], (list, tuple)):
+            x0, y0, x1, y1 = box_value
+            box = _bbox([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], image.width, image.height)
+        else:
+            box = _bbox(box_value, image.width, image.height) if box_value else None
+        confidence = getattr(block, "confidence", 0.0)
+        try:
+            confidence = float(confidence) * 100 if float(confidence) <= 1 else float(confidence)
+        except (TypeError, ValueError):
+            confidence = 0.0
         if box and text:
-            try:
-                confidence = float(confidence) * 100 if float(confidence) <= 1 else float(confidence)
-            except (TypeError, ValueError):
-                confidence = 0.0
             rows.append({"text": text, "confidence": round(max(0, min(100, confidence)), 2), "bbox": box})
     return rows
+
 
 @app.get("/api/health")
 def health():
