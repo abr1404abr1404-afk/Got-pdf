@@ -1837,8 +1837,8 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         "engines": engine_capability_report({
             "tesseract": {"available": bool(tess_rows) or not tess_error, "error": tess_error},
             "paddleocr": {"available": bool(paddle_rows) or paddle_error is None, "error": paddle_error},
-            "surya": {"available": False, "role": "benchmark_only", "reason": "ليس موصولًا بمسار الإنتاج بعد"},
-            "easyocr": {"available": False, "role": "benchmark_only", "reason": "ليس موصولًا بمسار الإنتاج بعد"},
+            "surya": {"available": bool(optional_engine_rows.get("surya")), "configured": bool(SURYA_OCR_URL), "error": optional_engine_errors.get("surya", "not_run"), "role": "optional_remote_candidate"},
+            "easyocr": {"available": bool(optional_engine_rows.get("easyocr")), "configured": bool(EASYOCR_OCR_URL), "error": optional_engine_errors.get("easyocr", "not_run"), "role": "optional_remote_candidate"},
             "paddleocr_vl": {"available": bool(PADDLEOCR_VL_URL), "role": "advanced_layout_analysis"},
         }),
         "engine_selection": engine_selection,
@@ -1907,6 +1907,9 @@ async def health():
             "paddlepaddle_installed": paddlepaddle_installed,
             "paddleocr_enabled": paddle_enabled,
             "paddleocr_remote_configured": bool(PADDLEOCR_REMOTE_URL),
+            "surya_worker_configured": bool(SURYA_OCR_URL),
+            "easyocr_worker_configured": bool(EASYOCR_OCR_URL),
+            "optional_ocr_worker_timeout_seconds": OPTIONAL_OCR_WORKER_TIMEOUT,
             "paddleocr_remote_status": remote_status,
             "paddleocr_remote_reachable": remote_reachable,
             "paddleocr_remote_model_loaded": remote_model_loaded,
@@ -1956,7 +1959,8 @@ async def health():
                 "ocr.image": {
                     "available": "eng" in languages,
                     "arabic_available": "ara" in languages,
-                    "engines": {"tesseract": bool(languages), "paddleocr": paddle_enabled},
+                    "engines": {"tesseract": bool(languages), "paddleocr": paddle_enabled,
+                                "surya": bool(SURYA_OCR_URL), "easyocr": bool(EASYOCR_OCR_URL)},
                     "languages": languages,
                 },
                 "ocr.pdf": {
