@@ -19,6 +19,7 @@ docker build -f services/ocr-worker/Dockerfile.surya -t gotpdf-surya .
 - `OCR_WORKER_MAX_PIXELS`: optional pixel limit, default 18 MP.
 - `OCR_WORKER_CONCURRENCY`: optional bounded concurrency, default 1.
 - `OCR_GPU`: EasyOCR only; set true only when the worker host has a supported GPU.
+- Surya requires `SURYA_INFERENCE_URL` for a separately running OpenAI-compatible inference backend, `SURYA_INFERENCE_BACKEND` (`vllm` or `llamacpp`), and optionally `SURYA_INFERENCE_API_KEY`. The adapter container does not bundle or launch the model backend.
 - Surya additionally requires `SURYA_INFERENCE_URL` pointing to an OpenAI-compatible Surya inference backend, `SURYA_INFERENCE_BACKEND` (`vllm` or `llamacpp`), and optionally `SURYA_INFERENCE_API_KEY`. The API container is only the HTTP adapter; it does not bundle the large inference backend.
 
 Expose the service through HTTPS. The API provides `GET /api/health` and
@@ -45,3 +46,7 @@ benchmarks only. Do not place secrets in the frontend or repository.
 The first request may initialize the model/backend and be slower. Surya 2.x is a client/orchestrator and needs a separately running vLLM or llama.cpp inference endpoint; this API image does not start that backend itself. Configure adequate resources for that backend. EasyOCR also benefits from GPU. Keep concurrency
 low until measured. Do not log uploaded document contents. Apply provider-side
 request limits and private networking where supported.
+
+## Surya model licensing
+
+The current Surya package documentation states that the code is Apache 2.0, while the model weights use a modified Open Rail-M license with commercial-use conditions. Review the current model-weight license and obtain any required commercial rights before using Surya in a commercial Got-pdf offering. This setup note is not legal advice.
