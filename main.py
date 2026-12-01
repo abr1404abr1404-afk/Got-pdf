@@ -1718,23 +1718,40 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         tess_error = "; ".join(tess_errors) if tess_errors else None
     else:
         tess_rows, tess_error = [], "disabled by explicit PaddleOCR-only mode"
-    if paddle_rows and tess_rows:
-        merged = _dedupe(paddle_rows + tess_rows)
-        used = "hybrid"
-    elif paddle_rows:
-        merged, used = paddle_rows, "paddleocr"
-    elif tess_rows:
-        merged, used = tess_rows, "tesseract"
-    else:
-        merged, used = [], "none"
+    optional_engine_rows: dict[str, list[dict]] = {}
+    optional_engine_errors: dict[str, str | None] = {}
+    # Run specialist workers only for difficult page profiles; failures are isolated.
+    if mode in {"hybrid", "tesseract"} and optional_route:
+        for worker_name, worker_url, worker_key in (
+            ("surya", SURYA_OCR_URL, SURYA_OCR_API_KEY),
+            ("easyocr", EASYOCR_OCR_URL, EASYOCR_OCR_API_KEY),
+        ):
+            if not worker_url:
+                optional_engine_errors[worker_name] = "not_configured"
+                continue
+            worker_rows, worker_error = run_optional_ocr_worker(
+                prepared, language, worker_url, worker_key, worker_name,
+                timeout_seconds=OPTIONAL_OCR_WORKER_TIMEOUT,
+            )
+            optional_engine_rows[worker_name] = worker_rows
+            optional_engine_errors[worker_name] = worker_error
+
     h, w = prepared.shape[:2]
-    merged = _reading_order(merged)
     expected_arabic = "ara" in _lang_pair(language)[0]
-    candidate_rows = {"ensemble": merged}
+    candidate_rows: dict[str, list[dict]] = {}
     if tess_rows:
         candidate_rows["tesseract"] = tess_rows
     if paddle_rows:
         candidate_rows["paddleocr"] = paddle_rows
+    for worker_name, worker_rows in optional_engine_rows.items():
+        if worker_rows:
+            candidate_rows[worker_name] = worker_rows
+    all_rows = [row for rows in candidate_rows.values() for row in rows]
+    if len(candidate_rows) > 1:
+        candidate_rows["ensemble"] = _reading_order(_dedupe(all_rows))
+    elif candidate_rows:
+        only_name = next(iter(candidate_rows))
+        candidate_rows[only_name] = _reading_order(candidate_rows[only_name])
     merged, engine_selection = select_ocr_candidate(
         candidate_rows, w, h, expected_arabic=expected_arabic
     )
