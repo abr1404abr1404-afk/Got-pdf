@@ -18,10 +18,7 @@ alter table public.assistant_daily_totals enable row level security;
 revoke all on public.assistant_daily_usage from anon, authenticated;
 revoke all on public.assistant_daily_totals from anon, authenticated;
 
-create or replace function public.consume_assistant_daily_budget(
-    p_user_daily_limit integer default 10,
-    p_global_daily_limit integer default 50
-)
+create or replace function public.consume_assistant_daily_budget()
 returns boolean
 language plpgsql
 security definer
@@ -32,6 +29,8 @@ declare
     v_day date := (now() at time zone 'utc')::date;
     v_user_count integer;
     v_total_count integer;
+    v_user_daily_limit constant integer := 10;
+    v_global_daily_limit constant integer := 50;
 begin
     if v_user_id is null then
         raise exception 'AUTH_REQUIRED' using errcode = '42501';
@@ -55,11 +54,11 @@ begin
     from public.assistant_daily_usage
     where usage_date = v_day and user_id = v_user_id;
 
-    if coalesce(v_user_count, 0) >= greatest(coalesce(p_user_daily_limit, 10), 1) then
+    if coalesce(v_user_count, 0) >= v_user_daily_limit then
         raise exception 'USER_LIMIT' using errcode = 'P0001';
     end if;
 
-    if v_total_count >= greatest(coalesce(p_global_daily_limit, 50), 1) then
+    if v_total_count >= v_global_daily_limit then
         raise exception 'GLOBAL_LIMIT' using errcode = 'P0001';
     end if;
 
@@ -76,5 +75,5 @@ begin
 end;
 $$;
 
-revoke all on function public.consume_assistant_daily_budget(integer, integer) from public, anon;
+revoke all on function public.consume_assistant_daily_budget() from public, anon;
 grant execute on function public.consume_assistant_daily_budget(integer, integer) to authenticated;
