@@ -45,6 +45,7 @@ from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
 from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter
 from ocr_quality import assess_ocr_quality, should_retry_ocr_quality
 from ocr_engine_selection import select_ocr_candidate, engine_capability_report
+from optional_ocr_workers import run_optional_ocr_worker
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
@@ -89,6 +90,11 @@ PDF_NATIVE_TEXT_MIN_CHARS = max(10, int(os.getenv("PDF_NATIVE_TEXT_MIN_CHARS", "
 OCR_PREPROCESS_TARGET_EDGE = min(1600, max(800, int(os.getenv("OCR_PREPROCESS_TARGET_EDGE", "1000"))))
 PADDLEOCR_REMOTE_URL = os.getenv("PADDLEOCR_REMOTE_URL", "").strip().rstrip("/")
 PADDLEOCR_REMOTE_API_KEY = os.getenv("PADDLEOCR_REMOTE_API_KEY", "").strip()
+SURYA_OCR_URL = os.getenv("SURYA_OCR_URL", "").strip().rstrip("/")
+SURYA_OCR_API_KEY = os.getenv("SURYA_OCR_API_KEY", "").strip()
+EASYOCR_OCR_URL = os.getenv("EASYOCR_OCR_URL", "").strip().rstrip("/")
+EASYOCR_OCR_API_KEY = os.getenv("EASYOCR_OCR_API_KEY", "").strip()
+OPTIONAL_OCR_WORKER_TIMEOUT = min(90, max(8, int(os.getenv("OPTIONAL_OCR_WORKER_TIMEOUT", "45"))))
 PADDLE_OCR_OPT_IN = os.getenv("ENABLE_PADDLE_OCR", "false").strip().lower() in {"1", "true", "yes", "on"}
 OCR_MODE = _resolve_ocr_mode(
     os.getenv("OCR_MODE", "tesseract"),
@@ -1626,6 +1632,8 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         mode = requested
     paddle_ready = _paddle_runtime_available()
     routing = _ocr_page_routing(prepared, bool(paddle_ready or PADDLEOCR_REMOTE_URL))
+    optional_route = routing.get("strategy") in {"enhanced_sparse", "sparse_text", "layout_aware"}
+    routing["optional_engine_candidates"] = ([name for name, url in (("surya", SURYA_OCR_URL), ("easyocr", EASYOCR_OCR_URL)) if url] if optional_route else [])
     if mode == "paddleocr" and not (paddle_ready or PADDLEOCR_REMOTE_URL):
         raise ValueError("PaddleOCR غير مفعّل أو غير مثبت على الخادم.")
     use_paddle_candidate = (
