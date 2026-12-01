@@ -331,6 +331,7 @@ label.btn{position:relative}
 .pdf-fill-overlay{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.58);display:none;align-items:center;justify-content:center;padding:14px}.pdf-fill-overlay.on{display:flex}.pdf-fill-card{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:16px;width:min(100%,560px);max-height:88vh;overflow:auto;box-shadow:0 12px 40px rgba(0,0,0,.35)}.pdf-fill-card header{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px}.pdf-fill-card h2{font-size:1.1rem;margin:0}.pdf-fill-card p{color:var(--mut);line-height:1.7;font-size:.9rem}.pdf-fill-fields{display:grid;grid-template-columns:1fr;gap:10px}.pdf-fill-row{display:grid;gap:5px;padding:9px;border:1px solid var(--line);border-radius:10px}.pdf-fill-row label{font-size:.9rem;font-weight:600}.pdf-fill-row input,.pdf-fill-row select{width:100%;min-height:40px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}.pdf-fill-row .pdf-check{width:22px;min-height:22px}.pdf-fill-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px}.pdf-fill-actions span{flex:1;color:var(--mut);font-size:.82rem}
 </style>
   <link rel="stylesheet" href="./experience.css">
+  <link rel="stylesheet" href="./viewer-upgrade.css">
 </head>
 <body>
 <header>
@@ -4667,6 +4668,7 @@ $("rdm").addEventListener("click",e=>{if(e.target.id==="rdm")$("rdm").classList.
 
 render();
 </script>
+<script src="./viewer-upgrade.js" defer></script>
 <script src="./experience-toolbar.js" defer></script>
 </body>
 </html>
