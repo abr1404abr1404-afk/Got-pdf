@@ -7,11 +7,10 @@ window.ALFALQI_API_BASE = "https://got-pdf.onrender.com";
 window.ALFALQI_OCR_API_BASE = "";
 
 /* Public Supabase Auth settings for the optional ChatGPT account gate.
- * The anon/publishable key is intended for browser use; never put a service_role key here.
- * Configure both values only after creating the Supabase project.
+ * The publishable key is intended for browser use; never put a secret/service_role key here.
  */
-window.ALFALQI_SUPABASE_URL = "";
-window.ALFALQI_SUPABASE_ANON_KEY = "";
+window.ALFALQI_SUPABASE_URL = "https://ieazejttpxhhxcyqblak.supabase.co";
+window.ALFALQI_SUPABASE_ANON_KEY = "sb_publishable_7ShB7YjcNkM7uIUMBvN96Q_4KesfUPO";
 
 /*
  * Google Drive QR sharing is optional and remains unavailable until configured.
