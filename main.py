@@ -162,6 +162,14 @@ _paddle_instances: dict[str, Any] = {}
 _paddle_remote_retry_after = 0.0
 _paddle_remote_state_lock = threading.Lock()
 _request_limiter = SlidingWindowRateLimiter(max_keys=4096)
+
+# Daily assistant budgets. These counters are process-local; use a shared database
+# counter before scaling to multiple Render instances or workers.
+ASSISTANT_DAILY_USER_LIMIT = max(1, int(os.getenv("ASSISTANT_DAILY_USER_LIMIT", "10")))
+ASSISTANT_DAILY_GLOBAL_LIMIT = max(1, int(os.getenv("ASSISTANT_DAILY_GLOBAL_LIMIT", "100")))
+_assistant_daily_lock = threading.Lock()
+_assistant_daily_usage: dict[str, int] = {}
+_assistant_daily_day = time.strftime("%Y-%m-%d", time.gmtime())
 _ocr_semaphore = asyncio.Semaphore(OCR_CONCURRENCY)
 _cpu_semaphore = asyncio.Semaphore(1)
 _office_semaphore = asyncio.Semaphore(1)
@@ -227,6 +235,32 @@ def _assistant_api_key(request: Request) -> tuple[str, str]:
         "المساعد العادي غير متاح حاليًا لأن خدمة الذكاء الاصطناعي الأساسية غير مهيأة على الخادم. "
         "يمكن لمسؤول الفلقي تفعيلها بإعداد مفتاح الخدمة؛ أو استخدام مفتاح API شخصي اختياري.",
     )
+
+def _guard_assistant_daily_budget(user_id: str) -> None:
+    """Reserve one daily request for the platform-funded assistant only."""
+    global _assistant_daily_day, _assistant_daily_usage
+    today = time.strftime("%Y-%m-%d", time.gmtime())
+    with _assistant_daily_lock:
+        if today != _assistant_daily_day:
+            _assistant_daily_day = today
+            _assistant_daily_usage = {}
+        user_key = str(user_id)
+        user_count = _assistant_daily_usage.get(user_key, 0)
+        total_count = sum(_assistant_daily_usage.values())
+        if user_count >= ASSISTANT_DAILY_USER_LIMIT:
+            raise HTTPException(
+                429,
+                f"وصلت إلى الحد اليومي للمساعد العادي ({ASSISTANT_DAILY_USER_LIMIT} طلبات). جرّب غدًا أو استخدم خيارك الاحترافي إن كان متاحًا لك.",
+                headers={"Retry-After": "86400"},
+            )
+        if total_count >= ASSISTANT_DAILY_GLOBAL_LIMIT:
+            raise HTTPException(
+                429,
+                "وصل المساعد العادي إلى الحد اليومي المتاح لجميع المستخدمين. ستُتاح الطلبات مجددًا غدًا.",
+                headers={"Retry-After": "86400"},
+            )
+        _assistant_daily_usage[user_key] = user_count + 1
+
 
 def _guard_expensive_request(
     request: Request,
@@ -2432,10 +2466,11 @@ async def export_xlsx(payload: ExportRequest, request: Request):
 @app.post("/api/assistant/chat")
 async def assistant_chat(payload: AssistantRequest, request: Request):
     """Send extracted text only after explicit user consent in the browser."""
-    await _require_ai_user(request)
+    user_id = await _require_ai_user(request)
     api_key, key_source = _assistant_api_key(request)
-
     _guard_expensive_request(request, "assistant", client_limit=10, global_limit=40)
+    if key_source == "platform":
+        _guard_assistant_daily_budget(user_id)
 
     system_prompt = (
         "أنت مساعد مستندات داخل تطبيق الفلقي PDF. أجب باللغة التي يستخدمها السائل. "
@@ -2487,9 +2522,11 @@ async def assistant_chat(payload: AssistantRequest, request: Request):
 @app.post("/api/assistant/extract")
 async def assistant_extract(payload: ExtractRequest, request: Request):
     """Extract structured facts from locally extracted document text after browser consent."""
-    await _require_ai_user(request)
+    user_id = await _require_ai_user(request)
     api_key, key_source = _assistant_api_key(request)
     _guard_expensive_request(request, "assistant", client_limit=10, global_limit=40)
+    if key_source == "platform":
+        _guard_assistant_daily_budget(user_id)
 
     system_prompt = (
         "أنت محرك استخراج بيانات للمستندات. أعد JSON صالحًا فقط بالشكل "
