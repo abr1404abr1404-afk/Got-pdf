@@ -76,4 +76,4 @@ end;
 $$;
 
 revoke all on function public.consume_assistant_daily_budget() from public, anon;
-grant execute on function public.consume_assistant_daily_budget(integer, integer) to authenticated;
+grant execute on function public.consume_assistant_daily_budget() to authenticated;
