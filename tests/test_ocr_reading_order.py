@@ -161,6 +161,17 @@ class OcrModeTests(unittest.TestCase):
             "assess_ocr_quality": lambda rows, width, height, expected_arabic=True: {"score": 0.0, "review_recommended": True, "warnings": ["no_text_detected"]},
             "should_retry_ocr_quality": lambda assessment, timed_out=False: False,
             "_lang_pair": lambda language: ("ara+eng", "ar"),
+            "select_ocr_candidate": lambda candidates, width, height, expected_arabic=True: ([], {"selected": "none", "scores": {}, "agreement": None, "review_recommended": True, "reason": "no_engine_returned_text", "score_type": "heuristic_review_signal_not_accuracy"}),
+            "engine_capability_report": lambda statuses: statuses,
+            "run_optional_ocr_worker": lambda *args, **kwargs: ([], "not_configured"),
+            "OPTIONAL_OCR_ALL_PAGES": False,
+            "OPTIONAL_OCR_WORKER_TIMEOUT": 45,
+            "SURYA_OCR_URL": "",
+            "SURYA_OCR_API_KEY": "",
+            "EASYOCR_OCR_URL": "",
+            "EASYOCR_OCR_API_KEY": "",
+            "PADDLEOCR_VL_URL": "",
+            "analyze_text_style": lambda *args, **kwargs: None,
         }
         exec(compile(module, "main.py", "exec"), namespace)
         image = type("ImageStub", (), {"shape": (100, 200, 3)})()
