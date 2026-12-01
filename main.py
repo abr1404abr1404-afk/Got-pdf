@@ -104,6 +104,8 @@ OCR_MODE = _resolve_ocr_mode(
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4.1-mini").strip()
 OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "").strip()
 GOTENBERG_URL = os.getenv("GOTENBERG_URL", "").strip().rstrip("/")
 PADDLEOCR_VL_URL = os.getenv("PADDLEOCR_VL_URL", "").strip().rstrip("/")
 PADDLEOCR_VL_API_KEY = os.getenv("PADDLEOCR_VL_API_KEY", "").strip()
@@ -163,6 +165,47 @@ _request_limiter = SlidingWindowRateLimiter(max_keys=4096)
 _ocr_semaphore = asyncio.Semaphore(OCR_CONCURRENCY)
 _cpu_semaphore = asyncio.Semaphore(1)
 _office_semaphore = asyncio.Semaphore(1)
+
+
+def _extract_bearer_token(authorization: str | None) -> str:
+    """Return a bearer token without accepting query-string or body credentials."""
+    scheme, separator, token = str(authorization or "").partition(" ")
+    if not separator or scheme.lower() != "bearer" or not token.strip():
+        raise HTTPException(401, "سجّل الدخول إلى حساب الفلقي لاستخدام ChatGPT.")
+    return token.strip()
+
+
+async def _require_ai_user(request: Request) -> str:
+    """Validate the Supabase access token with Supabase Auth; never trust client claims."""
+    token = _extract_bearer_token(request.headers.get("authorization"))
+    if not SUPABASE_URL or not SUPABASE_ANON_KEY:
+        raise HTTPException(
+            503,
+            "تسجيل حسابات الفلقي غير مفعّل على الخادم بعد. يلزم إكمال إعداد خدمة الحسابات.",
+        )
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=4.0)) as client:
+            response = await client.get(
+                SUPABASE_URL + "/auth/v1/user",
+                headers={
+                    "apikey": SUPABASE_ANON_KEY,
+                    "Authorization": "Bearer " + token,
+                },
+            )
+        if response.status_code in {401, 403}:
+            raise HTTPException(401, "انتهت جلسة الدخول أو أنها غير صالحة. سجّل الدخول مجددًا.")
+        response.raise_for_status()
+        user = response.json()
+        user_id = user.get("id") if isinstance(user, dict) else None
+        if not user_id:
+            raise HTTPException(401, "تعذّر التحقق من حساب الفلقي. سجّل الدخول مجددًا.")
+        return str(user_id)
+    except HTTPException:
+        raise
+    except httpx.TimeoutException as exc:
+        raise HTTPException(503, "تعذّر التحقق من جلسة الدخول حاليًا. حاول مجددًا.") from exc
+    except (httpx.HTTPError, ValueError, TypeError) as exc:
+        raise HTTPException(503, "خدمة التحقق من حساب الفلقي غير متاحة مؤقتًا.") from exc
 
 
 def _guard_expensive_request(
@@ -1935,8 +1978,10 @@ async def health():
             ),
             "paddleocr_opt_in": PADDLE_OCR_OPT_IN,
             "hybrid_ocr_ready": "ara" in languages and "eng" in languages,
-            "ai_available": bool(OPENAI_API_KEY),
+            "ai_available": bool(OPENAI_API_KEY and SUPABASE_URL and SUPABASE_ANON_KEY),
             "ai_configured": bool(OPENAI_API_KEY),
+"ai_auth_configured": bool(SUPABASE_URL and SUPABASE_ANON_KEY),
+            "ai_ready": bool(OPENAI_API_KEY and SUPABASE_URL and SUPABASE_ANON_KEY),
             "ai_verified": False,
             "ai_status": "configured_unverified" if OPENAI_API_KEY else "not_configured",
             "ai_model": OPENAI_MODEL if OPENAI_API_KEY else None,
@@ -2002,15 +2047,17 @@ async def health():
                     "engine": "Gotenberg 9 / LibreOffice",
                 },
                 "assistant.chat": {
-                    "available": bool(OPENAI_API_KEY),
+                    "available": bool(OPENAI_API_KEY and SUPABASE_URL and SUPABASE_ANON_KEY),
                     "configured": bool(OPENAI_API_KEY),
+                    "auth_configured": bool(SUPABASE_URL and SUPABASE_ANON_KEY),
                     "verified": False,
                     "status": "configured_unverified" if OPENAI_API_KEY else "not_configured",
                     "engine": OPENAI_MODEL if OPENAI_API_KEY else None,
                 },
                 "assistant.extract": {
-                    "available": bool(OPENAI_API_KEY),
+                    "available": bool(OPENAI_API_KEY and SUPABASE_URL and SUPABASE_ANON_KEY),
                     "configured": bool(OPENAI_API_KEY),
+                    "auth_configured": bool(SUPABASE_URL and SUPABASE_ANON_KEY),
                     "verified": False,
                     "status": "configured_unverified" if OPENAI_API_KEY else "not_configured",
                     "engine": OPENAI_MODEL if OPENAI_API_KEY else None,
@@ -2365,6 +2412,7 @@ async def export_xlsx(payload: ExportRequest, request: Request):
 @app.post("/api/assistant/chat")
 async def assistant_chat(payload: AssistantRequest, request: Request):
     """Send extracted text only after explicit user consent in the browser."""
+    await _require_ai_user(request)
     if not OPENAI_API_KEY:
         raise HTTPException(
             503,
@@ -2423,6 +2471,7 @@ async def assistant_chat(payload: AssistantRequest, request: Request):
 @app.post("/api/assistant/extract")
 async def assistant_extract(payload: ExtractRequest, request: Request):
     """Extract structured facts from locally extracted document text after browser consent."""
+    await _require_ai_user(request)
     if not OPENAI_API_KEY:
         raise HTTPException(503, "مساعد الذكاء الاصطناعي غير مفعّل على الخادم بعد.")
     _guard_expensive_request(request, "assistant", client_limit=10, global_limit=40)

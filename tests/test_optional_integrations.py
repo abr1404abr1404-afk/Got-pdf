@@ -59,16 +59,27 @@ class OptionalIntegrationReadinessTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(payload["capabilities"][key]["status"], "configured_unverified")
 
     async def test_ai_routes_fail_cleanly_without_credentials(self):
-        with patch.object(main, "OPENAI_API_KEY", ""):
+        with (
+            patch.object(main, "OPENAI_API_KEY", ""),
+            patch.object(main, "SUPABASE_URL", ""),
+            patch.object(main, "SUPABASE_ANON_KEY", ""),
+        ):
             chat = await self.client.post("/api/assistant/chat", json={
                 "document_text": "صفحة 1: نص تجريبي",
                 "question": "لخص النص",
             })
             extract = await self.client.post("/api/assistant/extract", json={
                 "document_text": "صفحة 1: نص تجريبي",
-            })
-        self.assertEqual(chat.status_code, 503)
+            }, headers={"Authorization": "Bearer test-session"})
+        self.assertEqual(chat.status_code, 401)
         self.assertEqual(extract.status_code, 503)
+
+    async def test_ai_routes_reject_requests_without_a_user_session(self):
+        response = await self.client.post("/api/assistant/chat", json={
+            "document_text": "صفحة 1: نص تجريبي",
+            "question": "لخص النص",
+        })
+        self.assertEqual(response.status_code, 401)
 
     async def test_office_conversion_fails_cleanly_without_gotenberg(self):
         with patch.object(main, "GOTENBERG_URL", ""):

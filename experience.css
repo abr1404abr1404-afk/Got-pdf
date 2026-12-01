@@ -372,6 +372,40 @@ main { min-height: calc(100vh - 105px); }
 }
 
 
+/* ChatGPT account gate */
+#aim .ai-auth {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+}
+#aim .ai-auth h3 { margin: 0 0 3px; font-size: 1rem; }
+#aim .ai-auth label { color: var(--mut); font-size: .86rem; font-weight: 600; }
+#aim .ai-auth input {
+  width: 100%;
+  min-height: 43px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  direction: ltr;
+  text-align: left;
+}
+#aim .ai-auth input:focus { border-color: var(--acc); outline: 2px solid var(--alfalqi-glow); }
+.ai-auth-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.ai-auth-actions button { min-height: 42px; }
+#aiAuthStatus { color: var(--mut); font-size: .86rem; line-height: 1.7; overflow-wrap: anywhere; }
+.ai-accountbar { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin: 0 0 10px; padding: 8px 10px; border:1px solid var(--line); border-radius:11px; background:color-mix(in srgb,var(--panel) 78%,transparent); }
+.ai-accountbar span { min-width:0; color:var(--mut); font-size:.82rem; overflow-wrap:anywhere; }
+.ai-accountbar button { min-height:36px; }
+#aiWorkspace[hidden], #aiAuthPanel[hidden] { display:none!important; }
+@media(max-width:480px){ .ai-auth-actions button { flex:1 1 42%; } }
+
 /* PWA install action */
 #pwaInstall[hidden]{display:none!important}
 #pwaInstall{border-color:color-mix(in srgb,var(--acc) 42%,var(--line));color:var(--acc);font-weight:600}

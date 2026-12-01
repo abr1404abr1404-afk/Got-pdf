@@ -348,7 +348,7 @@ label.btn{position:relative}
    <button class="hb" id="spl" title="تقسيم الملف"><svg class="ic" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><path d="M8.1 8.1 12 12"/><path d="M20 4 8.1 15.9"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></svg><span class="lb">تقسيم</span></button>
    <button class="hb" id="thumbs" type="button" title="معاينة مصغرات الصفحات" aria-label="معاينة مصغرات الصفحات" aria-controls="thumbsPanel" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="8" rx="1"/><rect x="14" y="3" width="7" height="8" rx="1"/><rect x="3" y="15" width="7" height="6" rx="1"/><rect x="14" y="15" width="7" height="6" rx="1"/></svg><span class="lb">مصغرات</span></button>
    <button class="hb" id="mrg" title="دمج الملفات وترتيبها"><svg class="ic" viewBox="0 0 24 24"><path d="M6 4v6a4 4 0 0 0 4 4h8M18 4v6a4 4 0 0 1-4 4"/><path d="m15 11 3 3-3 3"/></svg><span class="lb">دمج</span></button>
-   <button class="hb" id="ai" type="button" title="اسأل عن محتوى المستند"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3a7 7 0 0 0-7 7v2a3 3 0 0 0 3 3h1v-5H7a5 5 0 0 1 10 0h-2v5h1a3 3 0 0 0 3-3v-2a7 7 0 0 0-7-7Z"/><path d="M9 19h6"/></svg><span class="lb">مساعد AI</span></button>
+   <button class="hb" id="ai" type="button" title="ChatGPT من OpenAI"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3a7 7 0 0 0-7 7v2a3 3 0 0 0 3 3h1v-5H7a5 5 0 0 1 10 0h-2v5h1a3 3 0 0 0 3-3v-2a7 7 0 0 0-7-7Z"/><path d="M9 19h6"/></svg><span class="lb">ChatGPT</span></button>
    <button class="hb" id="compress" type="button" title="ضغط نسخة من الملف لتقليل الحجم"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M7 4v6m10-6v6M6 13h12l-2 7H8z"/><path d="M10 16h4"/></svg><span class="lb">ضغط PDF</span></button>
    <button class="hb" id="pdfSearchBtn" type="button" title="بحث داخل نص الصفحات"><svg class="ic" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg><span class="lb">بحث</span></button>
    <button class="hb" id="pdfAutoFill" type="button" title="تعبئة حقول نموذج PDF"><svg class="ic" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h5M8 16h8"/></svg><span class="lb">تعبئة PDF</span></button>
@@ -405,13 +405,23 @@ label.btn{position:relative}
 <div class="tsec bco"><label id="bcll">تصحيح الأخطاء <select id="bcl"><option value="M">متوسط</option><option value="L">منخفض</option><option value="Q">عالٍ</option><option value="H">أعلى</option></select></label><label id="bctxl" style="display:none"><input id="bctx" type="checkbox" checked> أظهر النص تحت الباركود</label><label>اللون <input id="bcc" type="color" value="#000000"></label><label>المكان <select id="bcw"><option value="cur">الصفحة الظاهرة</option><option value="all">كل الصفحات (أسفل اليمين)</option></select></label></div>
 <div id="bcp" class="bcp"></div>
 <div class="r"><button id="bcx">إلغاء</button><span class="sp"></span><button id="bcok" class="p">إدراج</button></div></div></div>
-<div id="aim" aria-hidden="true"><div class="bx" role="dialog" aria-modal="true" aria-labelledby="aih"><h2 id="aih">مساعد المستندات الذكي</h2>
-<p class="ai-note">استخرج النص داخل المتصفح أولًا. عند موافقتك، يُرسل النص المستخرج وسؤالك فقط إلى خادم الذكاء الاصطناعي؛ لا نرسل ملف PDF نفسه.</p>
+<div id="aim" aria-hidden="true"><div class="bx" role="dialog" aria-modal="true" aria-labelledby="aih"><h2 id="aih">ChatGPT داخل الفلقي PDF</h2>
+<p class="ai-note">سجّل الدخول إلى حساب الفلقي أو أنشئ حسابًا جديدًا لاستخدام المساعد. حساب الفلقي مستقل عن حساب ChatGPT؛ لن نطلب كلمة مرور ChatGPT. عند موافقتك فقط، يُرسل النص المستخرج من الصفحات المحددة إلى OpenAI عبر خادم الفلقي، ولا يُرسل ملف PDF نفسه.</p>
+<section id="aiAuthPanel" class="ai-auth" aria-labelledby="aiAuthHeading">
+<h3 id="aiAuthHeading">تسجيل الدخول أو إنشاء حساب</h3>
+<label for="aiAuthEmail">البريد الإلكتروني</label><input id="aiAuthEmail" type="email" autocomplete="email" inputmode="email" required maxlength="254" placeholder="name@example.com">
+<label for="aiAuthPassword">كلمة المرور</label><input id="aiAuthPassword" type="password" autocomplete="current-password" minlength="8" required maxlength="128" placeholder="8 أحرف على الأقل">
+<div class="ai-auth-actions"><button id="aiSignIn" class="p" type="button">تسجيل الدخول</button><button id="aiSignUp" type="button">إنشاء حساب</button><button id="aiAuthClose" type="button">إغلاق</button></div>
+<div id="aiAuthStatus" role="status" aria-live="polite">أدخل بريدك وكلمة مرور حساب الفلقي. لا تستخدم كلمة مرور حساب ChatGPT.</div>
+</section>
+<section id="aiWorkspace" hidden>
+<div class="ai-accountbar"><span id="aiAccountLabel"></span><button id="aiSignOut" type="button">تسجيل الخروج</button></div>
 <textarea id="aiQuestion" rows="3" placeholder="مثال: لخّص المستند، ما أهم النتائج؟ أو استخرج التواريخ والأسماء..." aria-label="سؤالك عن المستند"></textarea>
-<label class="ai-consent"><input id="aiConsent" type="checkbox"> أوافق على إرسال النص المستخرج من المستند إلى خدمة الذكاء الاصطناعي للإجابة عن سؤالي أو استخراج بياناته وتصديرها.</label>
+<label class="ai-consent"><input id="aiConsent" type="checkbox"> أوافق على إرسال النص المستخرج من المستند إلى OpenAI للإجابة عن سؤالي أو استخراج بياناته وتصديرها.</label>
 <div id="aiStatus" role="status" aria-live="polite">لن يُرسل أي نص قبل تحديد الموافقة.</div>
 <div id="aiAnswer" dir="auto" aria-live="polite"></div>
-<div class="r"><button id="aiClose" type="button">إغلاق</button><span class="sp"></span><button id="aiExtract" type="button">استخراج بيانات CSV</button><button id="aiAsk" class="p" type="button">تحليل المستند والإجابة</button></div>
+<div class="r"><button id="aiClose" type="button">إغلاق</button><span class="sp"></span><button id="aiExtract" type="button">استخراج بيانات CSV</button><button id="aiAsk" class="p" type="button">اسأل ChatGPT عن المستند</button></div>
+</section>
 </div></div>
 <div id="cpm" aria-hidden="true"><div class="bx" role="dialog" aria-modal="true" aria-labelledby="cph"><h2 id="cph">ضغط ملف PDF</h2>
 <p class="ai-note">اختر مستوى الضغط. سيبقى النص والرسومات المتجهية قابلة للتحديد؛ قد تنخفض جودة الصور المضمنة قليلًا في الضغط المتوازن أو بشكل أكبر في خيار الحجم الأصغر. ننشئ نسخة جديدة ولا نغيّر الأصل.</p>
@@ -3267,7 +3277,82 @@ async function buildPdf(list){
 const apiBase=()=>(window.ALFALQI_API_BASE||"https://got-pdf.onrender.com").trim().replace(/\/$/,"");
 const fmtBytes=n=>n<1024?(n+" بايت"):n<1048576?((n/1024).toFixed(1)+" كيلوبايت"):((n/1048576).toFixed(2)+" ميجابايت");
 const aiModal=$("aim"),compressModal=$("cpm");
-function openAi(){if(!pages.length)return toast("افتح ملف PDF أولًا.");aiModal.classList.add("on");aiModal.setAttribute("aria-hidden","false");$("aiQuestion").focus()}
+const aiAuthState={accessToken:"",refreshToken:"",expiresAt:0,user:null};
+const AI_SESSION_KEY="alfalqi_ai_auth_session";
+function aiAuthConfig(){
+ let url=String(window.ALFALQI_SUPABASE_URL||"").trim();while(url.endsWith("/"))url=url.slice(0,-1);
+ const key=String(window.ALFALQI_SUPABASE_ANON_KEY||"").trim();
+ if(!url||!key)throw new Error("تسجيل الحسابات غير مفعّل بعد. يلزم إعداد خدمة الحسابات أولًا.");
+ return {url,key};
+}
+function restoreAiSession(){
+ try{
+  const saved=JSON.parse(sessionStorage.getItem(AI_SESSION_KEY)||"null");
+  if(saved&&saved.accessToken&&saved.refreshToken){Object.assign(aiAuthState,saved);return true}
+ }catch(e){}
+ return false;
+}
+function persistAiSession(data){
+ aiAuthState.accessToken=String(data.access_token||"");
+ aiAuthState.refreshToken=String(data.refresh_token||"");
+ aiAuthState.expiresAt=Date.now()+Math.max(60,Number(data.expires_in)||3600)*1000;
+ aiAuthState.user=data.user||aiAuthState.user||null;
+ try{sessionStorage.setItem(AI_SESSION_KEY,JSON.stringify(aiAuthState))}catch(e){}
+ renderAiAuthState();
+}
+function clearAiSession(){
+ aiAuthState.accessToken="";aiAuthState.refreshToken="";aiAuthState.expiresAt=0;aiAuthState.user=null;
+ try{sessionStorage.removeItem(AI_SESSION_KEY)}catch(e){}
+ renderAiAuthState();
+}
+function renderAiAuthState(message=""){
+ const loggedIn=!!aiAuthState.accessToken;
+ $("aiAuthPanel").hidden=loggedIn;
+ $("aiWorkspace").hidden=!loggedIn;
+ if(loggedIn)$("aiAccountLabel").textContent=(aiAuthState.user&&aiAuthState.user.email)||"حساب الفلقي";
+ if(message)$("aiAuthStatus").textContent=message;
+}
+async function aiAuthRequest(path,body,token=""){
+ const cfg=aiAuthConfig(),headers={"apikey":cfg.key,"Content-Type":"application/json"};
+ if(token)headers.Authorization="Bearer "+token;
+ const response=await fetch(cfg.url+"/auth/v1/"+path,{method:"POST",headers,body:JSON.stringify(body||{})});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(data.msg||data.message||data.error_description||data.error||"تعذّر إكمال طلب الحساب. تحقق من البيانات وحاول مجددًا.");
+ return data;
+}
+async function getAiAccessToken(){
+ if(!aiAuthState.accessToken)throw new Error("سجّل الدخول إلى حساب الفلقي أولًا.");
+ if(aiAuthState.expiresAt>Date.now()+60000)return aiAuthState.accessToken;
+ if(!aiAuthState.refreshToken){clearAiSession();throw new Error("انتهت جلسة الدخول. سجّل الدخول مجددًا.")}
+ try{const refreshed=await aiAuthRequest("token?grant_type=refresh_token",{refresh_token:aiAuthState.refreshToken});persistAiSession(refreshed);return aiAuthState.accessToken}
+ catch(error){clearAiSession();throw new Error("انتهت جلسة الدخول. سجّل الدخول مجددًا.")}
+}
+async function submitAiAuth(mode){
+ const email=$("aiAuthEmail").value.trim(),password=$("aiAuthPassword").value;
+ if(!email||!$("aiAuthEmail").checkValidity()){ $("aiAuthStatus").textContent="أدخل بريدًا إلكترونيًا صالحًا.";return}
+ if(password.length<8){$("aiAuthStatus").textContent="كلمة المرور يجب أن تكون 8 أحرف على الأقل.";return}
+ const buttons=[$("aiSignIn"),$("aiSignUp")];buttons.forEach(b=>b.disabled=true);
+ $("aiAuthStatus").textContent=mode==="signup"?"جارٍ إنشاء حساب الفلقي…":"جارٍ تسجيل الدخول…";
+ try{
+  const result=mode==="signup"
+   ?await aiAuthRequest("signup",{email,password})
+   :await aiAuthRequest("token?grant_type=password",{email,password});
+  if(result.access_token){persistAiSession(result);$("aiAuthStatus").textContent="تم تسجيل الدخول بنجاح.";$("aiQuestion").focus()}
+  else if(mode==="signup")$("aiAuthStatus").textContent="تم إنشاء الحساب. تحقق من بريدك الإلكتروني لتأكيده، ثم سجّل الدخول.";
+  else throw new Error("لم تُنشأ جلسة دخول. تحقق من البريد وكلمة المرور.");
+ }catch(error){$("aiAuthStatus").textContent=error.message||"تعذّر إكمال العملية."}
+ finally{buttons.forEach(b=>b.disabled=false)}
+}
+$("aiSignIn").onclick=()=>submitAiAuth("signin");
+$("aiSignUp").onclick=()=>submitAiAuth("signup");
+$("aiAuthClose").onclick=closeAi;
+$("aiSignOut").onclick=async()=>{
+ const token=aiAuthState.accessToken;
+ try{if(token)await aiAuthRequest("logout",{},token)}catch(e){}
+ clearAiSession();$("aiAuthStatus").textContent="تم تسجيل الخروج من حساب الفلقي.";
+};
+restoreAiSession();renderAiAuthState();
+function openAi(){if(!pages.length)return toast("افتح ملف PDF أولًا.");aiModal.classList.add("on");aiModal.setAttribute("aria-hidden","false");renderAiAuthState();if(aiAuthState.accessToken)$("aiQuestion").focus();else $("aiAuthEmail").focus()}
 function closeAi(){aiModal.classList.remove("on");aiModal.setAttribute("aria-hidden","true")}
 function openCompress(){if(!pages.length)return toast("افتح ملف PDF أولًا.");compressModal.classList.add("on");compressModal.setAttribute("aria-hidden","false");$("cpStatus").textContent=apiBase()?"يمكنك اختيار الضغط على الخادم أو تركه فارغًا للمعالجة المحلية." :"لا يوجد خادم ضغط متصل؛ ستتم محاولة التحسين المحلي دون فقد جودة. خيارات تقليل جودة الصور تحتاج ربط الخادم."}
 function closeCompress(){compressModal.classList.remove("on");compressModal.setAttribute("aria-hidden","true")}
@@ -3423,8 +3508,9 @@ $("aiAsk").onclick=async()=>{
     const documentText=await extractLocalDocumentText();
     if(!documentText)throw new Error("لم أجد نصًا قابلًا للاستخراج. إذا كان الملف صورًا ممسوحة، شغّل OCR على صفحاته أولًا.");
     $("aiStatus").textContent="تم استخراج النص محليًا. جارٍ إرسال النص فقط إلى المساعد…";
-    const response=await fetch(base+"/api/assistant/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({document_text:documentText,question})});
+    const accessToken=await getAiAccessToken();const response=await fetch(base+"/api/assistant/chat",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+accessToken},body:JSON.stringify({document_text:documentText,question})});
     const result=await response.json().catch(()=>({}));
+    if(response.status===401){clearAiSession();$("aiAuthStatus").textContent="انتهت جلسة الدخول. سجّل الدخول مجددًا.";renderAiAuthState()}
     if(!response.ok)throw new Error(result.detail||"تعذّر الاتصال بخدمة الذكاء الاصطناعي.");
     $("aiAnswer").textContent=result.answer||"لم تصل إجابة قابلة للعرض.";
     $("aiStatus").textContent="اكتملت الإجابة. راجع أرقام الصفحات في الاستشهادات.";
@@ -3440,8 +3526,9 @@ $("aiExtract").onclick=async()=>{
     const documentText=await extractLocalDocumentText();
     if(!documentText)throw new Error("لم أجد نصًا قابلًا للاستخراج. شغّل OCR للصفحات المصوّرة أولًا.");
     $("aiStatus").textContent="جارٍ استخراج الأسماء والتواريخ والمبالغ…";
-    const response=await fetch(base+"/api/assistant/extract",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({document_text:documentText})});
+    const accessToken=await getAiAccessToken();const response=await fetch(base+"/api/assistant/extract",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+accessToken},body:JSON.stringify({document_text:documentText})});
     const result=await response.json().catch(()=>({}));
+    if(response.status===401){clearAiSession();$("aiAuthStatus").textContent="انتهت جلسة الدخول. سجّل الدخول مجددًا.";renderAiAuthState()}
     if(!response.ok)throw new Error(result.detail||"تعذّر استخراج البيانات.");
     const rows=result.entities||[];
     if(!rows.length){$("aiAnswer").textContent="لم يعثر المساعد على بيانات موثوقة يمكن استخراجها."; $("aiStatus").textContent="اكتمل التحليل دون نتائج.";return;}
