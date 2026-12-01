@@ -79,4 +79,4 @@ jobs:
       - name: Validate frontend scripts and local assets
         run: node scripts/check_frontend.mjs
       - name: Test local-first device runtime
-        run: node tests/ui/device-runtime.test.mjs
+        run: node --check device-runtime.js && node --check local-image-worker.js && node tests/ui/device-runtime.test.mjs
