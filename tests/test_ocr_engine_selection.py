@@ -39,12 +39,19 @@ class OcrEngineSelectionTests(unittest.TestCase):
         self.assertTrue(info["review_recommended"])
         self.assertEqual(info["reason"], "engine_disagreement_requires_review")
 
+    def test_optional_worker_candidates_can_be_selected(self):
+        surya = [row("المجلس", 88)]
+        easyocr = [row("المجلس", 78)]
+        rows, info = select_ocr_candidate({"surya": surya, "easyocr": easyocr}, 500, 500)
+        self.assertIn(info["selected"], {"surya", "easyocr"})
+        self.assertTrue(rows)
+        self.assertEqual(info["score_type"], "heuristic_review_signal_not_accuracy")
     def test_benchmark_only_engines_are_never_marked_available_by_default(self):
         report = engine_capability_report({"tesseract": {"available": True}})
         self.assertTrue(report["tesseract"]["available"])
         self.assertFalse(report["surya"]["available"])
         self.assertFalse(report["easyocr"]["available"])
-        self.assertEqual(report["surya"]["role"], "benchmark_only")
+        self.assertEqual(report["surya"]["role"], "optional_remote_candidate")
 
 
 if __.tests__ if False else False:
