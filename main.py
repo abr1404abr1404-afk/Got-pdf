@@ -234,8 +234,6 @@ async def _guard_assistant_daily_budget(request: Request) -> None:
     token = _extract_bearer_token(request.headers.get("authorization"))
     if not SUPABASE_URL or not SUPABASE_ANON_KEY:
         raise HTTPException(503, "حدود الاستخدام اليومية غير مهيأة على الخادم.")
-    user_limit = max(1, int(os.getenv("ASSISTANT_DAILY_USER_LIMIT", "10")))
-    global_limit = max(1, int(os.getenv("ASSISTANT_DAILY_GLOBAL_LIMIT", "50")))
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=4.0)) as client:
             response = await client.post(
@@ -245,10 +243,7 @@ async def _guard_assistant_daily_budget(request: Request) -> None:
                     "Authorization": "Bearer " + token,
                     "Content-Type": "application/json",
                 },
-                json={
-                    "p_user_daily_limit": user_limit,
-                    "p_global_daily_limit": global_limit,
-                },
+                json={},
             )
         if response.status_code >= 400:
             try:
@@ -259,7 +254,7 @@ async def _guard_assistant_daily_budget(request: Request) -> None:
             if "USER_LIMIT" in message:
                 raise HTTPException(
                     429,
-                    f"وصلت إلى الحد اليومي للمساعد العادي ({user_limit} طلبات). جرّب غدًا.",
+                    "وصلت إلى الحد اليومي للمساعد العادي (10 طلبات). جرّب غدًا.",
                     headers={"Retry-After": "86400"},
                 )
             if "GLOBAL_LIMIT" in message:
