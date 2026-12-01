@@ -59,7 +59,7 @@ begin
         raise exception 'USER_LIMIT' using errcode = 'P0001';
     end if;
 
-    if v_total_count >= greatest(coalesce(p_global_daily_limit, 100), 1) then
+    if v_total_count >= greatest(coalesce(p_global_daily_limit, 50), 1) then
         raise exception 'GLOBAL_LIMIT' using errcode = 'P0001';
     end if;
 
