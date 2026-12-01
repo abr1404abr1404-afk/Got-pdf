@@ -208,6 +208,26 @@ async def _require_ai_user(request: Request) -> str:
         raise HTTPException(503, "خدمة التحقق من حساب الفلقي غير متاحة مؤقتًا.") from exc
 
 
+
+def _assistant_api_key(request: Request) -> tuple[str, str]:
+    """Use a per-request user key when explicitly supplied; otherwise use the platform key.
+
+    User keys are accepted only in a request header, never persisted, and never logged.
+    The provider endpoint remains server-configured to prevent client-controlled SSRF.
+    """
+    personal_key = str(request.headers.get("x-user-openai-key", "")).strip()
+    if len(personal_key) > 512 or any(ch.isspace() for ch in personal_key):
+        raise HTTPException(400, "مفتاح API الشخصي غير صالح.")
+    if personal_key:
+        return personal_key, "personal"
+    if OPENAI_API_KEY:
+        return OPENAI_API_KEY, "platform"
+    raise HTTPException(
+        503,
+        "المساعد العادي غير متاح حاليًا لأن خدمة الذكاء الاصطناعي الأساسية غير مهيأة على الخادم. "
+        "يمكن لمسؤول الفلقي تفعيلها بإعداد مفتاح الخدمة؛ أو استخدام مفتاح API شخصي اختياري.",
+    )
+
 def _guard_expensive_request(
     request: Request,
     operation: str,
@@ -2413,11 +2433,7 @@ async def export_xlsx(payload: ExportRequest, request: Request):
 async def assistant_chat(payload: AssistantRequest, request: Request):
     """Send extracted text only after explicit user consent in the browser."""
     await _require_ai_user(request)
-    if not OPENAI_API_KEY:
-        raise HTTPException(
-            503,
-            "مساعد الذكاء الاصطناعي غير مفعّل على الخادم بعد. يلزم إعداد OPENAI_API_KEY في إعدادات الخادم.",
-        )
+    api_key, key_source = _assistant_api_key(request)
 
     _guard_expensive_request(request, "assistant", client_limit=10, global_limit=40)
 
@@ -2448,7 +2464,7 @@ async def assistant_chat(payload: AssistantRequest, request: Request):
         async with httpx.AsyncClient(timeout=httpx.Timeout(60.0)) as client:
             response = await client.post(
                 OPENAI_BASE_URL + "/chat/completions",
-                headers={"Authorization": "Bearer " + OPENAI_API_KEY},
+                headers={"Authorization": "Bearer " + api_key},
                 json=request_body,
             )
         response.raise_for_status()
@@ -2456,7 +2472,7 @@ async def assistant_chat(payload: AssistantRequest, request: Request):
         answer = data["choices"][0]["message"]["content"].strip()
         if not answer:
             raise ValueError("empty model response")
-        return {"answer": answer, "model": OPENAI_MODEL}
+        return {"answer": answer, "model": OPENAI_MODEL, "assistant_mode": key_source}
     except httpx.TimeoutException as exc:
         raise HTTPException(504, "انتهت مهلة انتظار المساعد. حاول مجددًا.") from exc
     except httpx.HTTPStatusError as exc:
@@ -2472,8 +2488,7 @@ async def assistant_chat(payload: AssistantRequest, request: Request):
 async def assistant_extract(payload: ExtractRequest, request: Request):
     """Extract structured facts from locally extracted document text after browser consent."""
     await _require_ai_user(request)
-    if not OPENAI_API_KEY:
-        raise HTTPException(503, "مساعد الذكاء الاصطناعي غير مفعّل على الخادم بعد.")
+    api_key, key_source = _assistant_api_key(request)
     _guard_expensive_request(request, "assistant", client_limit=10, global_limit=40)
 
     system_prompt = (
@@ -2500,7 +2515,7 @@ async def assistant_extract(payload: ExtractRequest, request: Request):
         async with httpx.AsyncClient(timeout=httpx.Timeout(60.0)) as client:
             response = await client.post(
                 OPENAI_BASE_URL + "/chat/completions",
-                headers={"Authorization": "Bearer " + OPENAI_API_KEY},
+                headers={"Authorization": "Bearer " + api_key},
                 json=request_body,
             )
         response.raise_for_status()
@@ -2520,7 +2535,7 @@ async def assistant_extract(payload: ExtractRequest, request: Request):
             if not value or not isinstance(page, int) or page < 1:
                 continue
             clean.append({"type": kind, "value": value, "page": page, "evidence": evidence})
-        return {"entities": clean, "count": len(clean), "model": OPENAI_MODEL}
+        return {"entities": clean, "count": len(clean), "model": OPENAI_MODEL, "assistant_mode": key_source}
     except httpx.TimeoutException as exc:
         raise HTTPException(504, "انتهت مهلة استخراج البيانات. حاول مجددًا.") from exc
     except httpx.HTTPStatusError as exc:
