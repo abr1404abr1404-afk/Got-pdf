@@ -1,0 +1,46 @@
+/* Document workspace and compact page navigation */
+body { --pdf-paper-shadow: 0 12px 34px rgba(15, 23, 42, .16); }
+#main:has(.card) {
+  min-height: calc(100vh - 180px);
+  padding: 24px 24px 112px;
+  background: radial-gradient(ellipse at top, color-mix(in srgb, var(--panel) 70%, transparent), transparent 70%);
+  scroll-behavior: smooth;
+  scroll-padding-top: 150px;
+}
+#main .card { margin: 0 auto 28px; }
+#main .wrap {
+  border: 1px solid rgba(15, 23, 42, .12);
+  box-shadow: var(--pdf-paper-shadow), 0 2px 7px rgba(15, 23, 42, .08);
+}
+#main .bar { position: sticky; top: 8px; z-index: 4; }
+.pdf-viewer-dock {
+  position: fixed; z-index: 11; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  transform: translate(-50%, 16px); display: flex; align-items: center; justify-content: center;
+  gap: 7px; max-width: calc(100vw - 20px); padding: 8px 11px;
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent); border-radius: 15px;
+  color: var(--ink); background: var(--alfalqi-glass, var(--panel));
+  box-shadow: 0 12px 36px rgba(15, 23, 42, .2);
+  -webkit-backdrop-filter: blur(18px) saturate(140%); backdrop-filter: blur(18px) saturate(140%);
+  opacity: 0; visibility: hidden; transition: opacity .2s, transform .2s, visibility .2s;
+}
+.pdf-viewer-dock.has-document { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+.pdf-viewer-dock button { min-width: 36px; height: 36px; padding: 0 9px; border-radius: 9px; }
+.pdf-viewer-dock .dock-btn { font-size: 1.25rem; line-height: 1; }
+.pdf-viewer-dock button:disabled { opacity: .35; cursor: default; }
+.dock-page { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: .84rem; color: var(--mut); }
+.dock-page input { width: 52px; height: 34px; text-align: center; direction: ltr; font: inherit; font-variant-numeric: tabular-nums; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--panel); }
+.dock-total,.dock-zoom { font-size: .82rem; color: var(--mut); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dock-sep { width: 1px; height: 25px; background: var(--line); margin: 0 2px; }
+.pdf-viewer-dock .dock-fit { font-size: .8rem; font-weight: 600; }
+#save { min-width: 104px; }
+#dshare { border-color: color-mix(in srgb, var(--acc) 22%, var(--line)); }
+@media (max-width: 640px) {
+  #main:has(.card) { padding: 14px 8px 100px; scroll-padding-top: 120px; }
+  #main .card { margin-bottom: 18px; }
+  .pdf-viewer-dock { gap: 4px; padding: 6px 7px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+  .pdf-viewer-dock button { min-width: 32px; height: 34px; padding: 0 7px; }
+  .dock-page { gap: 4px; font-size: .76rem; }
+  .dock-page input { width: 42px; height: 32px; }
+  .pdf-viewer-dock .dock-fit { font-size: .72rem; }
+}
+@media (prefers-reduced-motion: reduce) { .pdf-viewer-dock { transition: none; } }
