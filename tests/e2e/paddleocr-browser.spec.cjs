@@ -7,9 +7,17 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-page
 (async () => {
   if (!fs.existsSync(fixture)) throw new Error("The real Arabic OCR fixture was not prepared: " + fixture);
   const browser = await chromium.launch({ headless: true });
+  const browserErrors = [];
+  const browserConsole = [];
   try {
     const page = await browser.newPage({ acceptDownloads: true });
     page.setDefaultTimeout(90000);
+    page.on("pageerror", error => browserErrors.push(error.message));
+    page.on("console", message => {
+      if (message.type() === "error" || message.type() === "warning") {
+        browserConsole.push({ type: message.type(), text: message.text().slice(0, 1200) });
+      }
+    });
     await page.addInitScript(() => {
       window.__ALFALQI_PADDLEOCR_FACTORY__ = async options => {
         window.__paddleFactoryOptions = options;
@@ -18,13 +26,17 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-page
           isInitialized: () => true,
           recognize: async canvas => ({
             confidence: 0.98,
-            lines: [[{ text: "اختبار محرك PaddleOCR العربي", confidence: 0.98,
-              box: { x: 24, y: 30, width: 396, height: 48 } }]]
+            lines: [[{
+              text: "اختبار محرك PaddleOCR العربي",
+              confidence: 0.98,
+              box: { x: 24, y: 30, width: 396, height: 48 }
+            }]]
           })
         };
       };
     });
     await page.goto(base, { waitUntil: "domcontentloaded", timeout: 60000 });
+    await page.waitForFunction(() => typeof window.GotPdfPaddleOCR?.recognize === "function", null, { timeout: 15000 });
     await page.locator("#hybrid-tab-smart").click();
     await page.locator("#ocb").click();
     await page.locator("#focr").setInputFiles(fixture);
@@ -32,28 +44,46 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-page
     const engine = page.locator('.bar select[aria-label="محرك OCR"]').last();
     await engine.waitFor({ state: "visible" });
     await engine.selectOption("paddle");
+    const selectedEngine = await engine.inputValue();
+    if (selectedEngine !== "paddle") throw new Error("PaddleOCR was not selected; actual value: " + selectedEngine);
     const runButton = page.getByRole("button", { name: /إعادة تحليل النص|OCR \/ تحليل النص/ }).first();
     await runButton.click();
     const reviewButton = page.getByRole("button", { name: "مراجعة النص" }).first();
     await reviewButton.waitFor({ state: "visible", timeout: 90000 });
+    const state = await page.evaluate(() => ({
+      engine: window.__ALFALQI_LAST_OCR_ENGINE || "",
+      error: window.__ALFALQI_LAST_OCR_ENGINE_ERROR || "",
+      options: window.__paddleFactoryOptions || null
+    }));
     await reviewButton.click();
     const reviewText = await page.locator("#ocrReviewText").inputValue();
-    if (!reviewText.includes("اختبار محرك PaddleOCR العربي")) {
-      throw new Error("PaddleOCR browser output did not reach the text review UI: " + reviewText.slice(0, 500));
+    if (state.engine !== "PaddleOCR المحلي") {
+      throw new Error("PaddleOCR was selected but did not run. Diagnostics: " + JSON.stringify({
+        state, reviewText: reviewText.slice(0, 500), browserErrors, browserConsole
+      }));
     }
-    const options = await page.evaluate(() => window.__paddleFactoryOptions || null);
-    if (!options || options.language !== "ar" || options.modelPreset !== "V5_ARABIC_MOBILE_MODEL" || options.processing.engine !== "canvas-native" || options.recognition.mainThreadYieldMs !== 20) {
+    if (!reviewText.includes("اختبار محرك PaddleOCR العربي")) {
+      throw new Error("PaddleOCR browser output did not reach the text review UI: " + JSON.stringify({
+        state, reviewText: reviewText.slice(0, 500), browserErrors, browserConsole
+      }));
+    }
+    const options = state.options;
+    if (!options || options.language !== "ar" || options.modelPreset !== "V5_ARABIC_MOBILE_MODEL" ||
+        options.processing.engine !== "canvas-native" || options.recognition.mainThreadYieldMs !== 20) {
       throw new Error("Arabic PP-OCRv5 browser worker was not configured correctly: " + JSON.stringify(options));
     }
+    if (browserErrors.length) throw new Error("Browser page errors: " + JSON.stringify(browserErrors));
     const result = {
       status: "passed",
-      engine: "PaddleOCR.js browser adapter (mocked model for deterministic UI integration test)",
+      engine: "PaddleOCR browser adapter (mocked model for deterministic UI integration test)",
       fixture: path.basename(fixture),
       language: options.language,
       model: options.modelPreset,
       processing: options.processing,
       recognition: options.recognition,
-      review_text: reviewText
+      review_text: reviewText,
+      browser_errors: browserErrors,
+      browser_console: browserConsole
     };
     fs.writeFileSync("paddleocr-browser-e2e-results.json", JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result, null, 2));
