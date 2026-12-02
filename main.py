@@ -2054,6 +2054,18 @@ async def health():
             remote_worker = {}
     remote_model_loaded = bool(remote_worker.get("model_loaded"))
     remote_authenticated = bool(remote_worker.get("authenticated"))
+    nuqta_worker = {}
+    nuqta_reachable = False
+    if NUQTA_OCR_URL:
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=3.0)) as probe:
+                response = await probe.get(NUQTA_OCR_URL + "/api/health")
+                response.raise_for_status()
+                nuqta_worker = response.json()
+                nuqta_reachable = bool(nuqta_worker.get("ok"))
+        except (httpx.HTTPError, ValueError, TypeError):
+            nuqta_worker = {}
+    nuqta_model_loaded = bool(nuqta_worker.get("model_loaded"))
     local_paddle_available = _paddle_runtime_available() and paddleocr_installed and paddlepaddle_installed
     local_paddle_ready = local_paddle_available and PADDLE_LOCAL_FALLBACK
     local_paddle_model_loaded = bool(_paddle_instances)
@@ -2087,6 +2099,16 @@ async def health():
             "paddlepaddle_installed": paddlepaddle_installed,
             "paddleocr_enabled": paddle_enabled,
             "paddleocr_remote_configured": bool(PADDLEOCR_REMOTE_URL),
+            "nuqta_worker_configured": bool(NUQTA_OCR_URL),
+            "nuqta_worker_reachable": nuqta_reachable,
+            "nuqta_model_loaded": nuqta_model_loaded,
+            "nuqta_worker_status": (
+                "not_configured" if not NUQTA_OCR_URL else
+                "worker_unreachable" if not nuqta_reachable else
+                "model_loaded_unverified" if nuqta_model_loaded else
+                "worker_online_model_cold"
+            ),
+            "nuqta_all_pages": NUQTA_OCR_ALL_PAGES,
             "surya_worker_configured": bool(SURYA_OCR_URL),
             "easyocr_worker_configured": bool(EASYOCR_OCR_URL),
             "optional_ocr_worker_timeout_seconds": OPTIONAL_OCR_WORKER_TIMEOUT,
