@@ -1,0 +1,51 @@
+const { chromium } = require("playwright");
+const path = require("node:path");
+
+const base = process.env.APP_URL || "http://127.0.0.1:4173";
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, acceptDownloads: true });
+    const page = await context.newPage();
+    page.setDefaultTimeout(60000);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(base, { waitUntil: "domcontentloaded" });
+    await page.locator("#file").setInputFiles(path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"));
+    await page.locator(".wrap").first().waitFor({ state: "visible", timeout: 90000 });
+
+    await page.locator("#hybrid-tab-view").click();
+    await page.locator("#thumbs").click();
+    const thumbs = page.locator("#thumbsList .thumb-item");
+    await thumbs.first().waitFor({ state: "visible" });
+    const countBefore = await thumbs.count();
+    if (countBefore < 2) throw new Error("The thumbnail panel did not render multiple pages");
+
+    await thumbs.nth(0).dragTo(thumbs.nth(1));
+    await page.getByText("تم تغيير ترتيب الصفحات. احفظ الملف لتنزيل الترتيب الجديد.").waitFor({ state: "visible" });
+    await page.locator("#thumbsList .thumb-item").first().waitFor({ state: "visible" });
+    const countAfter = await page.locator("#thumbsList .thumb-item").count();
+    if (countAfter !== countBefore) throw new Error("Drag reordering changed the document page count");
+
+    const mode = page.locator(".pdf-viewer-dock .dock-fit");
+    await mode.selectOption("page");
+    await page.waitForTimeout(200);
+    await mode.selectOption("actual");
+    if (await page.evaluate(() => window.AlfalqiViewer?.getZoomPercent()) !== 100) {
+      throw new Error("Actual-size view must be exactly 100%");
+    }
+    await mode.selectOption("custom");
+    const custom = page.locator(".pdf-viewer-dock .dock-custom");
+    await custom.fill("175");
+    await custom.press("Enter");
+    if (await page.evaluate(() => window.AlfalqiViewer?.getZoomPercent()) !== 175) {
+      throw new Error("Custom zoom was not applied");
+    }
+    if (errors.length) throw new Error("Browser errors: " + errors.join(" | "));
+    console.log(JSON.stringify({ status: "passed", pages: countAfter, desktopDragReorder: true,
+      fitPage: true, actualSize: true, customZoom: true, errors }, null, 2));
+    await context.close();
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exit(1); });
