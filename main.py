@@ -85,6 +85,8 @@ OCR_DENOISE = os.getenv("OCR_DENOISE", "false").strip().lower() in {"1", "true",
 TESSERACT_TIMEOUT_SECONDS = min(60, max(8, int(os.getenv("TESSERACT_TIMEOUT_SECONDS", "25"))))
 TESSERACT_RETRY_TIMEOUT_SECONDS = min(20, max(4, int(os.getenv("TESSERACT_RETRY_TIMEOUT_SECONDS", "12"))))
 TESSERACT_RETRY_MAX_EDGE = min(1200, max(700, int(os.getenv("TESSERACT_RETRY_MAX_EDGE", "800"))))
+# Alternate-threshold retries showed no accepted accuracy gains in the paired Arabic sample set.
+OCR_QUALITY_RETRY_ENABLED = os.getenv("OCR_QUALITY_RETRY_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
 OCR_MAX_IMAGE_EDGE = min(2400, max(900, int(os.getenv("OCR_MAX_IMAGE_EDGE", "1400"))))
 PDF_NATIVE_TEXT_MIN_CHARS = max(10, int(os.getenv("PDF_NATIVE_TEXT_MIN_CHARS", "30")))
 OCR_PREPROCESS_TARGET_EDGE = min(1600, max(800, int(os.getenv("OCR_PREPROCESS_TARGET_EDGE", "1000"))))
@@ -1881,9 +1883,9 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         ):
             quality_assessment["warnings"].append("engine_disagreement")
     quality_retry = {"attempted": False, "accepted": False, "reason": "not_needed"}
-    # One bounded alternate-threshold pass only when the first result is weak.
-    # Never retry a timed-out page or explicit Paddle-only request.
-    if mode in {"hybrid", "tesseract"} and should_retry_ocr_quality(
+    # Paired real-Arabic tests found no accepted accuracy gains from this extra pass
+    # while adding latency. Keep it available as an explicit, reversible opt-in.
+    if OCR_QUALITY_RETRY_ENABLED and mode in {"hybrid", "tesseract"} and should_retry_ocr_quality(
         quality_assessment, timed_out=bool(tess_error and "timeout" in tess_error.lower())
     ):
         quality_retry = {"attempted": True, "accepted": False, "reason": "quality_warning"}
