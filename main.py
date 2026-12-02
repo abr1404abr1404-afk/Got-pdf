@@ -1885,7 +1885,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     quality_retry = {"attempted": False, "accepted": False, "reason": "not_needed"}
     # Paired real-Arabic tests found no accepted accuracy gains from this extra pass
     # while adding latency. Keep it available as an explicit, reversible opt-in.
-    if OCR_QUALITY_RETRY_ENABLED and mode in {"hybrid", "tesseract"} and should_retry_ocr_quality(
+    if globals().get("OCR_QUALITY_RETRY_ENABLED", False) and mode in {"hybrid", "tesseract"} and should_retry_ocr_quality(
         quality_assessment, timed_out=bool(tess_error and "timeout" in tess_error.lower())
     ):
         quality_retry = {"attempted": True, "accepted": False, "reason": "quality_warning"}
