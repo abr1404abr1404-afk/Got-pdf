@@ -36,6 +36,13 @@ class OptionalOcrWorkerTests(unittest.TestCase):
         self.assertEqual(rows[0]["confidence"], 87.5)
         self.assertTrue(rows[0]["confidence_available"])
 
+        fractional = normalize_worker_rows({"lines": [{
+            "text": "درجة ثقة عشرية",
+            "confidence": 0.91,
+            "bbox": [10, 60, 300, 100],
+        }]}, "worker", 600, 800)
+        self.assertEqual(fractional[0]["confidence"], 91.0)
+
     def test_rejects_malformed_payload(self):
         self.assertEqual(normalize_worker_rows({"result":[]}, "easyocr", 20, 20), [])
 
