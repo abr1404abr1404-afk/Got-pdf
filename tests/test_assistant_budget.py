@@ -64,10 +64,6 @@ class FakeAuthAsyncClient:
             json={"id": "test-user"},
             request=httpx.Request("GET", "https://example.supabase.co/auth/v1/user"),
         )
-        if self.response.request is None:
-            self.response.request = httpx.Request(
-                "GET", "https://example.supabase.co/auth/v1/user"
-            )
         self.error = error
         self.calls = []
 
@@ -103,7 +99,11 @@ class AssistantBudgetTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_auth_validation_rejects_invalid_supabase_session(self):
         request = make_request({"authorization": "Bearer expired-token"})
-        fake = FakeAuthAsyncClient(httpx.Response(401, json={"message": "invalid token"}))
+        fake = FakeAuthAsyncClient(httpx.Response(
+            401,
+            json={"message": "invalid token"},
+            request=httpx.Request("GET", "https://example.supabase.co/auth/v1/user"),
+        ))
         with (
             patch.object(main, "SUPABASE_URL", "https://example.supabase.co"),
             patch.object(main, "SUPABASE_ANON_KEY", "anon-test-key"),
