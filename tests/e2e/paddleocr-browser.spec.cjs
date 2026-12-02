@@ -26,11 +26,14 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-page
           isInitialized: () => true,
           recognize: async canvas => ({
             confidence: 0.98,
-            lines: [[{
-              text: "اختبار محرك PaddleOCR العربي",
-              confidence: 0.98,
-              box: { x: 24, y: 30, width: 396, height: 48 }
-            }]]
+            // Deliberately provide the logical reading sequence with descending x positions.
+            // The adapter must preserve the OCR engine's line order instead of re-sorting by geometry.
+            lines: [[
+              { text: "اختبار محرك PaddleOCR", confidence: 0.98,
+                box: { x: 280, y: 30, width: 160, height: 48 } },
+              { text: "العربي", confidence: 0.98,
+                box: { x: 24, y: 30, width: 90, height: 48 } }
+            ]]
           })
         };
       };
