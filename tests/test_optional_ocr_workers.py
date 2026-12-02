@@ -42,6 +42,9 @@ class OptionalOcrWorkerTests(unittest.TestCase):
             "bbox": [10, 60, 300, 100],
         }]}, "worker", 600, 800)
         self.assertEqual(fractional[0]["confidence"], 91.0)
+        from ocr_quality import assess_ocr_quality
+        quality = assess_ocr_quality(fractional, 600, 800)
+        self.assertNotIn("low_recognition_confidence", quality["warnings"])
 
     def test_rejects_malformed_payload(self):
         self.assertEqual(normalize_worker_rows({"result":[]}, "easyocr", 20, 20), [])
