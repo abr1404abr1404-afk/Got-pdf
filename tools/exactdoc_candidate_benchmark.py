@@ -12,6 +12,11 @@ from pathlib import Path
 import pymupdf
 from docx import Document
 
+try:
+    from rapidfuzz.distance import Levenshtein
+except ImportError:
+    Levenshtein = None
+
 
 def normalize(value: str) -> str:
     value = unicodedata.normalize("NFC", value or "")
@@ -22,6 +27,12 @@ def normalize(value: str) -> str:
 def cer(reference: str, actual: str) -> float | None:
     left, right = normalize(reference), normalize(actual)
     if not left:
+        return None
+    if Levenshtein is not None:
+        return round(float(Levenshtein.normalized_distance(left, right)), 4)
+    # Avoid quadratic memory/time on long documents when the optional fast
+    # implementation is unavailable. Short pages still use exact Levenshtein.
+    if max(len(left), len(right)) > 5000:
         return None
     previous = list(range(len(right) + 1))
     for i, a in enumerate(left, 1):
@@ -109,7 +120,7 @@ def run(source_path: Path, output_dir: Path) -> dict:
             "source_pages": page_count,
             "output_bytes": docx_path.stat().st_size,
             "editable_characters": len(extracted),
-            "reading_sequence_cer": text_error,
+            "reading_sequence_cer": text_error,\n            "cer_metric": "rapidfuzz_levenshtein" if Levenshtein is not None else "exact_levenshtein_short_documents_only",
             "render": render_report,
             "production_eligible": False,
             "note": "Experimental only; exactdoc documents partial RTL support and does not process scans.",
