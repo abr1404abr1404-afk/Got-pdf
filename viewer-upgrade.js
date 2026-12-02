@@ -35,6 +35,16 @@
       if (error && error.name === "AbortError") return;
       console.warn("Save picker unavailable; using browser download:", error);
     }
+    // Keep the normal browser flow consistent: offer a ready sheet with a native
+    // download anchor so Safari, Chrome and Firefox can save without a host bridge.
+    if (typeof window.showReady === "function") {
+      window.showReady(name, bytes, mime);
+      if (!$("rdm")?.classList.contains("on")) {
+        throw new Error("تعذّر إظهار نافذة تنزيل الملف.");
+      }
+      return;
+    }
+    // Defensive fallback for pages where the editor's ready sheet is unavailable.
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
