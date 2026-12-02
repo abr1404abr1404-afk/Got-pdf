@@ -2391,9 +2391,9 @@ async function fitPage(){
   const visible=cards.findIndex(card=>{const r=card.getBoundingClientRect();return r.bottom>0&&r.top<innerHeight});
   const pg=pages[Math.max(0,visible)];
   const page=await docs[pg.d].pdf.getPage(pg.i),v=page.getViewport({scale:1,rotation:(pg.nat+pg.rot)%360});
-  const headerHeight=$("main").getBoundingClientRect().top;
+  const headerHeight=document.querySelector("header")?.getBoundingClientRect().height||100;
   const availableWidth=Math.max(240,innerWidth-32);
-  const availableHeight=Math.max(260,innerHeight-headerHeight-132);
+  const availableHeight=Math.max(260,innerHeight-headerHeight-116);
   zoom=Math.min(3,Math.max(.4,Math.min(availableWidth/v.width,availableHeight/v.height)));
   render();
 }
