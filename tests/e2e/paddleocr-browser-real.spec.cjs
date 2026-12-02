@@ -123,6 +123,9 @@ function band(cer) {
       if (sample.mustUsePaddle && !paddleUsed) {
         throw new Error("The printed Arabic sample did not use the Paddle model: " + JSON.stringify(result));
       }
+      if (sample.mustUsePaddle && (cer === null || cer > 0.20)) {
+        throw new Error("PaddleOCR failed the printed-Arabic quality gate (CER must be <= 0.20): " + JSON.stringify(result));
+      }
     }
     const report = {
       status: "completed",
