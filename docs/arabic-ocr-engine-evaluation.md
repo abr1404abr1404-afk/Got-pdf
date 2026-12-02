@@ -39,3 +39,38 @@ The alternate-threshold Tesseract retry is disabled by default (`OCR_QUALITY_RET
 ## PDF-to-Word candidates
 
 The existing native-layout route and pdf2docx route remain the supported candidates. exactdoc is an optional experimental converter for born-digital PDFs only: its current project documentation says RTL support is partial and scans without a text layer are refused. It must be measured against Arabic files and rendered page-by-page before it can influence routing. Do not use it for scanned PDFs or assume its output is production-ready.
+
+
+## Nuqta Arabic-specialist worker (optional production route)
+
+The paired evaluation in this repository found Nuqta substantially stronger than
+Tesseract on the small decorative-Arabic and handwritten subsets, but slower.
+It must therefore run as a separately hosted specialist, not inside the small
+Render API process.
+
+Deploy `nuqta_worker.py` as a private HTTPS FastAPI service using
+`requirements-nuqta-worker.txt`. Set these worker environment variables:
+
+- `NUQTA_MODEL=nuqta-0.8b` (start with the smaller model; evaluate the larger
+  model separately on suitable hardware)
+- `NUQTA_WORKER_API_KEY=<a long random secret>`
+
+Then set the Got-pdf Render service variables:
+
+- `NUQTA_OCR_URL=https://<your-private-worker-host>`
+- `NUQTA_OCR_API_KEY=<the same secret>`
+- `NUQTA_OCR_ALL_PAGES=false` (recommended; set true only for a controlled
+  benchmark because it increases latency and compute cost)
+
+With the default setting, the API calls Nuqta for Arabic pages with no primary
+text, low Tesseract confidence, or a difficult/sparse layout. It compares the
+Nuqta candidate with the independent primary OCR candidate and preserves the
+existing review signal when engines disagree. The worker returns line boxes
+when the optional Nuqta layout API is available; otherwise it falls back to a
+page-level text box, which is useful for text recovery but less precise for
+editing overlays.
+
+Do not mark Nuqta available until `/api/health` responds successfully and a
+real Arabic test image returns non-empty lines. Run the same paired ground-truth
+benchmark before making it the default for all pages. Never describe the
+heuristic candidate score as OCR accuracy.
