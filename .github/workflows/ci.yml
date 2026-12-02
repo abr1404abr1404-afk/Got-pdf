@@ -4,11 +4,12 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, "fix/**", "chore/**", "feature/**"]
+    branches: [main]
 
 jobs:
   syntax-and-ocr-order:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
