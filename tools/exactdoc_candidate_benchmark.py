@@ -29,7 +29,7 @@ def cer(reference: str, actual: str) -> float | None:
     if not left:
         return None
     if Levenshtein is not None:
-        return round(float(Levenshtein.normalized_distance(left, right)), 4)
+        return round(float(Levenshtein.distance(left, right) / len(left)), 4)
     # Avoid quadratic memory/time on long documents when the optional fast
     # implementation is unavailable. Short pages still use exact Levenshtein.
     if max(len(left), len(right)) > 5000:
