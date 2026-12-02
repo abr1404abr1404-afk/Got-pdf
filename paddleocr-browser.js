@@ -31,7 +31,7 @@
     if (typeof window.__ALFALQI_PADDLEOCR_FACTORY__ === "function") {
       return window.__ALFALQI_PADDLEOCR_FACTORY__(options);
     }
-    if (!sdkPromise) sdkPromise = import(SDK_URL);
+    if (!sdkPromise) sdkPromise = import(SDK_URL).catch(error => { sdkPromise = null; throw error; });
     const sdk = await sdkPromise;
     if (!sdk || !sdk.PaddleOCR || typeof sdk.PaddleOCR.create !== "function") {
       throw new Error("لم يتم العثور على واجهة PaddleOCR.js الرسمية.");
