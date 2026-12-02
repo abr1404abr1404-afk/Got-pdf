@@ -669,6 +669,7 @@ window.imgOcr=async function(pg,lang,auto,engine){
   if(window.ocrBusy)return toast("يوجد تحليل جارٍ، انتظر حتى ينتهي.");
   window.ocrBusy=true;
   const requestedEngine=engine==="paddle"?"paddle":engine==="tesseract"?"tesseract":"auto";
+  window.__ALFALQI_LAST_OCR_ENGINE="";
   window.__ALFALQI_LAST_OCR_ENGINE_ERROR="";
   try{
     toast("جارٍ تجهيز الصفحة وقراءة النص… تتم المعالجة محليًا على جهازك.");
