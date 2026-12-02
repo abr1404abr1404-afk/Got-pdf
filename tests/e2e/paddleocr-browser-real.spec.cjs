@@ -9,8 +9,8 @@ const timeout = 240000;
 
 function normalize(value) {
   return String(value || "").normalize("NFC")
-    .replace(/[\\u064B-\\u065F\\u0670\\u0640]/g, "")
-    .replace(/\\s+/g, "");
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/\s+/g, "");
 }
 function editDistance(a, b) {
   let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -86,7 +86,7 @@ function band(cer) {
       await page.locator("#focr").setInputFiles(path.join(fixtureDir, sample.image));
       await page.locator(".wrap").first().waitFor({ state: "visible", timeout: 90000 });
       await page.locator('.bar select[aria-label="محرك OCR"]').last().selectOption("paddle");
-      await page.getByRole("button", { name: /إعادة تحليل النص|OCR \\/ تحليل النص/ }).first().click();
+      await page.getByRole("button", { name: /إعادة تحليل النص|OCR \/ تحليل النص/ }).first().click();
       const reviewButton = page.getByRole("button", { name: "مراجعة النص" }).first();
       const reviewVisible = await reviewButton.waitFor({ state: "visible", timeout }).then(() => true).catch(() => false);
       const state = await page.evaluate(() => ({
