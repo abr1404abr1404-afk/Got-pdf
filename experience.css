@@ -787,3 +787,21 @@ header .hr2,
     font-size: .74rem !important;
   }
 }
+
+
+/* Seven-category desktop ribbon: consistent icon + Arabic label, with visible focus. */
+.hybrid-tab{display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
+.hybrid-tab .ic{width:17px;height:17px;stroke:currentColor;stroke-width:1.8}
+.hybrid-tab[aria-selected="true"]{font-weight:700}
+.hybrid-tab:focus-visible{outline:3px solid color-mix(in srgb,var(--acc) 55%,transparent);outline-offset:2px}
+.hybrid-panel:focus-visible{outline:2px solid color-mix(in srgb,var(--acc) 42%,transparent);outline-offset:-3px}
+@media(max-width:640px){
+  .hybrid-tabs{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px!important}
+  .hybrid-tab{min-width:0!important;min-height:43px!important;padding:5px 4px!important;gap:4px!important;font-size:.76rem!important;white-space:normal!important}
+  .hybrid-tab .ic{width:16px;height:16px}
+  .hybrid-tab span{overflow-wrap:anywhere}
+}
+@media(max-width:380px){
+  .hybrid-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .hybrid-tab{font-size:.7rem!important}
+}
