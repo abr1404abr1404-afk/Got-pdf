@@ -78,10 +78,6 @@ class OcrEngineSelectionTests(unittest.TestCase):
         self.assertEqual(report["nuqta"]["role"], "arabic_specialist_remote_candidate")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class NuqtaRoutingTests(unittest.TestCase):
     def test_nuqta_only_runs_for_configured_arabic_recovery(self):
         from ocr_routing import should_route_nuqta
@@ -96,3 +92,7 @@ class NuqtaRoutingTests(unittest.TestCase):
         from ocr_routing import should_route_nuqta
         self.assertTrue(should_route_nuqta("ara", True, True, True, 95))
         self.assertFalse(should_route_nuqta("ara", False, True, True, 95))
+
+
+if __name__ == "__main__":
+    unittest.main()
