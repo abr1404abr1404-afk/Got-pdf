@@ -126,6 +126,7 @@ def engine_capability_report(statuses: dict[str, dict[str, Any]]) -> dict[str, d
     known_roles = {
         "tesseract": "production_default",
         "paddleocr": "optional_hybrid_candidate",
+        "nuqta": "arabic_specialist_remote_candidate",
         "surya": "optional_remote_candidate",
         "easyocr": "optional_remote_candidate",
         "paddleocr_vl": "advanced_layout_analysis",
