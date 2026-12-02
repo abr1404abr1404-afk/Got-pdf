@@ -182,7 +182,8 @@ const failures = [];
       await handwritingReviewButton.click();
       const handwritingPersisted=await handwritingPage.locator("#ocrReviewText").inputValue();
       if(!handwritingPersisted.includes("[HANDWRITING-EDIT-VERIFIED]")) throw new Error("Handwritten OCR review edit did not persist");
-      results.push({case:"authentic_handwritten_arabic_manuscript_ocr_review_edit",status:"passed",
+      results.push({case:"authentic_handwritten_arabic_manuscript_ocr_review_edit",
+        status:handwritingCer>0.20?"quality_warning":"passed",
         source:"Muharaf public handwritten Arabic manuscript dataset",
         reference_chars:handwritingReference.length,extracted_chars:handwrittenExtract.length,
         arabic_chars:(handwrittenExtract.match(/[\\u0600-\\u06ff]/g)||[]).length,
