@@ -3,7 +3,9 @@
 These tests mock the Supabase HTTP boundary; they do not consume real quota or call paid AI APIs.
 """
 import ast
+import os
 import pathlib
+import runpy
 import unittest
 from unittest.mock import patch
 
@@ -253,6 +255,36 @@ class AssistantBudgetTests(unittest.IsolatedAsyncioTestCase):
     def test_frontend_rejects_whitespace_in_personal_key(self):
         frontend = pathlib.Path("index.html").read_text(encoding="utf-8")
         self.assertIn(r"/\s/.test(key)", frontend)
+
+    def test_isolated_integration_runner_refuses_production_project(self):
+        runner = runpy.run_path("tests/integration/test_supabase_assistant_budget.py")
+        with patch.dict(os.environ, {
+            "SUPABASE_TEST_URL": "https://ieazejttpxhhxcyqblak.supabase.co",
+            "SUPABASE_TEST_PROJECT_REF": "ieazejttpxhhxcyqblak",
+            "SUPABASE_TEST_ANON_KEY": "test-only",
+        }, clear=True):
+            with self.assertRaises(SystemExit):
+                runner["configuration"]()
+
+    def test_isolated_integration_runner_requires_exact_project_confirmation(self):
+        runner = runpy.run_path("tests/integration/test_supabase_assistant_budget.py")
+        with patch.dict(os.environ, {
+            "SUPABASE_TEST_URL": "https://disposable-project.supabase.co",
+            "SUPABASE_TEST_PROJECT_REF": "different-project",
+            "SUPABASE_TEST_ANON_KEY": "test-only",
+        }, clear=True):
+            with self.assertRaises(SystemExit):
+                runner["configuration"]()
+
+    def test_isolated_integration_runner_accepts_only_confirmed_test_project(self):
+        runner = runpy.run_path("tests/integration/test_supabase_assistant_budget.py")
+        expected = ("https://disposable-project.supabase.co", "test-only")
+        with patch.dict(os.environ, {
+            "SUPABASE_TEST_URL": expected[0],
+            "SUPABASE_TEST_PROJECT_REF": "disposable-project",
+            "SUPABASE_TEST_ANON_KEY": expected[1],
+        }, clear=True):
+            self.assertEqual(runner["configuration"](), expected)
 
     def test_sql_migration_enforces_limits_lock_and_permissions(self):
         sql = pathlib.Path(
