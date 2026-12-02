@@ -3073,7 +3073,7 @@ function showReady(name,bytes,mime){
   $("rdn").textContent=name+" — "+(blob.size/1048576).toFixed(2)+" MB";
   const d=$("rdd");d.href=rdUrl;d.download=name;$("rdo").href=rdUrl;
   d.onclick=async e=>{e.preventDefault();
-    try{dl??=await claude.use("downloads");if(dl){await dl.save({filename:name,data:bytes});toast("تم حفظ الملف.");return}}catch(err){}
+    try{dl??=await window.claude?.use?.("downloads");if(dl){await dl.save({filename:name,data:bytes});toast("تم حفظ الملف.");return}}catch(err){}
     try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});return}}catch(err){if(err&&err.name==="AbortError")return}
     toast("تعذّر الحفظ من هنا. افتح الموقع في Safari ثم نزّل الملف.")};
   $("rdo").onclick=e=>{e.preventDefault();const w=window.open(rdUrl,"_blank");if(!w)toast("منع المتصفح فتح الملف هنا. افتح الموقع في Safari.")};
@@ -3082,7 +3082,7 @@ function showReady(name,bytes,mime){
   sh.onclick=async()=>{try{await navigator.share({files:[file],title:name})}catch(e){if(!e||e.name!=="AbortError")toast("تعذّرت المشاركة، استخدم «تنزيل الملف».")}};
   $("rdm").classList.add("on");
 }
-async function saveFile(name,bytes,mime){mime=mime||"application/pdf";if(mime==="application/pdf"&&await requestPdfHistoryConsent()){try{await recordPdfVersion(name,bytes)}catch(e){console.warn("PDF history:",e)}}const mob=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/i.test(navigator.platform));if(!mob){try{dl??=await claude.use("downloads");if(dl){await dl.save({filename:name,data:bytes});return}}catch(e){}}showReady(name,bytes,mime)}
+async function saveFile(name,bytes,mime){mime=mime||"application/pdf";if(mime==="application/pdf"&&await requestPdfHistoryConsent()){try{await recordPdfVersion(name,bytes)}catch(e){console.warn("PDF history:",e)}}const mob=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/i.test(navigator.platform));if(!mob){try{dl??=await window.claude?.use?.("downloads");if(dl){await dl.save({filename:name,data:bytes});return}}catch(e){}}showReady(name,bytes,mime)}
 $("rdx").onclick=()=>$("rdm").classList.remove("on");
 const WM={t:"",op:.18},META={title:"",author:""};
 let pdfHistorySessionChoice=null;
