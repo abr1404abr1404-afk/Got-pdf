@@ -42,7 +42,7 @@ from document_layout import analyze_layout, attach_table_regions
 from text_style import analyze_text_style
 from image_cleanup import preview_text_removal
 from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
-from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter
+from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, should_route_nuqta
 from ocr_quality import assess_ocr_quality, should_retry_ocr_quality
 from ocr_engine_selection import select_ocr_candidate, engine_capability_report, retry_text_similarity
 from optional_ocr_workers import run_optional_ocr_worker
@@ -1854,11 +1854,10 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     if not tess_confidences:
         tess_confidences = [float(row.get("confidence", 0)) for row in tess_rows if row.get("confidence") is not None]
     tess_mean_confidence = sum(tess_confidences) / len(tess_confidences) if tess_confidences else 0.0
-    nuqta_route = bool(
-        globals().get("NUQTA_OCR_URL", "")
-        and "ara" in _lang_pair(language)[0]
-        and (globals().get("NUQTA_OCR_ALL_PAGES", False) or not tess_rows
-             or tess_mean_confidence < 72.0 or optional_route)
+    nuqta_route = should_route_nuqta(
+        language, bool(globals().get("NUQTA_OCR_URL", "")),
+        bool(globals().get("NUQTA_OCR_ALL_PAGES", False)),
+        bool(tess_rows), tess_mean_confidence, difficult_layout=optional_route,
     )
     routing["nuqta_triggered"] = nuqta_route
     routing["optional_engine_candidates"] = [
