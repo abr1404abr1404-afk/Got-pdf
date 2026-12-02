@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+import tempfile
 from pathlib import Path
 import sys
 
@@ -68,6 +69,46 @@ def summarize(rows: list[dict]) -> list[dict]:
 
 
 
+def extract_nuqta_text(result) -> str:
+    """Read Nuqta's text result without assuming a concrete dataclass type."""
+    if isinstance(result, dict):
+        value = result.get("text", "")
+    else:
+        value = getattr(result, "text", "")
+    return str(value or "").strip()
+
+class NuqtaRunner:
+    """Optional Arabic-specialist benchmark adapter; never loaded by the production API."""
+    def __init__(self, model_name: str = "nuqta-0.8b"):
+        try:
+            from nuqta import OCR
+        except ImportError as exc:
+            raise RuntimeError(
+                "Nuqta is optional. Install it in an isolated benchmark environment: "
+                "pip install nuqta-ocr"
+            ) from exc
+        self.ocr = OCR(model_name)
+        self.model_name = model_name
+
+    def recognize(self, image: np.ndarray, language: str) -> list[dict]:
+        # Full-page reading preserves context and reading order. Nuqta's line
+        # layout mode is single-column only, so no word-level boxes are invented.
+        ok, encoded = cv2.imencode(".png", image)
+        if not ok:
+            raise RuntimeError("Could not encode image for Nuqta.")
+        with tempfile.TemporaryDirectory(prefix="gotpdf-nuqta-") as temp:
+            image_path = Path(temp) / "page.png"
+            image_path.write_bytes(encoded.tobytes())
+            result = self.ocr.read(str(image_path), mode="as-written")
+        text = extract_nuqta_text(result)
+        if not text:
+            return []
+        height, width = image.shape[:2]
+        return [{
+            "text": text, "confidence": 0.0,
+            "bbox": [0, 0, int(width), int(height)],
+            "engine": "nuqta", "model": self.model_name,
+        }]
 class SuryaRunner:
     """Load Surya once and reuse its document OCR models across image variants."""
     def __init__(self):
@@ -185,7 +226,7 @@ def recommend_category_winners(rows: list[dict], minimum_samples: int = 5) -> li
     return recommendations
 
 
-def run(manifest_path: Path, engines: list[str], selected: list[str]) -> dict:
+def run(manifest_path: Path, engines: list[str], selected: list[str], nuqta_model: str = "nuqta-0.8b") -> dict:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     samples = manifest.get("samples")
     if not isinstance(samples, list) or not samples:
@@ -193,13 +234,14 @@ def run(manifest_path: Path, engines: list[str], selected: list[str]) -> dict:
     allowed_variants = {"source", "production", "clahe", "adaptive", "otsu", "sharpen"}
     if not selected or any(item not in allowed_variants for item in selected):
         raise ValueError(f"preprocessing variants must be selected from {sorted(allowed_variants)}")
-    if not engines or any(item not in {"tesseract", "paddleocr", "surya"} for item in engines):
-        raise ValueError("engines must contain tesseract, paddleocr, and/or surya")
+    if not engines or any(item not in {"tesseract", "paddleocr", "surya", "nuqta"} for item in engines):
+        raise ValueError("engines must contain tesseract, paddleocr, surya, and/or nuqta")
 
     import main as ocr
 
     rows = []
     surya_runner = None
+    nuqta_runner = None
     for sample in samples:
         sample_id = str(sample.get("id") or sample.get("image") or "sample")
         image_path = (manifest_path.parent / sample["image"]).resolve()
@@ -221,10 +263,15 @@ def run(manifest_path: Path, engines: list[str], selected: list[str]) -> dict:
                         lines, error = ocr._tesseract(variants[variant], language, psm)
                     elif engine == "paddleocr":
                         lines, error = ocr._paddle(variants[variant], language)
-                    else:
+                    elif engine == "surya":
                         if surya_runner is None:
                             surya_runner = SuryaRunner()
                         lines = surya_runner.recognize(variants[variant], language)
+                        error = None
+                    else:
+                        if nuqta_runner is None:
+                            nuqta_runner = NuqtaRunner(nuqta_model)
+                        lines = nuqta_runner.recognize(variants[variant], language)
                         error = None
                     prediction = _extract_text(ocr._reading_order(lines))
                 except Exception as exc:
@@ -264,12 +311,14 @@ def main() -> int:
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=Path("benchmarks/preprocessing-report.json"))
     parser.add_argument("--engines", default="tesseract,paddleocr")
+    parser.add_argument("--nuqta-model", default="nuqta-0.8b", choices=("nuqta-0.8b", "nuqta-4b"))
     parser.add_argument("--preprocessing", default="source,production,clahe,adaptive,otsu,sharpen")
     args = parser.parse_args()
     report = run(
         args.manifest,
         [value.strip() for value in args.engines.split(",") if value.strip()],
         [value.strip() for value in args.preprocessing.split(",") if value.strip()],
+        nuqta_model=args.nuqta_model,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
