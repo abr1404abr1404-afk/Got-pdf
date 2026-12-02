@@ -72,6 +72,8 @@ jobs:
           exit 1
       - name: Test PaddleOCR browser adapter and engine selection with a local mock
         run: node tests/e2e/paddleocr-browser.spec.cjs
+      - name: Benchmark the real PaddleOCR.js Arabic model on a public legal scan
+        run: node tests/e2e/paddleocr-browser-real.spec.cjs
       - name: Audit every visible enabled button and exercise core actions
         run: node tests/e2e/button-audit.spec.cjs
       - name: Test real PDF form autofill, flattening, and saved download
@@ -92,6 +94,7 @@ jobs:
           path: |
             browser-ocr-e2e-results.json
             paddleocr-browser-e2e-results.json
+            paddleocr-browser-real-results.json
             infographic-ocr-e2e-results.json
             tests/e2e/artifacts/infographic-before-edit.png
             tests/e2e/artifacts/infographic-after-edit.png
