@@ -692,7 +692,7 @@ window.imgOcr=async function(pg,lang,auto){
     const configuredOcrBase=window.ALFALQI_OCR_API_BASE;
     let apiBase="";
     if(typeof configuredOcrBase==="string"&&configuredOcrBase.trim()){
-      try{const endpoint=new URL(configuredOcrBase.trim());if(endpoint.protocol==="https:"&&endpoint.pathname==="/"&&!endpoint.search&&!endpoint.hash)apiBase=endpoint.origin;}
+      try{const endpoint=new URL(configuredOcrBase.trim());const secure=endpoint.protocol==="https:";const localHttp=endpoint.protocol==="http:"&&["127.0.0.1","localhost"].includes(endpoint.hostname);if((secure||localHttp)&&endpoint.pathname==="/"&&!endpoint.search&&!endpoint.hash)apiBase=endpoint.origin;}
       catch(error){console.warn("Invalid OCR API endpoint; using local browser OCR instead.",error)}
     }
     if(configuredOcrBase&&!apiBase)console.warn("ALFALQI_OCR_API_BASE must be a valid HTTPS origin; using local browser OCR instead.");
