@@ -59,7 +59,15 @@ class FakeAsyncClient:
 
 class FakeAuthAsyncClient:
     def __init__(self, response=None, error=None):
-        self.response = response or httpx.Response(200, json={"id": "test-user"})
+        self.response = response or httpx.Response(
+            200,
+            json={"id": "test-user"},
+            request=httpx.Request("GET", "https://example.supabase.co/auth/v1/user"),
+        )
+        if self.response.request is None:
+            self.response.request = httpx.Request(
+                "GET", "https://example.supabase.co/auth/v1/user"
+            )
         self.error = error
         self.calls = []
 
