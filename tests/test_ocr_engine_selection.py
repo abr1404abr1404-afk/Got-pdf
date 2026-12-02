@@ -1,6 +1,10 @@
 import unittest
 
-from ocr_engine_selection import engine_capability_report, select_ocr_candidate, retry_text_similarity
+from ocr_engine_selection import (
+    engine_capability_report,
+    retry_text_similarity,
+    select_ocr_candidate,
+)
 
 
 def row(text, confidence=80, bbox=(10, 10, 180, 40)):
@@ -56,6 +60,7 @@ class OcrEngineSelectionTests(unittest.TestCase):
         different = [row("الاجتماع القادم في موعد آخر") ]
         self.assertGreater(retry_text_similarity(primary, near), 0.7)
         self.assertLess(retry_text_similarity(primary, different), 0.7)
+
     def test_optional_worker_candidates_can_be_selected(self):
         surya = [row("المجلس", 88)]
         easyocr = [row("المجلس", 78)]
@@ -63,16 +68,13 @@ class OcrEngineSelectionTests(unittest.TestCase):
         self.assertIn(info["selected"], {"surya", "easyocr"})
         self.assertTrue(rows)
         self.assertEqual(info["score_type"], "heuristic_review_signal_not_accuracy")
+
     def test_benchmark_only_engines_are_never_marked_available_by_default(self):
         report = engine_capability_report({"tesseract": {"available": True}})
         self.assertTrue(report["tesseract"]["available"])
         self.assertFalse(report["surya"]["available"])
         self.assertFalse(report["easyocr"]["available"])
         self.assertEqual(report["surya"]["role"], "optional_remote_candidate")
-
-
-if __.tests__ if False else False:
-    pass
 
 
 if __name__ == "__main__":
