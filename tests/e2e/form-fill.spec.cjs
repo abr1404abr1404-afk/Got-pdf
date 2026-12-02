@@ -8,9 +8,16 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      acceptDownloads: true,
+      // Force the documented browser save-sheet path instead of the ChatGPT
+      // host-only downloads bridge, which is unavailable in CI.
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+    });
     const page = await context.newPage();
     page.setDefaultTimeout(60000);
+    page.on("dialog", dialog => dialog.dismiss());
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
 
