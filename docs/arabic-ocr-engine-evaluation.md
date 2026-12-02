@@ -22,6 +22,10 @@ For the larger model, use `--nuqta-model nuqta-4b` only on a machine with suitab
 
 Nuqta's full-page text result is represented as one page-sized region for text scoring only. The optional `nuqta-lines` benchmark uses the documented `read_lines` API to measure line-level boxes in original-page coordinates. That mode is limited to single-column pages, has no word-level boxes, and may lose roughly 1.7 points of word accuracy compared with full-page reading; it is never routed to multi-column pages or used as a production default.
 
+## Production retry policy
+
+The alternate-threshold Tesseract retry is disabled by default (`OCR_QUALITY_RETRY_ENABLED=false`). In the paired 15-sample Arabic evaluation it attempted five retries, accepted none, and did not change mean CER/WER while increasing mean runtime. Keep it disabled unless a new representative benchmark demonstrates a measurable accuracy gain that justifies the added latency. It can be re-enabled temporarily with `OCR_QUALITY_RETRY_ENABLED=true` for controlled comparison.
+
 ## Acceptance rules
 
 - Compare every engine on the same source images and ground-truth transcriptions.
