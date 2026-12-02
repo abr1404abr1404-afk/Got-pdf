@@ -44,7 +44,7 @@ from image_cleanup import preview_text_removal
 from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
 from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter
 from ocr_quality import assess_ocr_quality, should_retry_ocr_quality
-from ocr_engine_selection import select_ocr_candidate, engine_capability_report
+from ocr_engine_selection import select_ocr_candidate, engine_capability_report, retry_text_similarity
 from optional_ocr_workers import run_optional_ocr_worker
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
@@ -1871,6 +1871,12 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     )
     used = "hybrid" if engine_selection["selected"] == "ensemble" else engine_selection["selected"]
     quality_assessment = assess_ocr_quality(merged, w, h, expected_arabic=expected_arabic)
+    if engine_selection.get("review_recommended"):
+        quality_assessment["review_recommended"] = True
+        if engine_selection.get("outlier_engines"):
+            quality_assessment["warnings"].append("engine_consensus_outlier")
+        elif engine_selection.get("agreement") is not None:
+            quality_assessment["warnings"].append("engine_disagreement")
     quality_retry = {"attempted": False, "accepted": False, "reason": "not_needed"}
     # One bounded alternate-threshold pass only when the first result is weak.
     # Never retry a timed-out page or explicit Paddle-only request.
@@ -1892,12 +1898,18 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
                 retry_quality = assess_ocr_quality(
                     retry_merged, w, h, expected_arabic=expected_arabic
                 )
-                if retry_quality["score"] > quality_assessment["score"]:
+                similarity = retry_text_similarity(merged, retry_merged)
+                quality_retry["text_similarity"] = similarity
+                if similarity < 0.70:
+                    quality_retry["reason"] = "material_text_disagreement_requires_review"
+                    quality_assessment["review_recommended"] = True
+                    quality_assessment["warnings"].append("retry_text_disagreement")
+                elif retry_quality["score"] > quality_assessment["score"]:
                     merged = retry_merged
                     quality_assessment = retry_quality
                     used = "hybrid+quality-retry" if paddle_rows else "tesseract+quality-retry"
                     quality_retry["accepted"] = True
-                    quality_retry["reason"] = "higher_heuristic_score"
+                    quality_retry["reason"] = "higher_heuristic_score_with_text_agreement"
                 else:
                     quality_retry["reason"] = "candidate_not_better"
             elif retry_error:
@@ -1940,6 +1952,19 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     quality_assessment = assess_ocr_quality(
         merged, w, h, expected_arabic=expected_arabic
     )
+    if engine_selection.get("review_recommended"):
+        quality_assessment["review_recommended"] = True
+        warning = (
+            "engine_consensus_outlier"
+            if engine_selection.get("outlier_engines")
+            else "engine_disagreement"
+        )
+        if warning not in quality_assessment["warnings"]:
+            quality_assessment["warnings"].append(warning)
+    if quality_retry.get("reason") == "material_text_disagreement_requires_review":
+        quality_assessment["review_recommended"] = True
+        if "retry_text_disagreement" not in quality_assessment["warnings"]:
+            quality_assessment["warnings"].append("retry_text_disagreement")
     return {
         "engine": used,
         "image_width": w,
