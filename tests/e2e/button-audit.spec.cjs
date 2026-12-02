@@ -25,7 +25,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
       Object.defineProperty(window, "__gotPdfClickRegistry", { value: registry });
       Object.defineProperty(window, "claude", {
         configurable: true, writable: true,
-        value: { use: async () => null }
+        value: { use: async () => ({ save: async () => { throw new Error("host download bridge intentionally unavailable in browser test"); } }) }
       });
       const original = EventTarget.prototype.addEventListener;
       EventTarget.prototype.addEventListener = function(type, listener, options) {
@@ -167,6 +167,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
         saveDisabled: document.querySelector("#save")?.disabled,
         modalClasses: document.querySelector("#rdm")?.className || "",
         savePipeline: window.__saveDiagnostics || null,
+        browserEnvironment: { userAgent: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints, hostBridgePresent: typeof window.claude?.use === "function" },
         pageText: (document.body.innerText || "").slice(-1200)
       }));
       fs.writeFileSync("button-audit-results.json", JSON.stringify({
