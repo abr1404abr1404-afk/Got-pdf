@@ -71,7 +71,7 @@ jobs:
 
 
   browser-paddleocr:
-    if: github.event_name == 'pull_request' && github.head_ref == 'feature/free-browser-paddleocr'
+    if: (github.event_name == 'pull_request' && github.head_ref == 'feature/free-browser-paddleocr') || (github.event_name == 'push' && github.ref_name == 'feature/free-browser-paddleocr')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
