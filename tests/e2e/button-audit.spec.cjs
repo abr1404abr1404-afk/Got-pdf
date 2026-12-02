@@ -26,6 +26,14 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
       try { delete window.claude; } catch (_) {
         Object.defineProperty(window, "claude", { configurable: true, value: undefined });
       }
+      // Chromium exposes the File System Access API on localhost even in
+      // headless CI. Its native picker can reject/cancel without showing the
+      // editor's ready sheet, so disable it here to exercise the browser
+      // download fallback deterministically.
+      Object.defineProperty(window, "showSaveFilePicker", {
+        configurable: true,
+        value: undefined
+      });
       const registry = new WeakMap();
       Object.defineProperty(window, "__gotPdfClickRegistry", { value: registry });
       const original = EventTarget.prototype.addEventListener;
