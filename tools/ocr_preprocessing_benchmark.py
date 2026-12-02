@@ -77,6 +77,31 @@ def extract_nuqta_text(result) -> str:
         value = getattr(result, "text", "")
     return str(value or "").strip()
 
+
+def extract_nuqta_lines(result) -> list[dict]:
+    """Convert Nuqta's documented line-level geometry into OCR rows."""
+    pages = result.get("pages", []) if isinstance(result, dict) else getattr(result, "pages", [])
+    rows = []
+    for page in pages or []:
+        lines = page.get("lines", []) if isinstance(page, dict) else getattr(page, "lines", [])
+        for line in lines or []:
+            if isinstance(line, dict):
+                text = str(line.get("text", "") or "").strip()
+                bbox = line.get("bbox")
+            else:
+                text = str(getattr(line, "text", "") or "").strip()
+                bbox = getattr(line, "bbox", None)
+            if not text or bbox is None or len(bbox) != 4:
+                continue
+            rows.append({
+                "text": text,
+                "confidence": 0.0,
+                "confidence_available": False,
+                "bbox": [int(round(float(value))) for value in bbox],
+                "engine": "nuqta-lines",
+            })
+    return rows
+
 class NuqtaRunner:
     """Optional Arabic-specialist benchmark adapter; never loaded by the production API."""
     def __init__(self, model_name: str = "nuqta-0.8b"):
@@ -109,6 +134,24 @@ class NuqtaRunner:
             "bbox": [0, 0, int(width), int(height)],
             "engine": "nuqta", "model": self.model_name,
         }]
+
+    def recognize_lines(self, image: np.ndarray, language: str) -> list[dict]:
+        """Use Nuqta's optional single-column line layout and original-page boxes."""
+        try:
+            from nuqta import read_lines
+        except ImportError as exc:
+            raise RuntimeError(
+                "Nuqta line boxes require the optional layout extra: pip install 'nuqta-ocr[layout]'"
+            ) from exc
+        ok, encoded = cv2.imencode(".png", image)
+        if not ok:
+            raise RuntimeError("Could not encode image for Nuqta line OCR.")
+        with tempfile.TemporaryDirectory(prefix="gotpdf-nuqta-lines-") as temp:
+            image_path = Path(temp) / "page.png"
+            image_path.write_bytes(encoded.tobytes())
+            result = read_lines(self.ocr, [str(image_path)])[0]
+        return extract_nuqta_lines(result)
+
 class SuryaRunner:
     """Load Surya once and reuse its document OCR models across image variants."""
     def __init__(self):
@@ -234,8 +277,8 @@ def run(manifest_path: Path, engines: list[str], selected: list[str], nuqta_mode
     allowed_variants = {"source", "production", "clahe", "adaptive", "otsu", "sharpen"}
     if not selected or any(item not in allowed_variants for item in selected):
         raise ValueError(f"preprocessing variants must be selected from {sorted(allowed_variants)}")
-    if not engines or any(item not in {"tesseract", "paddleocr", "surya", "nuqta"} for item in engines):
-        raise ValueError("engines must contain tesseract, paddleocr, surya, and/or nuqta")
+    if not engines or any(item not in {"tesseract", "paddleocr", "surya", "nuqta", "nuqta-lines"} for item in engines):
+        raise ValueError("engines must contain tesseract, paddleocr, surya, nuqta, and/or nuqta-lines")
 
     import main as ocr
 
@@ -268,10 +311,13 @@ def run(manifest_path: Path, engines: list[str], selected: list[str], nuqta_mode
                             surya_runner = SuryaRunner()
                         lines = surya_runner.recognize(variants[variant], language)
                         error = None
-                    else:
+                    elif engine in {"nuqta", "nuqta-lines"}:
                         if nuqta_runner is None:
                             nuqta_runner = NuqtaRunner(nuqta_model)
-                        lines = nuqta_runner.recognize(variants[variant], language)
+                        if engine == "nuqta-lines":
+                            lines = nuqta_runner.recognize_lines(variants[variant], language)
+                        else:
+                            lines = nuqta_runner.recognize(variants[variant], language)
                         error = None
                     prediction = _extract_text(ocr._reading_order(lines))
                 except Exception as exc:
