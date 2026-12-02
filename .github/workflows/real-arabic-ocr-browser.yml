@@ -5,6 +5,12 @@ on:
     paths:
       - "index.html"
       - "main.py"
+      - "ocr_quality.py"
+      - "ocr_engine_selection.py"
+      - "ocr_routing.py"
+      - "optional_ocr_workers.py"
+      - "tests/test_ocr_quality.py"
+      - "tests/test_ocr_engine_selection.py"
       - "paddle-worker/**"
       - "paddle_vl_client.py"
       - "pdf_to_docx.py"
