@@ -1,13 +1,6 @@
 name: Optional Nuqta Arabic OCR candidate benchmark
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "tools/ocr_preprocessing_benchmark.py"
-      - "tests/test_ocr_preprocessing_benchmark.py"
-      - "requirements-ocr-experiments.txt"
-      - ".github/workflows/nuqta-ocr-candidate.yml"
   push:
     branches: [main]
     paths:
