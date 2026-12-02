@@ -93,7 +93,13 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     if(afterPageKeys[0]!==beforePageKeys[1]||afterPageKeys[1]!==beforePageKeys[0]) {
       throw new Error("Touch page reordering did not swap the intended pages: "+JSON.stringify({beforePageKeys:beforePageKeys.slice(0,3),afterPageKeys:afterPageKeys.slice(0,3)}));
     }
+    // The thumbnail drawer is a full-height overlay above the viewer dock.
+    // Close it before testing dock controls; otherwise Playwright correctly
+    // reports the select as obscured even though the dock itself is healthy.
+    await page.locator("#thumbsClose").click();
+    await page.locator("#thumbsPanel").waitFor({state:"hidden"});
     const fitMode=page.locator(".pdf-viewer-dock .dock-fit");
+    await fitMode.waitFor({state:"visible"});
     await fitMode.selectOption("page");
     await page.waitForTimeout(250);
     await fitMode.selectOption("actual");
