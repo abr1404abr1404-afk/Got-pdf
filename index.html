@@ -2383,7 +2383,7 @@ async function load(files,recordHistory=true){
 async function fitW(){
   const pg=pages[0];if(!pg){render();return}
   const p=await docs[pg.d].pdf.getPage(pg.i),v=p.getViewport({scale:1,rotation:(pg.nat+pg.rot)%360});
-  zoom=Math.min(3,Math.max(.4,(innerWidth-28)/v.width));render();
+  zoomTo(Math.min(3,Math.max(.4,(innerWidth-28)/v.width)));
 }
 async function fitPage(){
   if(!pages.length){render();return}
@@ -2394,14 +2394,12 @@ async function fitPage(){
   const headerHeight=document.querySelector("header")?.getBoundingClientRect().height||100;
   const availableWidth=Math.max(240,innerWidth-32);
   const availableHeight=Math.max(260,innerHeight-headerHeight-116);
-  zoom=Math.min(3,Math.max(.4,Math.min(availableWidth/v.width,availableHeight/v.height)));
-  render();
+  zoomTo(Math.min(3,Math.max(.4,Math.min(availableWidth/v.width,availableHeight/v.height))));
 }
 function setViewerZoom(percent){
   const value=Number(percent);
   if(!Number.isFinite(value))return;
-  zoom=Math.min(3,Math.max(.4,value/100));
-  render();
+  zoomTo(Math.min(3,Math.max(.4,value/100)));
 }
 window.AlfalqiViewer={
   fitWidth:fitW,fitPage,actualSize:()=>setViewerZoom(100),
