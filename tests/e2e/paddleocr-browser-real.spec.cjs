@@ -86,7 +86,9 @@ function band(cer) {
       await page.locator("#focr").setInputFiles(path.join(fixtureDir, sample.image));
       await page.locator(".wrap").first().waitFor({ state: "visible", timeout: 90000 });
       await page.locator('.bar select[aria-label="محرك OCR"]').last().selectOption("paddle");
-      await page.getByRole("button", { name: /إعادة تحليل النص|OCR \/ تحليل النص/ }).first().click();
+      const engineSelect = page.locator('.bar select[aria-label="محرك OCR"]').last();
+      const toolbar = engineSelect.locator("xpath=..");
+      await toolbar.getByRole("button", { name: /إعادة تحليل النص|OCR \/ تحليل النص/ }).click();
       const reviewButton = page.getByRole("button", { name: "مراجعة النص" }).first();
       const reviewVisible = await reviewButton.waitFor({ state: "visible", timeout }).then(() => true).catch(() => false);
       const state = await page.evaluate(() => ({
