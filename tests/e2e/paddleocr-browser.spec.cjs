@@ -26,13 +26,11 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-page
           isInitialized: () => true,
           recognize: async canvas => ({
             confidence: 0.98,
-            // Deliberately provide the logical reading sequence with descending x positions.
-            // The adapter must preserve the OCR engine's line order instead of re-sorting by geometry.
+            // Simulate the Arabic recognizer's visual-order output. The adapter
+            // must restore logical Unicode order without breaking graphemes.
             lines: [[
-              { text: "اختبار محرك PaddleOCR", confidence: 0.98,
-                box: { x: 280, y: 30, width: 160, height: 48 } },
-              { text: "العربي", confidence: 0.98,
-                box: { x: 24, y: 30, width: 90, height: 48 } }
+              { text: "يبرعلا ROCOelddaP كرحم رابتخا", confidence: 0.98,
+                box: { x: 24, y: 30, width: 420, height: 48 } }
             ]]
           })
         };
