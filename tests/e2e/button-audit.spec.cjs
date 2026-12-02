@@ -21,6 +21,16 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
 
     // Observe listeners installed by the application without changing their behavior.
     await page.addInitScript(() => {
+      // Isolate browser CI from any host-provided downloads bridge.
+      // The regular browser save sheet must be exercised in this test.
+      try {
+        Object.defineProperty(window, "claude", {
+          configurable: true,
+          value: { use: async () => { throw new Error("Host downloads bridge disabled in browser CI"); } }
+        });
+      } catch (_) {
+        window.claude = { use: async () => { throw new Error("Host downloads bridge disabled in browser CI"); } };
+      }
       const registry = new WeakMap();
       Object.defineProperty(window, "__gotPdfClickRegistry", { value: registry });
       Object.defineProperty(window, "claude", {
