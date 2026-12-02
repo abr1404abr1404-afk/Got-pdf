@@ -12,7 +12,8 @@ from typing import Any
 
 def _normalize(text: str) -> str:
     value = re.sub(r"\s+", "", str(text or ""))
-    return value.replace("ـ", "")
+    value = value.replace("ـ", "")
+    return re.sub(r"[\\u064b-\\u065f\\u0670]", "", value)
 
 
 def _candidate_text(rows: list[dict[str, Any]]) -> str:
@@ -57,12 +58,28 @@ def select_ocr_candidate(candidates: dict[str, list[dict[str, Any]]],
         name: _candidate_signal(rows, width, height, expected_arabic)
         for name, rows in usable.items()
     }
-    agreement = None
-    independent = [name for name in ("tesseract", "paddleocr") if name in usable]
-    if len(independent) == 2:
-        left, right = (_normalize(_candidate_text(usable[name])) for name in independent)
-        agreement = round(difflib.SequenceMatcher(None, left, right).ratio(), 3)
-
+    independent = [name for name in usable if name != "ensemble"]
+    pairwise_agreement: dict[str, float] = {}
+    agreement_by_engine: dict[str, float] = {}
+    for index, left_name in enumerate(independent):
+        left_text = _normalize(_candidate_text(usable[left_name]))
+        for right_name in independent[index + 1:]:
+            right_text = _normalize(_candidate_text(usable[right_name]))
+            ratio = round(difflib.SequenceMatcher(None, left_text, right_text).ratio(), 3)
+            pairwise_agreement[left_name + "|" + right_name] = ratio
+    for name in independent:
+        values = [value for pair, value in pairwise_agreement.items() if name in pair.split("|")]
+        agreement_by_engine[name] = round(sum(values) / len(values), 3) if values else 1.0
+    agreement = min(pairwise_agreement.values()) if pairwise_agreement else None
+    agreement_threshold = 0.55 if len(independent) == 2 else 0.65
+    outlier_engines = []
+    if len(independent) >= 3:
+        ordered_agreement = sorted(agreement_by_engine.values())
+        median_agreement = ordered_agreement[len(ordered_agreement) // 2]
+        outlier_engines = [
+            name for name, value in agreement_by_engine.items()
+            if value < median_agreement - 0.15
+        ]
     best_single = max(
         (name for name in usable if name != "ensemble"),
         key=lambda name: signals[name]["score"],
@@ -78,12 +95,16 @@ def select_ocr_candidate(candidates: dict[str, list[dict[str, Any]]],
             reason = "ensemble_preserves_complementary_lines"
     if len(usable) == 1:
         reason = "only_available_candidate"
-    disagreement = agreement is not None and agreement < 0.55
+    disagreement = agreement is not None and agreement < agreement_threshold
     return usable[selected], {
         "selected": selected,
         "scores": {name: item["score"] for name, item in signals.items()},
         "agreement": agreement,
-        "review_recommended": bool(disagreement or any(
+        "pairwise_agreement": pairwise_agreement,
+        "agreement_by_engine": agreement_by_engine,
+        "outlier_engines": outlier_engines,
+        "agreement_threshold": agreement_threshold,
+        "review_recommended": bool(disagreement or outlier_engines or any(
             item["quality"].get("review_recommended") for item in signals.values()
         )),
         "reason": "engine_disagreement_requires_review" if disagreement else reason,
