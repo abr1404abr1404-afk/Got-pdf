@@ -1,2 +1,2 @@
 # Optional evaluation-only engines. Do not install these on the Render API service.
-nuqta-ocr
+nuqta-ocr[layout]
