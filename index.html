@@ -2607,18 +2607,44 @@ function buildThumbs(){
   $("thumbsCount").textContent=pages.length+" صفحة";
   if(!pages.length){const empty=document.createElement("p");empty.className="thumbs-empty";empty.textContent="افتح ملف PDF لعرض صفحاته هنا.";thumbsList.append(empty);return}
   pages.forEach((pg,index)=>{
-    const item=document.createElement("button");item.type="button";item.className="thumb-item";item.dataset.index=String(index);
-    item.setAttribute("role","listitem");item.setAttribute("aria-label","الانتقال إلى الصفحة "+(index+1));
+    const row=document.createElement("div");row.className="thumb-row";
+    const item=document.createElement("button");item.type="button";item.className="thumb-item";item.dataset.index=String(index);item.draggable=true;
+    item.setAttribute("role","listitem");item.setAttribute("aria-label","الانتقال إلى الصفحة "+(index+1)+"، اسحب لإعادة الترتيب");
     const canvas=document.createElement("canvas");canvas.setAttribute("aria-hidden","true");
     const label=document.createElement("span");label.textContent="صفحة "+(index+1);
     item.append(canvas,label);
     item.onclick=()=>{
-      const target=document.querySelectorAll("#main .card")[index];
+      const target=document.querySelectorAll("#main .card")[Number(item.dataset.index)];
       if(target)target.scrollIntoView({behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start"});
       thumbsList.querySelectorAll(".thumb-item").forEach(el=>el.classList.remove("active"));
       item.classList.add("active");
     };
-    thumbsList.append(item);
+    item.addEventListener("dragstart",event=>{
+      event.dataTransfer?.setData("text/plain",String(index));
+      if(event.dataTransfer)event.dataTransfer.effectAllowed="move";
+      item.classList.add("dragging");
+    });
+    item.addEventListener("dragend",()=>{item.classList.remove("dragging");thumbsList.querySelectorAll(".drop-target").forEach(el=>el.classList.remove("drop-target"))});
+    item.addEventListener("dragover",event=>{event.preventDefault();if(event.dataTransfer)event.dataTransfer.dropEffect="move";item.classList.add("drop-target")});
+    item.addEventListener("dragleave",()=>item.classList.remove("drop-target"));
+    item.addEventListener("drop",event=>{
+      event.preventDefault();item.classList.remove("drop-target");
+      const from=Number(event.dataTransfer?.getData("text/plain")),to=Number(item.dataset.index);
+      if(!Number.isInteger(from)||from<0||from>=pages.length||!Number.isInteger(to)||to<0||to>=pages.length||from===to)return;
+      const moved=pages.splice(from,1)[0];pages.splice(to,0,moved);
+      render();toast("تم تغيير ترتيب الصفحات. احفظ الملف لتنزيل الترتيب الجديد.");
+    });
+    const controls=document.createElement("div");controls.className="thumb-reorder";
+    const up=document.createElement("button");up.type="button";up.textContent="↑";up.title="نقل الصفحة للأعلى";up.setAttribute("aria-label","نقل الصفحة "+(index+1)+" للأعلى");up.disabled=index===0;
+    const down=document.createElement("button");down.type="button";down.textContent="↓";down.title="نقل الصفحة للأسفل";down.setAttribute("aria-label","نقل الصفحة "+(index+1)+" للأسفل");down.disabled=index===pages.length-1;
+    const moveBy=delta=>{
+      const from=Number(item.dataset.index),to=from+delta;if(to<0||to>=pages.length)return;
+      const moved=pages.splice(from,1)[0];pages.splice(to,0,moved);
+      render();toast("تم تغيير ترتيب الصفحات. احفظ الملف لتنزيل الترتيب الجديد.");
+    };
+    up.onclick=event=>{event.stopPropagation();moveBy(-1)};
+    down.onclick=event=>{event.stopPropagation();moveBy(1)};
+    controls.append(up,down);row.append(item,controls);thumbsList.append(row);
   });
   if("IntersectionObserver" in window){
     const observer=new IntersectionObserver(entries=>entries.forEach(entry=>{
