@@ -2606,7 +2606,7 @@ function buildThumbs(){
   if(!pages.length){const empty=document.createElement("p");empty.className="thumbs-empty";empty.textContent="افتح ملف PDF لعرض صفحاته هنا.";thumbsList.append(empty);return}
   pages.forEach((pg,index)=>{
     const row=document.createElement("div");row.className="thumb-row";
-    const item=document.createElement("button");item.type="button";item.className="thumb-item";item.dataset.index=String(index);item.draggable=true;
+    const item=document.createElement("button");item.type="button";item.className="thumb-item";item.dataset.index=String(index);item.dataset.pageKey=String(pg.d)+":"+String(pg.i);item.dataset.generation=String(token);item.draggable=true;
     item.setAttribute("role","listitem");item.setAttribute("aria-label","الانتقال إلى الصفحة "+(index+1)+"، اسحب لإعادة الترتيب");
     const canvas=document.createElement("canvas");canvas.setAttribute("aria-hidden","true");
     const label=document.createElement("span");label.textContent="صفحة "+(index+1);
