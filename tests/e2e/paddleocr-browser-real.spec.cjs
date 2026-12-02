@@ -82,11 +82,13 @@ function band(cer) {
       const sampleStart = Date.now();
       await page.goto(base, { waitUntil: "domcontentloaded", timeout: 60000 });
       await page.locator("#hybrid-tab-smart").click();
-      await page.locator("#ocb").click();
-      await page.locator("#focr").setInputFiles(path.join(fixtureDir, sample.image));
+      // #focr auto-runs the default OCR engine. Use #fimg so the test explicitly
+      // selects Paddle before the first recognition pass.
+      await page.locator("#fimg").setInputFiles(path.join(fixtureDir, sample.image));
       await page.locator(".wrap").first().waitFor({ state: "visible", timeout: 90000 });
-      await page.locator('.bar select[aria-label="محرك OCR"]').last().selectOption("paddle");
       const engineSelect = page.locator('.bar select[aria-label="محرك OCR"]').last();
+      await engineSelect.waitFor({ state: "visible", timeout: 90000 });
+      await engineSelect.selectOption("paddle");
       const toolbar = engineSelect.locator("xpath=..");
       await toolbar.getByRole("button", { name: /إعادة تحليل النص|OCR \/ تحليل النص/ }).click();
       const reviewButton = page.getByRole("button", { name: "مراجعة النص" }).first();
