@@ -96,6 +96,10 @@ SURYA_OCR_URL = os.getenv("SURYA_OCR_URL", "").strip().rstrip("/")
 SURYA_OCR_API_KEY = os.getenv("SURYA_OCR_API_KEY", "").strip()
 EASYOCR_OCR_URL = os.getenv("EASYOCR_OCR_URL", "").strip().rstrip("/")
 EASYOCR_OCR_API_KEY = os.getenv("EASYOCR_OCR_API_KEY", "").strip()
+# Arabic-first specialist stays remote to avoid loading a large model in Render.
+NUQTA_OCR_URL = os.getenv("NUQTA_OCR_URL", "").strip().rstrip("/")
+NUQTA_OCR_API_KEY = os.getenv("NUQTA_OCR_API_KEY", "").strip()
+NUQTA_OCR_ALL_PAGES = os.getenv("NUQTA_OCR_ALL_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
 OPTIONAL_OCR_WORKER_TIMEOUT = min(90, max(8, int(os.getenv("OPTIONAL_OCR_WORKER_TIMEOUT", "45"))))
 OPTIONAL_OCR_ALL_PAGES = os.getenv("OPTIONAL_OCR_ALL_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
 PADDLE_OCR_OPT_IN = os.getenv("ENABLE_PADDLE_OCR", "false").strip().lower() in {"1", "true", "yes", "on"}
@@ -1748,7 +1752,12 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     optional_all_pages = bool(globals().get("OPTIONAL_OCR_ALL_PAGES", False))
     optional_route = optional_route or optional_all_pages
     routing["optional_workers_all_pages"] = optional_all_pages
-    optional_urls = (("surya", globals().get("SURYA_OCR_URL", "")), ("easyocr", globals().get("EASYOCR_OCR_URL", "")))
+    optional_urls = (
+        ("nuqta", globals().get("NUQTA_OCR_URL", "")),
+        ("surya", globals().get("SURYA_OCR_URL", "")),
+        ("easyocr", globals().get("EASYOCR_OCR_URL", "")),
+    )
+    routing["nuqta_all_pages"] = bool(globals().get("NUQTA_OCR_ALL_PAGES", False))
     routing["optional_engine_candidates"] = ([name for name, url in optional_urls if url] if optional_route else [])
     if mode == "paddleocr" and not (paddle_ready or PADDLEOCR_REMOTE_URL):
         raise ValueError("PaddleOCR غير مفعّل أو غير مثبت على الخادم.")
@@ -1836,9 +1845,33 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         tess_rows, tess_error = [], "disabled by explicit PaddleOCR-only mode"
     optional_engine_rows: dict[str, list[dict]] = {}
     optional_engine_errors: dict[str, str | None] = {}
+    # Run Nuqta for weak Arabic results: handwriting is often misclassified as dense print.
+    tess_confidences = [
+        float(word.get("confidence", 0))
+        for row in tess_rows for word in row.get("words", [])
+        if word.get("confidence") is not None
+    ]
+    if not tess_confidences:
+        tess_confidences = [float(row.get("confidence", 0)) for row in tess_rows if row.get("confidence") is not None]
+    tess_mean_confidence = sum(tess_confidences) / len(tess_confidences) if tess_confidences else 0.0
+    nuqta_route = bool(
+        globals().get("NUQTA_OCR_URL", "")
+        and "ara" in _lang_pair(language)[0]
+        and (globals().get("NUQTA_OCR_ALL_PAGES", False) or not tess_rows
+             or tess_mean_confidence < 72.0 or optional_route)
+    )
+    routing["nuqta_triggered"] = nuqta_route
+    routing["optional_engine_candidates"] = [
+        name for name, url in (
+            ("nuqta", globals().get("NUQTA_OCR_URL", "") if nuqta_route else ""),
+            ("surya", globals().get("SURYA_OCR_URL", "")),
+            ("easyocr", globals().get("EASYOCR_OCR_URL", "")),
+        ) if url
+    ]
     # Run specialist workers only for difficult page profiles; failures are isolated.
-    if mode in {"hybrid", "tesseract"} and optional_route:
+    if mode in {"hybrid", "tesseract"} and (optional_route or nuqta_route):
         for worker_name, worker_url, worker_key in (
+            ("nuqta", globals().get("NUQTA_OCR_URL", "") if nuqta_route else "", globals().get("NUQTA_OCR_API_KEY", "")),
             ("surya", globals().get("SURYA_OCR_URL", ""), globals().get("SURYA_OCR_API_KEY", "")),
             ("easyocr", globals().get("EASYOCR_OCR_URL", ""), globals().get("EASYOCR_OCR_API_KEY", "")),
         ):
@@ -1984,6 +2017,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         "engines": engine_capability_report({
             "tesseract": {"available": bool(tess_rows) or not tess_error, "error": tess_error},
             "paddleocr": {"available": bool(paddle_rows) or paddle_error is None, "error": paddle_error},
+            "nuqta": {"available": bool(optional_engine_rows.get("nuqta")), "configured": bool(NUQTA_OCR_URL), "error": optional_engine_errors.get("nuqta", "not_run"), "role": "arabic_specialist_remote_candidate"},
             "surya": {"available": bool(optional_engine_rows.get("surya")), "configured": bool(SURYA_OCR_URL), "error": optional_engine_errors.get("surya", "not_run"), "role": "optional_remote_candidate"},
             "easyocr": {"available": bool(optional_engine_rows.get("easyocr")), "configured": bool(EASYOCR_OCR_URL), "error": optional_engine_errors.get("easyocr", "not_run"), "role": "optional_remote_candidate"},
             "paddleocr_vl": {"available": bool(PADDLEOCR_VL_URL), "role": "advanced_layout_analysis"},
