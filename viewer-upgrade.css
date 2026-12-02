@@ -44,3 +44,20 @@ body { --pdf-paper-shadow: 0 12px 34px rgba(15, 23, 42, .16); }
   .pdf-viewer-dock .dock-fit { font-size: .72rem; }
 }
 @media (prefers-reduced-motion: reduce) { .pdf-viewer-dock { transition: none; } }
+
+
+/* Explicit fit modes: page width, whole page, 100% and user-defined zoom. */
+.pdf-viewer-dock .dock-fit{
+  min-width:104px;height:36px;padding:0 8px;border:1px solid var(--line);
+  border-radius:9px;background:var(--panel);color:var(--ink);font:inherit;font-size:.78rem;
+}
+.pdf-viewer-dock .dock-custom{
+  width:66px;height:34px;padding:0 5px;border:1px solid var(--line);
+  border-radius:8px;background:var(--panel);color:var(--ink);text-align:center;
+  direction:ltr;font:inherit;font-size:.8rem;
+}
+.pdf-viewer-dock .dock-custom[hidden]{display:none!important}
+@media(max-width:640px){
+  .pdf-viewer-dock .dock-fit{min-width:92px;max-width:104px;height:34px;padding:0 5px;font-size:.7rem}
+  .pdf-viewer-dock .dock-custom{width:52px;height:32px;font-size:.72rem}
+}
