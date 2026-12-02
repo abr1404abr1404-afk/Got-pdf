@@ -96,6 +96,8 @@ jobs:
         run: node tests/e2e/infographic-ocr.spec.cjs
       - name: Test mobile zoom, floating text toolbar, and bottom-page dragging
         run: node tests/e2e/editor-interaction.spec.cjs
+      - name: Test desktop PDF viewer fit modes and thumbnail page reordering
+        run: node tests/e2e/viewer-navigation.spec.cjs
       - name: Test both Word export paths on a real Arabic PDF and scanned page
         run: python tests/e2e/real_pdf_to_docx.py
       - name: Upload OCR browser test report
