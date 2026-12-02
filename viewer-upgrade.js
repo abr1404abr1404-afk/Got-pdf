@@ -60,11 +60,13 @@
     <button type="button" class="dock-btn" data-action="minus" aria-label="تصغير" title="تصغير">−</button>
     <span class="dock-zoom">100%</span>
     <button type="button" class="dock-btn" data-action="plus" aria-label="تكبير" title="تكبير">+</button>
-    <button type="button" class="dock-fit" data-action="fit" title="ملاءمة عرض الصفحة">ملاءمة العرض</button>`;
+    <select class="dock-fit" aria-label="وضع عرض الصفحة" title="خيارات ملاءمة العرض"><option value="width">ملاءمة العرض</option><option value="page">ملاءمة الصفحة</option><option value="actual">الحجم الفعلي</option><option value="custom">تكبير مخصص</option></select><input class="dock-custom" type="number" min="40" max="300" step="10" value="100" aria-label="نسبة التكبير المخصصة" hidden>`;
   document.body.append(dock);
   const pageInput = dock.querySelector("input");
   const total = dock.querySelector(".dock-total");
   const zoomLabel = dock.querySelector(".dock-zoom");
+  const fitMode = dock.querySelector(".dock-fit");
+  const customZoom = dock.querySelector(".dock-custom");
   let activePage = 1, observer = null, cardsObserver = null;
 
   function cards() { return [...main.querySelectorAll(".card")]; }
@@ -119,6 +121,20 @@
   pageInput.addEventListener("change", () => goToPage(pageInput.value));
   pageInput.addEventListener("keydown", event => {
     if (event.key === "Enter") { goToPage(pageInput.value); pageInput.blur(); }
+  });
+  fitMode.addEventListener("change", () => {
+    const viewer = window.AlfalqiViewer;
+    if (!viewer) { toast("خيارات العرض غير جاهزة بعد."); return; }
+    customZoom.hidden = fitMode.value !== "custom";
+    if (fitMode.value === "width") viewer.fitWidth();
+    else if (fitMode.value === "page") viewer.fitPage();
+    else if (fitMode.value === "actual") viewer.actualSize();
+    else { customZoom.value = String(viewer.getZoomPercent()); customZoom.focus(); customZoom.select(); }
+  });
+  customZoom.addEventListener("change", () => {
+    const value = Math.max(40, Math.min(300, Number(customZoom.value) || 100));
+    customZoom.value = String(value);
+    window.AlfalqiViewer?.setZoomPercent(value);
   });
   if ("MutationObserver" in window) {
     cardsObserver = new MutationObserver(() => {
