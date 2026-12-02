@@ -59,7 +59,7 @@ def assess_ocr_quality(
     # Weighted heuristic: it is intentionally not a calibrated probability.
     # Neutral contribution when confidence is not supplied; never invent a
     # confidence value or warn that the engine scored zero.
-    confidence_signal = mean_confidence if confidence_available else 70.0
+    confidence_signal = mean_confidence if confidence_available else (70.0 if compact else 0.0)
     text_signal = min(100.0, char_count / 160.0 * 100.0)
     line_signal = min(100.0, len(rows) / 8.0 * 100.0)
     geometry_signal = min(100.0, box_coverage / 0.25 * 100.0)
