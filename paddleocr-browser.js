@@ -21,7 +21,6 @@
       modelPreset: preset.exportName,
       processing: { engine: "canvas-native" },
       recognition: {
-        strategy: "per-line",
         minimumConfidence: 0.25,
         mainThreadYieldMs: 20
       }
