@@ -95,6 +95,10 @@ jobs:
             browser-ocr-e2e-results.json
             paddleocr-browser-e2e-results.json
             paddleocr-browser-real-results.json
+            tests/e2e/fixtures/ocr-ground-truth-manifest.json
+            tests/e2e/fixtures/real-dubai-law-page1.png
+            tests/e2e/fixtures/real-muharaf-handwriting.png
+            tests/e2e/fixtures/decorative-arabic-1.png
             infographic-ocr-e2e-results.json
             tests/e2e/artifacts/infographic-before-edit.png
             tests/e2e/artifacts/infographic-after-edit.png
