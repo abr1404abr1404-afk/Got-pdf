@@ -63,7 +63,7 @@
 
   function restoreArabicLogicalOrder(value) {
     const text = String(value || "");
-    if (!/[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF]/u.test(text)) return text;
+    if (!/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/u.test(text)) return text;
     // PP-OCR Arabic recognition emits glyphs in visual (left-to-right scan)
     // order. Restore Unicode logical order by reversing grapheme clusters,
     // not UTF-16 code units, so combining harakat stay attached to letters.
