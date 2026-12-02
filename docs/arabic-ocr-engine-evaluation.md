@@ -1,0 +1,37 @@
+# Arabic OCR engine evaluation
+
+This project keeps model experiments separate from the production API. Do not add large model runtimes to the Render service merely to make an engine appear available.
+
+## Nuqta (optional benchmark)
+
+Nuqta is an Arabic-first OCR library. Its project documents two model sizes, `nuqta-0.8b` and `nuqta-4b`, full-page text/Markdown output, and optional line boxes. Its line-layout mode is currently limited to single-column pages and does not provide word-level boxes. Full-page output is therefore used in this benchmark so the model can use page context.
+
+The library code is Apache-2.0; check the selected model card separately before redistribution or deployment. The larger model and vLLM path need substantial compute, so Nuqta is not a Render runtime dependency.
+
+Install only in an isolated evaluation environment:
+
+```bash
+python -m pip install -r requirements-ocr-experiments.txt
+python tools/ocr_preprocessing_benchmark.py \
+  --manifest benchmarks/arabic/manifest.json \
+  --engines tesseract,paddleocr,nuqta \
+  --nuqta-model nuqta-0.8b
+```
+
+For the larger model, use `--nuqta-model nuqta-4b` only on a machine with suitable resources. The benchmark records character error rate (CER), word error rate (WER), runtime and per-sample predictions against the manifest's ground truth.
+
+Nuqta's full-page text result is represented as one page-sized region for text scoring only. It does not claim line/word geometry, and it must not be used as a positioned-text overlay without a separate layout pass.
+
+## Acceptance rules
+
+- Compare every engine on the same source images and ground-truth transcriptions.
+- Include printed pages, scans, decorative headings, low-quality images and handwriting as separate categories.
+- Report CER, WER, reading-order error, runtime, failures and empty outputs by category.
+- Require at least five distinct clean samples per category before making a recommendation.
+- Review page images and bounding boxes manually before changing production defaults.
+- A model's published leaderboard score is not a guarantee on this project's files.
+- Keep OCR confidence and completeness scores labelled as heuristics, never as measured accuracy.
+
+## PDF-to-Word candidates
+
+The existing native-layout route and pdf2docx route remain the supported candidates. exactdoc is an optional experimental converter for born-digital PDFs only: its current project documentation says RTL support is partial and scans without a text layer are refused. It must be measured against Arabic files and rendered page-by-page before it can influence routing. Do not use it for scanned PDFs or assume its output is production-ready.
