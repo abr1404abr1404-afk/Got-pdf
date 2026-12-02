@@ -20,12 +20,19 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await thumbs.first().waitFor({ state: "visible" });
     const countBefore = await thumbs.count();
     if (countBefore < 2) throw new Error("The thumbnail panel did not render multiple pages");
+    const beforeKeys = await thumbs.evaluateAll(items => items.map(item => item.dataset.pageKey));
+    const beforeGeneration = await thumbs.first().getAttribute("data-generation");
 
     await thumbs.nth(0).dragTo(thumbs.nth(1));
     await page.getByText("تم تغيير ترتيب الصفحات. احفظ الملف لتنزيل الترتيب الجديد.").waitFor({ state: "visible" });
-    await page.locator("#thumbsList .thumb-item").first().waitFor({ state: "visible" });
-    const countAfter = await page.locator("#thumbsList .thumb-item").count();
+    await page.waitForFunction(before => Number(document.querySelector("#thumbsList .thumb-item")?.dataset.generation) > Number(before), beforeGeneration);
+    const afterItems = page.locator("#thumbsList .thumb-item");
+    const countAfter = await afterItems.count();
+    const afterKeys = await afterItems.evaluateAll(items => items.map(item => item.dataset.pageKey));
     if (countAfter !== countBefore) throw new Error("Drag reordering changed the document page count");
+    if (afterKeys[0] !== beforeKeys[1] || afterKeys[1] !== beforeKeys[0]) {
+      throw new Error("Desktop drag did not reorder the intended pages: " + JSON.stringify({ before: beforeKeys.slice(0, 3), after: afterKeys.slice(0, 3) }));
+    }
 
     const mode = page.locator(".pdf-viewer-dock .dock-fit");
     await mode.selectOption("page");
