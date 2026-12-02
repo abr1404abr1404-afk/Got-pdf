@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import difflib
 import re
+import unicodedata
 from typing import Any
 
 
 def _normalize(text: str) -> str:
     value = re.sub(r"\s+", "", str(text or ""))
     value = value.replace("ـ", "")
-    return re.sub(r"[\\u064b-\\u065f\\u0670]", "", value)
+    return "".join(char for char in value if unicodedata.category(char) != "Mn")
 
 
 def _candidate_text(rows: list[dict[str, Any]]) -> str:
