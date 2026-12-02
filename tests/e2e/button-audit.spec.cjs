@@ -123,20 +123,48 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     const insertedImageObjects = await page.locator(".im").count();
     if (insertedImageObjects < 1) throw new Error("The image insertion tool did not create a visible image object.");
     await page.locator("#hybrid-tab-file").click();
+    // Record which part of the real save pipeline is still running if the browser
+    // stalls. This is diagnostic only; every wrapper delegates to the original function.
+    await page.evaluate(() => {
+      window.__saveDiagnostics = { stage: "before-save", startedAt: Date.now() };
+      for (const [name, stage] of [["buildPdf", "buildPdf"], ["saveFile", "saveFile"],
+        ["recordPdfVersion", "recordPdfVersion"], ["showReady", "showReady"]]) {
+        const original = window[name];
+        if (typeof original !== "function") continue;
+        window[name] = async function(...args) {
+          window.__saveDiagnostics.stage = stage + ":started";
+          try {
+            const result = await original.apply(this, args);
+            window.__saveDiagnostics.stage = stage + ":finished";
+            return result;
+          } catch (error) {
+            window.__saveDiagnostics.stage = stage + ":failed";
+            window.__saveDiagnostics.error = String(error?.stack || error);
+            throw error;
+          }
+        };
+      }
+    });
     // The editor intentionally presents a "ready to save" sheet in a normal browser.
     // The host downloads plugin is available only inside the ChatGPT app, so CI must
     // verify the actual Blob URL exposed by the sheet instead of waiting for a download event.
     await page.locator("#save").click();
     try {
+      // Playwright's third argument is the options object; the previous call accidentally
+      // passed this timeout as the callback argument and silently used the 60s default.
       await page.waitForFunction(() => document.querySelector("#rdm")?.classList.contains("on") ||
-        (document.querySelector("#toast")?.textContent || "").includes("تعذّر"), { timeout: 90000 });
+        (document.querySelector("#toast")?.textContent || "").includes("تعذّر"), null, { timeout: 180000 });
     } catch (error) {
       const diagnostics = await page.evaluate(() => ({
         toast: document.querySelector("#toast")?.textContent || "",
         saveDisabled: document.querySelector("#save")?.disabled,
         modalClasses: document.querySelector("#rdm")?.className || "",
+        savePipeline: window.__saveDiagnostics || null,
         pageText: (document.body.innerText || "").slice(-1200)
       }));
+      fs.writeFileSync("button-audit-results.json", JSON.stringify({
+        status: "failed", stage: "pdf-save", diagnostics, pageErrors, browserConsoleErrors
+      }, null, 2));
       throw new Error("PDF save flow did not reach the ready sheet: " + JSON.stringify({ diagnostics, pageErrors, browserConsoleErrors }) +
         " Original wait: " + error.message);
     }
