@@ -1,0 +1,72 @@
+name: Optional Nuqta Arabic OCR candidate benchmark
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tools/ocr_preprocessing_benchmark.py"
+      - "tests/test_ocr_preprocessing_benchmark.py"
+      - "requirements-ocr-experiments.txt"
+      - ".github/workflows/nuqta-ocr-candidate.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: got-pdf-nuqta-candidate-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  nuqta-real-arabic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install isolated OCR baseline and Nuqta layout dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-core tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng
+          python -m pip install --upgrade pip
+          python -m pip install 'fastapi>=0.115,<1' 'httpx>=0.27,<1' 'python-multipart>=0.0.9' 'numpy>=1.26,<2' 'opencv-python-headless>=4.10,<5' 'pytesseract>=0.3.13' 'PyMuPDF>=1.28.0,<2' 'Pillow>=10.3' 'python-docx>=1.1,<2' 'openpyxl>=3.1,<4' 'pdf2docx>=0.5.8,<0.6' 'requests>=2.31,<3'
+          python -m pip install -r requirements-ocr-experiments.txt
+      - name: Prepare paired Arabic print, handwriting, and styled-layout fixtures
+        run: python tests/e2e/prepare_real_fixture.py
+      - name: Compare Nuqta full-page and line-box modes with Tesseract
+        env:
+          OMP_NUM_THREADS: "4"
+          TOKENIZERS_PARALLELISM: "false"
+        run: |
+          python tools/ocr_preprocessing_benchmark.py \
+            --manifest tests/e2e/fixtures/ocr-ground-truth-manifest.json \
+            --output tests/e2e/artifacts/nuqta-real-arabic-benchmark.json \
+            --engines tesseract,nuqta,nuqta-lines \
+            --nuqta-model nuqta-0.8b \
+            --preprocessing source
+      - name: Verify paired measurements and summarize model failures
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("tests/e2e/artifacts/nuqta-real-arabic-benchmark.json").read_text(encoding="utf-8"))
+          for engine in ("nuqta", "nuqta-lines"):
+              rows = [row for row in report["results"] if row["engine"] == engine]
+              if len(rows) != 15:
+                  raise SystemExit(f"{engine}: expected 15 paired samples, got {len(rows)}")
+              failed = [row["sample_id"] for row in rows if row.get("error") or not row.get("prediction", "").strip()]
+              print(f"{engine}: {len(rows) - len(failed)}/15 non-empty; failed/empty samples: {failed}")
+          print(json.dumps(report["category_summary"], ensure_ascii=False, indent=2))
+          PY
+      - name: Upload benchmark and fixture metadata
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuqta-arabic-ocr-candidate-results
+          path: |
+            tests/e2e/artifacts/nuqta-real-arabic-benchmark.json
+            tests/e2e/fixtures/fixture-metadata.json
+          if-no-files-found: ignore

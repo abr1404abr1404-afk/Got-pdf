@@ -42,9 +42,9 @@ from document_layout import analyze_layout, attach_table_regions
 from text_style import analyze_text_style
 from image_cleanup import preview_text_removal
 from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
-from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter
+from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, should_route_nuqta
 from ocr_quality import assess_ocr_quality, should_retry_ocr_quality
-from ocr_engine_selection import select_ocr_candidate, engine_capability_report
+from ocr_engine_selection import select_ocr_candidate, engine_capability_report, retry_text_similarity
 from optional_ocr_workers import run_optional_ocr_worker
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
@@ -85,6 +85,8 @@ OCR_DENOISE = os.getenv("OCR_DENOISE", "false").strip().lower() in {"1", "true",
 TESSERACT_TIMEOUT_SECONDS = min(60, max(8, int(os.getenv("TESSERACT_TIMEOUT_SECONDS", "25"))))
 TESSERACT_RETRY_TIMEOUT_SECONDS = min(20, max(4, int(os.getenv("TESSERACT_RETRY_TIMEOUT_SECONDS", "12"))))
 TESSERACT_RETRY_MAX_EDGE = min(1200, max(700, int(os.getenv("TESSERACT_RETRY_MAX_EDGE", "800"))))
+# Alternate-threshold retries showed no accepted accuracy gains in the paired Arabic sample set.
+OCR_QUALITY_RETRY_ENABLED = os.getenv("OCR_QUALITY_RETRY_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
 OCR_MAX_IMAGE_EDGE = min(2400, max(900, int(os.getenv("OCR_MAX_IMAGE_EDGE", "1400"))))
 PDF_NATIVE_TEXT_MIN_CHARS = max(10, int(os.getenv("PDF_NATIVE_TEXT_MIN_CHARS", "30")))
 OCR_PREPROCESS_TARGET_EDGE = min(1600, max(800, int(os.getenv("OCR_PREPROCESS_TARGET_EDGE", "1000"))))
@@ -94,6 +96,10 @@ SURYA_OCR_URL = os.getenv("SURYA_OCR_URL", "").strip().rstrip("/")
 SURYA_OCR_API_KEY = os.getenv("SURYA_OCR_API_KEY", "").strip()
 EASYOCR_OCR_URL = os.getenv("EASYOCR_OCR_URL", "").strip().rstrip("/")
 EASYOCR_OCR_API_KEY = os.getenv("EASYOCR_OCR_API_KEY", "").strip()
+# Arabic-first specialist stays remote to avoid loading a large model in Render.
+NUQTA_OCR_URL = os.getenv("NUQTA_OCR_URL", "").strip().rstrip("/")
+NUQTA_OCR_API_KEY = os.getenv("NUQTA_OCR_API_KEY", "").strip()
+NUQTA_OCR_ALL_PAGES = os.getenv("NUQTA_OCR_ALL_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
 OPTIONAL_OCR_WORKER_TIMEOUT = min(90, max(8, int(os.getenv("OPTIONAL_OCR_WORKER_TIMEOUT", "45"))))
 OPTIONAL_OCR_ALL_PAGES = os.getenv("OPTIONAL_OCR_ALL_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
 PADDLE_OCR_OPT_IN = os.getenv("ENABLE_PADDLE_OCR", "false").strip().lower() in {"1", "true", "yes", "on"}
@@ -162,6 +168,7 @@ _paddle_instances: dict[str, Any] = {}
 _paddle_remote_retry_after = 0.0
 _paddle_remote_state_lock = threading.Lock()
 _request_limiter = SlidingWindowRateLimiter(max_keys=4096)
+
 _ocr_semaphore = asyncio.Semaphore(OCR_CONCURRENCY)
 _cpu_semaphore = asyncio.Semaphore(1)
 _office_semaphore = asyncio.Semaphore(1)
@@ -206,6 +213,71 @@ async def _require_ai_user(request: Request) -> str:
         raise HTTPException(503, "تعذّر التحقق من جلسة الدخول حاليًا. حاول مجددًا.") from exc
     except (httpx.HTTPError, ValueError, TypeError) as exc:
         raise HTTPException(503, "خدمة التحقق من حساب الفلقي غير متاحة مؤقتًا.") from exc
+
+
+
+def _assistant_api_key(request: Request) -> tuple[str, str]:
+    """Use a per-request user key when explicitly supplied; otherwise use the platform key.
+
+    User keys are accepted only in a request header, never persisted, and never logged.
+    The provider endpoint remains server-configured to prevent client-controlled SSRF.
+    """
+    personal_key = str(request.headers.get("x-user-openai-key", "")).strip()
+    if len(personal_key) > 512 or any(ch.isspace() for ch in personal_key):
+        raise HTTPException(400, "مفتاح API الشخصي غير صالح.")
+    if personal_key:
+        return personal_key, "personal"
+    if OPENAI_API_KEY:
+        return OPENAI_API_KEY, "platform"
+    raise HTTPException(
+        503,
+        "المساعد العادي غير متاح حاليًا لأن خدمة الذكاء الاصطناعي الأساسية غير مهيأة على الخادم. "
+        "يمكن لمسؤول الفلقي تفعيلها بإعداد مفتاح الخدمة؛ أو استخدام مفتاح API شخصي اختياري.",
+    )
+
+async def _guard_assistant_daily_budget(request: Request) -> None:
+    """Atomically reserve a durable daily budget through Supabase Auth + Postgres RPC."""
+    token = _extract_bearer_token(request.headers.get("authorization"))
+    if not SUPABASE_URL or not SUPABASE_ANON_KEY:
+        raise HTTPException(503, "حدود الاستخدام اليومية غير مهيأة على الخادم.")
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=4.0)) as client:
+            response = await client.post(
+                SUPABASE_URL + "/rest/v1/rpc/consume_assistant_daily_budget",
+                headers={
+                    "apikey": SUPABASE_ANON_KEY,
+                    "Authorization": "Bearer " + token,
+                    "Content-Type": "application/json",
+                },
+                json={},
+            )
+        if response.status_code >= 400:
+            try:
+                error = response.json()
+            except ValueError:
+                error = {}
+            message = str(error.get("message", "")) if isinstance(error, dict) else ""
+            if "USER_LIMIT" in message:
+                raise HTTPException(
+                    429,
+                    "وصلت إلى الحد اليومي للمساعد العادي (10 طلبات). جرّب غدًا.",
+                    headers={"Retry-After": "86400"},
+                )
+            if "GLOBAL_LIMIT" in message:
+                raise HTTPException(
+                    429,
+                    "وصل المساعد العادي إلى الحد اليومي المتاح لجميع المستخدمين. ستُتاح الطلبات مجددًا غدًا.",
+                    headers={"Retry-After": "86400"},
+                )
+            if response.status_code in {401, 403}:
+                raise HTTPException(401, "انتهت جلسة الدخول أو تعذّر التحقق منها. سجّل الدخول مجددًا.")
+            raise HTTPException(503, "تعذّر التحقق من حصة المساعد اليومية. أُوقف الطلب لحماية ميزانية الخدمة.")
+    except HTTPException:
+        raise
+    except httpx.TimeoutException as exc:
+        raise HTTPException(503, "تأخر التحقق من حصة المساعد اليومية. أُوقف الطلب لحماية ميزانية الخدمة.") from exc
+    except httpx.RequestError as exc:
+        raise HTTPException(503, "تعذّر الوصول إلى نظام حدود الاستخدام. أُوقف الطلب لحماية ميزانية الخدمة.") from exc
 
 
 def _guard_expensive_request(
@@ -397,7 +469,7 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
             # from native PDF text, while recovering detected table geometry from a
             # bounded page render. Reject the whole route if any page has another
             # structural feature or table detection cannot be reproduced.
-            native_hybrid_enabled = os.getenv("PDF_DOCX_HYBRID_NATIVE_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
+            native_hybrid_enabled = os.getenv("PDF_DOCX_HYBRID_NATIVE_PAGES", "true").strip().lower() in {"1", "true", "yes", "on"}
             if native_hybrid_enabled:
                 hybrid_pages = []
                 hybrid_ok = True
@@ -1680,7 +1752,12 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     optional_all_pages = bool(globals().get("OPTIONAL_OCR_ALL_PAGES", False))
     optional_route = optional_route or optional_all_pages
     routing["optional_workers_all_pages"] = optional_all_pages
-    optional_urls = (("surya", globals().get("SURYA_OCR_URL", "")), ("easyocr", globals().get("EASYOCR_OCR_URL", "")))
+    optional_urls = (
+        ("nuqta", globals().get("NUQTA_OCR_URL", "")),
+        ("surya", globals().get("SURYA_OCR_URL", "")),
+        ("easyocr", globals().get("EASYOCR_OCR_URL", "")),
+    )
+    routing["nuqta_all_pages"] = bool(globals().get("NUQTA_OCR_ALL_PAGES", False))
     routing["optional_engine_candidates"] = ([name for name, url in optional_urls if url] if optional_route else [])
     if mode == "paddleocr" and not (paddle_ready or PADDLEOCR_REMOTE_URL):
         raise ValueError("PaddleOCR غير مفعّل أو غير مثبت على الخادم.")
@@ -1768,9 +1845,32 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         tess_rows, tess_error = [], "disabled by explicit PaddleOCR-only mode"
     optional_engine_rows: dict[str, list[dict]] = {}
     optional_engine_errors: dict[str, str | None] = {}
+    # Run Nuqta for weak Arabic results: handwriting is often misclassified as dense print.
+    tess_confidences = [
+        float(word.get("confidence", 0))
+        for row in tess_rows for word in row.get("words", [])
+        if word.get("confidence") is not None
+    ]
+    if not tess_confidences:
+        tess_confidences = [float(row.get("confidence", 0)) for row in tess_rows if row.get("confidence") is not None]
+    tess_mean_confidence = sum(tess_confidences) / len(tess_confidences) if tess_confidences else 0.0
+    nuqta_route = should_route_nuqta(
+        language, bool(globals().get("NUQTA_OCR_URL", "")),
+        bool(globals().get("NUQTA_OCR_ALL_PAGES", False)),
+        bool(tess_rows), tess_mean_confidence, difficult_layout=optional_route,
+    )
+    routing["nuqta_triggered"] = nuqta_route
+    routing["optional_engine_candidates"] = [
+        name for name, url in (
+            ("nuqta", globals().get("NUQTA_OCR_URL", "") if nuqta_route else ""),
+            ("surya", globals().get("SURYA_OCR_URL", "")),
+            ("easyocr", globals().get("EASYOCR_OCR_URL", "")),
+        ) if url
+    ]
     # Run specialist workers only for difficult page profiles; failures are isolated.
-    if mode in {"hybrid", "tesseract"} and optional_route:
+    if mode in {"hybrid", "tesseract"} and (optional_route or nuqta_route):
         for worker_name, worker_url, worker_key in (
+            ("nuqta", globals().get("NUQTA_OCR_URL", "") if nuqta_route else "", globals().get("NUQTA_OCR_API_KEY", "")),
             ("surya", globals().get("SURYA_OCR_URL", ""), globals().get("SURYA_OCR_API_KEY", "")),
             ("easyocr", globals().get("EASYOCR_OCR_URL", ""), globals().get("EASYOCR_OCR_API_KEY", "")),
         ):
@@ -1805,10 +1905,19 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     )
     used = "hybrid" if engine_selection["selected"] == "ensemble" else engine_selection["selected"]
     quality_assessment = assess_ocr_quality(merged, w, h, expected_arabic=expected_arabic)
+    if engine_selection.get("review_recommended"):
+        quality_assessment["review_recommended"] = True
+        if engine_selection.get("outlier_engines"):
+            quality_assessment["warnings"].append("engine_consensus_outlier")
+        elif (
+            engine_selection.get("agreement") is not None
+            and engine_selection.get("agreement") < engine_selection.get("agreement_threshold", 0.55)
+        ):
+            quality_assessment["warnings"].append("engine_disagreement")
     quality_retry = {"attempted": False, "accepted": False, "reason": "not_needed"}
-    # One bounded alternate-threshold pass only when the first result is weak.
-    # Never retry a timed-out page or explicit Paddle-only request.
-    if mode in {"hybrid", "tesseract"} and should_retry_ocr_quality(
+    # Paired real-Arabic tests found no accepted accuracy gains from this extra pass
+    # while adding latency. Keep it available as an explicit, reversible opt-in.
+    if globals().get("OCR_QUALITY_RETRY_ENABLED", False) and mode in {"hybrid", "tesseract"} and should_retry_ocr_quality(
         quality_assessment, timed_out=bool(tess_error and "timeout" in tess_error.lower())
     ):
         quality_retry = {"attempted": True, "accepted": False, "reason": "quality_warning"}
@@ -1826,12 +1935,18 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
                 retry_quality = assess_ocr_quality(
                     retry_merged, w, h, expected_arabic=expected_arabic
                 )
-                if retry_quality["score"] > quality_assessment["score"]:
+                similarity = retry_text_similarity(merged, retry_merged)
+                quality_retry["text_similarity"] = similarity
+                if similarity < 0.70:
+                    quality_retry["reason"] = "material_text_disagreement_requires_review"
+                    quality_assessment["review_recommended"] = True
+                    quality_assessment["warnings"].append("retry_text_disagreement")
+                elif retry_quality["score"] > quality_assessment["score"]:
                     merged = retry_merged
                     quality_assessment = retry_quality
                     used = "hybrid+quality-retry" if paddle_rows else "tesseract+quality-retry"
                     quality_retry["accepted"] = True
-                    quality_retry["reason"] = "higher_heuristic_score"
+                    quality_retry["reason"] = "higher_heuristic_score_with_text_agreement"
                 else:
                     quality_retry["reason"] = "candidate_not_better"
             elif retry_error:
@@ -1874,6 +1989,22 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     quality_assessment = assess_ocr_quality(
         merged, w, h, expected_arabic=expected_arabic
     )
+    if engine_selection.get("review_recommended"):
+        quality_assessment["review_recommended"] = True
+        warning = None
+        if engine_selection.get("outlier_engines"):
+            warning = "engine_consensus_outlier"
+        elif (
+            engine_selection.get("agreement") is not None
+            and engine_selection.get("agreement") < engine_selection.get("agreement_threshold", 0.55)
+        ):
+            warning = "engine_disagreement"
+        if warning and warning not in quality_assessment["warnings"]:
+            quality_assessment["warnings"].append(warning)
+    if quality_retry.get("reason") == "material_text_disagreement_requires_review":
+        quality_assessment["review_recommended"] = True
+        if "retry_text_disagreement" not in quality_assessment["warnings"]:
+            quality_assessment["warnings"].append("retry_text_disagreement")
     return {
         "engine": used,
         "image_width": w,
@@ -1885,6 +2016,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         "engines": engine_capability_report({
             "tesseract": {"available": bool(tess_rows) or not tess_error, "error": tess_error},
             "paddleocr": {"available": bool(paddle_rows) or paddle_error is None, "error": paddle_error},
+            "nuqta": {"available": bool(optional_engine_rows.get("nuqta")), "configured": bool(NUQTA_OCR_URL), "error": optional_engine_errors.get("nuqta", "not_run"), "role": "arabic_specialist_remote_candidate"},
             "surya": {"available": bool(optional_engine_rows.get("surya")), "configured": bool(SURYA_OCR_URL), "error": optional_engine_errors.get("surya", "not_run"), "role": "optional_remote_candidate"},
             "easyocr": {"available": bool(optional_engine_rows.get("easyocr")), "configured": bool(EASYOCR_OCR_URL), "error": optional_engine_errors.get("easyocr", "not_run"), "role": "optional_remote_candidate"},
             "paddleocr_vl": {"available": bool(PADDLEOCR_VL_URL), "role": "advanced_layout_analysis"},
@@ -1922,6 +2054,18 @@ async def health():
             remote_worker = {}
     remote_model_loaded = bool(remote_worker.get("model_loaded"))
     remote_authenticated = bool(remote_worker.get("authenticated"))
+    nuqta_worker = {}
+    nuqta_reachable = False
+    if NUQTA_OCR_URL:
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=3.0)) as probe:
+                response = await probe.get(NUQTA_OCR_URL + "/api/health")
+                response.raise_for_status()
+                nuqta_worker = response.json()
+                nuqta_reachable = bool(nuqta_worker.get("ok"))
+        except (httpx.HTTPError, ValueError, TypeError):
+            nuqta_worker = {}
+    nuqta_model_loaded = bool(nuqta_worker.get("model_loaded"))
     local_paddle_available = _paddle_runtime_available() and paddleocr_installed and paddlepaddle_installed
     local_paddle_ready = local_paddle_available and PADDLE_LOCAL_FALLBACK
     local_paddle_model_loaded = bool(_paddle_instances)
@@ -1955,6 +2099,16 @@ async def health():
             "paddlepaddle_installed": paddlepaddle_installed,
             "paddleocr_enabled": paddle_enabled,
             "paddleocr_remote_configured": bool(PADDLEOCR_REMOTE_URL),
+            "nuqta_worker_configured": bool(NUQTA_OCR_URL),
+            "nuqta_worker_reachable": nuqta_reachable,
+            "nuqta_model_loaded": nuqta_model_loaded,
+            "nuqta_worker_status": (
+                "not_configured" if not NUQTA_OCR_URL else
+                "worker_unreachable" if not nuqta_reachable else
+                "model_loaded_unverified" if nuqta_model_loaded else
+                "worker_online_model_cold"
+            ),
+            "nuqta_all_pages": NUQTA_OCR_ALL_PAGES,
             "surya_worker_configured": bool(SURYA_OCR_URL),
             "easyocr_worker_configured": bool(EASYOCR_OCR_URL),
             "optional_ocr_worker_timeout_seconds": OPTIONAL_OCR_WORKER_TIMEOUT,
@@ -2413,13 +2567,10 @@ async def export_xlsx(payload: ExportRequest, request: Request):
 async def assistant_chat(payload: AssistantRequest, request: Request):
     """Send extracted text only after explicit user consent in the browser."""
     await _require_ai_user(request)
-    if not OPENAI_API_KEY:
-        raise HTTPException(
-            503,
-            "مساعد الذكاء الاصطناعي غير مفعّل على الخادم بعد. يلزم إعداد OPENAI_API_KEY في إعدادات الخادم.",
-        )
-
+    api_key, key_source = _assistant_api_key(request)
     _guard_expensive_request(request, "assistant", client_limit=10, global_limit=40)
+    if key_source == "platform":
+        await _guard_assistant_daily_budget(request)
 
     system_prompt = (
         "أنت مساعد مستندات داخل تطبيق الفلقي PDF. أجب باللغة التي يستخدمها السائل. "
@@ -2448,7 +2599,7 @@ async def assistant_chat(payload: AssistantRequest, request: Request):
         async with httpx.AsyncClient(timeout=httpx.Timeout(60.0)) as client:
             response = await client.post(
                 OPENAI_BASE_URL + "/chat/completions",
-                headers={"Authorization": "Bearer " + OPENAI_API_KEY},
+                headers={"Authorization": "Bearer " + api_key},
                 json=request_body,
             )
         response.raise_for_status()
@@ -2456,7 +2607,7 @@ async def assistant_chat(payload: AssistantRequest, request: Request):
         answer = data["choices"][0]["message"]["content"].strip()
         if not answer:
             raise ValueError("empty model response")
-        return {"answer": answer, "model": OPENAI_MODEL}
+        return {"answer": answer, "model": OPENAI_MODEL, "assistant_mode": key_source}
     except httpx.TimeoutException as exc:
         raise HTTPException(504, "انتهت مهلة انتظار المساعد. حاول مجددًا.") from exc
     except httpx.HTTPStatusError as exc:
@@ -2472,9 +2623,10 @@ async def assistant_chat(payload: AssistantRequest, request: Request):
 async def assistant_extract(payload: ExtractRequest, request: Request):
     """Extract structured facts from locally extracted document text after browser consent."""
     await _require_ai_user(request)
-    if not OPENAI_API_KEY:
-        raise HTTPException(503, "مساعد الذكاء الاصطناعي غير مفعّل على الخادم بعد.")
+    api_key, key_source = _assistant_api_key(request)
     _guard_expensive_request(request, "assistant", client_limit=10, global_limit=40)
+    if key_source == "platform":
+        await _guard_assistant_daily_budget(request)
 
     system_prompt = (
         "أنت محرك استخراج بيانات للمستندات. أعد JSON صالحًا فقط بالشكل "
@@ -2500,7 +2652,7 @@ async def assistant_extract(payload: ExtractRequest, request: Request):
         async with httpx.AsyncClient(timeout=httpx.Timeout(60.0)) as client:
             response = await client.post(
                 OPENAI_BASE_URL + "/chat/completions",
-                headers={"Authorization": "Bearer " + OPENAI_API_KEY},
+                headers={"Authorization": "Bearer " + api_key},
                 json=request_body,
             )
         response.raise_for_status()
@@ -2520,7 +2672,7 @@ async def assistant_extract(payload: ExtractRequest, request: Request):
             if not value or not isinstance(page, int) or page < 1:
                 continue
             clean.append({"type": kind, "value": value, "page": page, "evidence": evidence})
-        return {"entities": clean, "count": len(clean), "model": OPENAI_MODEL}
+        return {"entities": clean, "count": len(clean), "model": OPENAI_MODEL, "assistant_mode": key_source}
     except httpx.TimeoutException as exc:
         raise HTTPException(504, "انتهت مهلة استخراج البيانات. حاول مجددًا.") from exc
     except httpx.HTTPStatusError as exc:

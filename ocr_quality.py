@@ -19,22 +19,28 @@ def assess_ocr_quality(
     arabic_count = sum("\u0600" <= char <= "\u06ff" for char in compact)
     arabic_ratio = arabic_count / max(1, char_count)
 
+    # Some engines (including full-page Arabic models) do not expose calibrated
+    # confidence. An explicit confidence_available=False must not be converted
+    # into a zero-confidence failure signal.
     word_confidences = [
         float(word.get("confidence", 0))
         for row in rows
         for word in row.get("words", [])
         if word.get("confidence") is not None
+        and word.get("confidence_available", row.get("confidence_available", True)) is not False
     ]
     if not word_confidences:
         word_confidences = [
             float(row.get("confidence", 0))
             for row in rows
             if row.get("confidence") is not None
+            and row.get("confidence_available", True) is not False
         ]
+    confidence_available = bool(word_confidences)
     mean_confidence = (
         sum(max(0.0, min(100.0, value)) for value in word_confidences)
         / len(word_confidences)
-        if word_confidences else 0.0
+        if confidence_available else 0.0
     )
 
     page_area = float(width * height)
@@ -51,7 +57,9 @@ def assess_ocr_quality(
     box_coverage = min(1.0, box_area / page_area)
 
     # Weighted heuristic: it is intentionally not a calibrated probability.
-    confidence_signal = mean_confidence
+    # Neutral contribution when confidence is not supplied; never invent a
+    # confidence value or warn that the engine scored zero.
+    confidence_signal = mean_confidence if confidence_available else (70.0 if compact else 0.0)
     text_signal = min(100.0, char_count / 160.0 * 100.0)
     line_signal = min(100.0, len(rows) / 8.0 * 100.0)
     geometry_signal = min(100.0, box_coverage / 0.25 * 100.0)
@@ -66,7 +74,7 @@ def assess_ocr_quality(
     warnings: list[str] = []
     if not compact:
         warnings.append("no_text_detected")
-    if mean_confidence < 55.0:
+    if confidence_available and mean_confidence < 55.0:
         warnings.append("low_recognition_confidence")
     if char_count < 12:
         warnings.append("very_little_text")
@@ -83,7 +91,8 @@ def assess_ocr_quality(
         "metrics": {
             "line_count": len(rows),
             "character_count": char_count,
-            "mean_confidence": round(mean_confidence, 1),
+            "mean_confidence": round(mean_confidence, 1) if confidence_available else None,
+            "confidence_available": confidence_available,
             "arabic_character_ratio": round(arabic_ratio, 3),
             "bbox_coverage_ratio": round(box_coverage, 4),
         },
@@ -91,12 +100,19 @@ def assess_ocr_quality(
 
 
 def should_retry_ocr_quality(assessment: dict[str, Any], timed_out: bool = False) -> bool:
-    """Allow one alternate-preprocessing pass for weak results; never retry timeouts."""
+    """Allow one bounded alternate pass for weak or disagreeing candidates.
+
+    Engine disagreement is not proof that either candidate is wrong, but it is
+    evidence that the first pass is ambiguous. The retry is only a comparison
+    candidate; the caller must preserve the original and request review when
+    the texts materially differ. Timed-out pages are never retried.
+    """
     if timed_out or not isinstance(assessment, dict):
         return False
     warnings = set(assessment.get("warnings", []))
     return bool(warnings.intersection({
         "no_text_detected", "low_recognition_confidence",
         "very_little_text", "arabic_script_not_detected",
-        "very_low_page_coverage",
+        "very_low_page_coverage", "engine_disagreement",
+        "engine_consensus_outlier", "retry_text_disagreement",
     }))

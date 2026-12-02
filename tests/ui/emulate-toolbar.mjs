@@ -42,7 +42,7 @@ await waitForServer();
     await page.waitForSelector(".hybrid-tabs", { timeout: 10000 });
     const tabs = page.locator(".hybrid-tab");
     const count = await tabs.count();
-    if (count !== 6) failures.push(profile.name + ": expected 6 tabs, got " + count);
+    if (count !== 7) failures.push(profile.name + ": expected 7 tabs, got " + count);
     for (let i = 0; i < count; i++) {
       if (profile.hasTouch) await tabs.nth(i).tap();
       else await tabs.nth(i).click();
@@ -51,6 +51,9 @@ await waitForServer();
       const visible = await page.locator("#" + panelId).isVisible();
       if (selected !== "true" || !visible) failures.push(profile.name + ": tab " + i + " did not activate its panel");
     }
+    await page.keyboard.press("Alt+Shift+6");
+    const exportSelected = await page.locator("#hybrid-tab-export").getAttribute("aria-selected");
+    if (exportSelected !== "true") failures.push(profile.name + ": export keyboard shortcut did not activate its tab");
     if (profile.hasTouch) await tabs.first().tap();
     else await tabs.first().click();
     const dimensions = await page.evaluate(() => {

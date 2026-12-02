@@ -14,6 +14,16 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
 
+    // Keep this test on the same deterministic browser ready-sheet path as
+    // button-audit: headless Chromium exposes a native file picker that can
+    // bypass the editor's Blob-backed save sheet.
+    await page.addInitScript(() => {
+      Object.defineProperty(window, "showSaveFilePicker", {
+        configurable: true,
+        value: undefined
+      });
+    });
+
     await page.goto(base, { waitUntil: "domcontentloaded" });
     await page.locator("#hybrid-tab-smart").click();
     await page.locator("#file").setInputFiles(fixture);

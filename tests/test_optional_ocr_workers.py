@@ -11,6 +11,41 @@ class OptionalOcrWorkerTests(unittest.TestCase):
         self.assertEqual(rows[0]["bbox"], [0,2,100,50])
         self.assertEqual(rows[0]["engine"], "surya")
 
+    def test_missing_confidence_is_not_converted_to_zero(self):
+        from ocr_quality import assess_ocr_quality
+
+        rows = normalize_worker_rows({"lines": [{
+            "text": "هذا نص عربي من محرك لا يقدم درجة ثقة",
+            "bbox": [10, 10, 500, 90],
+        }]}, "nuqta", 600, 800)
+        self.assertEqual(len(rows), 1)
+        self.assertFalse(rows[0]["confidence_available"])
+        self.assertNotIn("confidence", rows[0])
+
+        quality = assess_ocr_quality(rows, 600, 800)
+        self.assertFalse(quality["metrics"]["confidence_available"])
+        self.assertIsNone(quality["metrics"]["mean_confidence"])
+        self.assertNotIn("low_recognition_confidence", quality["warnings"])
+
+    def test_explicit_worker_confidence_is_preserved(self):
+        rows = normalize_worker_rows({"lines": [{
+            "text": "سطر بثقة",
+            "confidence": 87.5,
+            "bbox": [10, 10, 200, 50],
+        }]}, "worker", 600, 800)
+        self.assertEqual(rows[0]["confidence"], 87.5)
+        self.assertTrue(rows[0]["confidence_available"])
+
+        fractional = normalize_worker_rows({"lines": [{
+            "text": "درجة ثقة عشرية",
+            "confidence": 0.91,
+            "bbox": [10, 60, 300, 100],
+        }]}, "worker", 600, 800)
+        self.assertEqual(fractional[0]["confidence"], 91.0)
+        from ocr_quality import assess_ocr_quality
+        quality = assess_ocr_quality(fractional, 600, 800)
+        self.assertNotIn("low_recognition_confidence", quality["warnings"])
+
     def test_rejects_malformed_payload(self):
         self.assertEqual(normalize_worker_rows({"result":[]}, "easyocr", 20, 20), [])
 

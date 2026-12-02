@@ -7,6 +7,9 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
   const browser = await chromium.launch({headless:true});
   try {
     const page = await browser.newPage({viewport:{width:1280,height:900}});
+    // Exercise the in-app Blob ready sheet deterministically; Chromium exposes
+    // the native save picker, which is not controllable by this browser test.
+    await page.addInitScript(() => { Object.defineProperty(window, "showSaveFilePicker", { configurable: true, value: undefined }); });
     page.setDefaultTimeout(180000);
     await page.goto(base,{waitUntil:"domcontentloaded",timeout:60000});
     await page.locator("#hybrid-tab-smart").click();

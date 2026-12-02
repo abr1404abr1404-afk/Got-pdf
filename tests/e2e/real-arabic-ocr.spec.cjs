@@ -53,6 +53,7 @@ const failures = [];
     const pdfPage = await context.newPage();
     activePage = pdfPage;
     pdfPage.setDefaultTimeout(timeout);
+    await pdfPage.addInitScript(() => { window.ALFALQI_OCR_API_BASE = "http://127.0.0.1:8000"; });
     pdfPage.on("dialog", dialog => dialog.accept());
     pdfPage.on("pageerror", error => failures.push("PDF pageerror: " + error.message));
     await pdfPage.goto(base, {waitUntil: "domcontentloaded", timeout: 60000});
@@ -84,6 +85,7 @@ const failures = [];
     const imagePage = await context.newPage();
     activePage = imagePage;
     imagePage.setDefaultTimeout(timeout);
+    await imagePage.addInitScript(() => { window.ALFALQI_OCR_API_BASE = "http://127.0.0.1:8000"; });
     imagePage.on("dialog", dialog => dialog.accept());
     imagePage.on("pageerror", error => failures.push("image pageerror: " + error.message));
     await imagePage.goto(base, {waitUntil: "domcontentloaded", timeout: 60000});
@@ -145,6 +147,7 @@ const failures = [];
     const handwritingPage = await context.newPage();
     activePage = handwritingPage;
     handwritingPage.setDefaultTimeout(timeout);
+    await handwritingPage.addInitScript(() => { window.ALFALQI_OCR_API_BASE = "http://127.0.0.1:8000"; });
     handwritingPage.on("dialog", dialog => dialog.accept());
     handwritingPage.on("pageerror", error => failures.push("handwriting pageerror: " + error.message));
     await handwritingPage.goto(base, {waitUntil:"domcontentloaded",timeout:60000});
@@ -179,7 +182,8 @@ const failures = [];
       await handwritingReviewButton.click();
       const handwritingPersisted=await handwritingPage.locator("#ocrReviewText").inputValue();
       if(!handwritingPersisted.includes("[HANDWRITING-EDIT-VERIFIED]")) throw new Error("Handwritten OCR review edit did not persist");
-      results.push({case:"authentic_handwritten_arabic_manuscript_ocr_review_edit",status:"passed",
+      results.push({case:"authentic_handwritten_arabic_manuscript_ocr_review_edit",
+        status:handwritingCer>0.20?"quality_warning":"passed",
         source:"Muharaf public handwritten Arabic manuscript dataset",
         reference_chars:handwritingReference.length,extracted_chars:handwrittenExtract.length,
         arabic_chars:(handwrittenExtract.match(/[\\u0600-\\u06ff]/g)||[]).length,

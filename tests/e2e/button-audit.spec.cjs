@@ -12,10 +12,28 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     const page = await context.newPage();
     page.setDefaultTimeout(60000);
     const pageErrors = [];
+    const browserConsoleErrors = [];
     page.on("pageerror", error => pageErrors.push(error.message));
+    page.on("console", message => { if (message.type() === "error") browserConsoleErrors.push(message.text()); });
+    // The save flow asks for local PDF-history consent; accept it so CI can
+    // exercise the complete save path rather than silently dismissing the dialog.
+    page.on("dialog", dialog => dialog.accept());
 
     // Observe listeners installed by the application without changing their behavior.
     await page.addInitScript(() => {
+      // Ensure this is a plain browser context: the application must take its
+      // normal ready-sheet/Blob path, not detect a host downloads integration.
+      try { delete window.claude; } catch (_) {
+        Object.defineProperty(window, "claude", { configurable: true, value: undefined });
+      }
+      // Chromium exposes the File System Access API on localhost even in
+      // headless CI. Its native picker can reject/cancel without showing the
+      // editor's ready sheet, so disable it here to exercise the browser
+      // download fallback deterministically.
+      Object.defineProperty(window, "showSaveFilePicker", {
+        configurable: true,
+        value: undefined
+      });
       const registry = new WeakMap();
       Object.defineProperty(window, "__gotPdfClickRegistry", { value: registry });
       const original = EventTarget.prototype.addEventListener;
@@ -29,6 +47,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
       };
     });
 
+    await page.addInitScript(() => localStorage.setItem("alfalqi_pdf_history_consent", "yes"));
     await page.goto(base, { waitUntil: "domcontentloaded" });
     // The editor intentionally hides most tools until their matching toolbar tab is selected.
     await page.locator("#hybrid-tab-smart").click();
@@ -85,12 +104,12 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
       await check();
       interactions.push({ id, description, status: "passed" });
     };
-    await page.locator("#hybrid-tab-pages").click();
+    await page.locator("#hybrid-tab-view").click();
     await clickAndCheck("thumbs", async () => {
       await page.locator("#thumbsPanel").waitFor({ state: "visible" });
     }, "open page thumbnails");
     await page.locator("#thumbsClose").click();
-    await page.locator("#hybrid-tab-edit").click();
+    await page.locator("#hybrid-tab-comments").click();
     await clickAndCheck("ann", async () => {
       await page.locator("#anp").waitFor({ state: "visible" });
     }, "open annotation tools");
@@ -117,11 +136,62 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     const insertedImageObjects = await page.locator(".im").count();
     if (insertedImageObjects < 1) throw new Error("The image insertion tool did not create a visible image object.");
     await page.locator("#hybrid-tab-file").click();
+    // Record which part of the real save pipeline is still running if the browser
+    // stalls. This is diagnostic only; every wrapper delegates to the original function.
+    await page.evaluate(() => {
+      window.__saveDiagnostics = { stage: "before-save", startedAt: Date.now() };
+      for (const [name, stage] of [["buildPdf", "buildPdf"], ["saveFile", "saveFile"],
+        ["recordPdfVersion", "recordPdfVersion"], ["showReady", "showReady"]]) {
+        const original = window[name];
+        if (typeof original !== "function") continue;
+        window[name] = async function(...args) {
+          window.__saveDiagnostics.stage = stage + ":started";
+          try {
+            const result = await original.apply(this, args);
+            window.__saveDiagnostics.stage = stage + ":finished";
+            return result;
+          } catch (error) {
+            window.__saveDiagnostics.stage = stage + ":failed";
+            window.__saveDiagnostics.error = String(error?.stack || error);
+            throw error;
+          }
+        };
+      }
+    });
     // The editor intentionally presents a "ready to save" sheet in a normal browser.
     // The host downloads plugin is available only inside the ChatGPT app, so CI must
     // verify the actual Blob URL exposed by the sheet instead of waiting for a download event.
+    // The host bridge is stubbed before application scripts run, so this test
+    // exercises the normal browser ready-sheet and Blob URL path.
+
+    // With no host bridge installed, desktop and mobile browser contexts both
+    // exercise the same ready-sheet/Blob fallback without spoofing navigator.
     await page.locator("#save").click();
-    await page.locator("#rdm.on").waitFor({ state: "visible" });
+    try {
+      // Playwright's third argument is the options object; the previous call accidentally
+      // passed this timeout as the callback argument and silently used the 60s default.
+      await page.waitForFunction(() => document.querySelector("#rdm")?.classList.contains("on") ||
+        (document.querySelector("#toast")?.textContent || "").includes("تعذّر"), null, { timeout: 180000 });
+    } catch (error) {
+      const diagnostics = await page.evaluate(() => ({
+        toast: document.querySelector("#toast")?.textContent || "",
+        saveDisabled: document.querySelector("#save")?.disabled,
+        modalClasses: document.querySelector("#rdm")?.className || "",
+        savePipeline: window.__saveDiagnostics || null,
+        browserEnvironment: { userAgent: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints, hostBridgePresent: typeof window.claude?.use === "function" },
+        pageText: (document.body.innerText || "").slice(-1200)
+      }));
+      fs.writeFileSync("button-audit-results.json", JSON.stringify({
+        status: "failed", stage: "pdf-save", diagnostics, pageErrors, browserConsoleErrors
+      }, null, 2));
+      throw new Error("PDF save flow did not reach the ready sheet: " + JSON.stringify({ diagnostics, pageErrors, browserConsoleErrors }) +
+        " Original wait: " + error.message);
+    }
+    if (!(await page.locator("#rdm.on").isVisible())) {
+      const toastText = await page.locator("#toast").textContent().catch(() => "");
+      throw new Error("PDF save flow failed before showing the ready sheet: " + toastText + " | " +
+        JSON.stringify({ pageErrors, browserConsoleErrors }));
+    }
     const imagePdfArray = await page.evaluate(async () => {
       const link = document.querySelector("#rdd");
       if (!link?.href?.startsWith("blob:")) throw new Error("The save sheet did not expose a PDF Blob URL.");
@@ -162,7 +232,8 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
         unique_ids: true
       },
       reversible_interactions: interactions,
-      browser_errors: pageErrors
+      browser_errors: pageErrors,
+      browser_console_errors: browserConsoleErrors
     };
     fs.writeFileSync("button-audit-results.json", JSON.stringify(report, null, 2));
     console.log(JSON.stringify(report, null, 2));

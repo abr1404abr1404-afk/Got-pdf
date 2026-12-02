@@ -11,7 +11,7 @@ const hybridToolbarPath = path.join(root, "experience-toolbar.js");
 try {
   const hybridToolbar = fs.readFileSync(hybridToolbarPath, "utf8");
   new vm.Script(hybridToolbar, { filename: "experience-toolbar.js" });
-  for (const feature of ['hybrid-tabs', 'hybrid-panel-', 'aria-selected', 'ArrowLeft', 'ArrowRight', '"ملف"', '"تحرير"', '"الصفحات"', '"OCR والذكاء"', '"العرض"', '"المزيد"']) {
+  for (const feature of ['hybrid-tabs', 'hybrid-panel-', 'aria-selected', 'ArrowLeft', 'ArrowRight', 'Alt+Shift+', '"ملف"', '"تحرير"', '"عرض"', '"الصفحات"', '"التعليقات"', '"تحويل وتصدير"', '"أدوات ذكية"']) {
     if (!hybridToolbar.includes(feature)) failures.push("Hybrid toolbar navigation is missing: " + feature);
   }
   if (!html.includes('src="./experience-toolbar.js"')) failures.push("Hybrid toolbar script is not loaded by the application.");

@@ -76,6 +76,46 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
        moved.x+moved.width>finalWrap.x+finalWrap.width+2||
        moved.y+moved.height>finalWrap.y+finalWrap.height+2)
       throw new Error("Dragged text escaped the PDF page bounds near the bottom: "+JSON.stringify({moved,finalWrap}));
+    await page.locator("#hybrid-tab-view").click();
+    await page.locator("#thumbs").click();
+    const thumbItems=page.locator("#thumbsList .thumb-item");
+    await thumbItems.first().waitFor({state:"visible"});
+    const beforeThumbCount=await thumbItems.count();
+    if(beforeThumbCount<2) throw new Error("Page thumbnail panel did not load multiple pages");
+    const beforePageKeys=await thumbItems.evaluateAll(items=>items.map(item=>item.dataset.pageKey));
+    const beforeThumbGeneration=await thumbItems.first().getAttribute("data-generation");
+    await page.locator("#thumbsList .thumb-row").first().locator(".thumb-reorder button").nth(1).click();
+    await page.waitForFunction(before=>Number(document.querySelector("#thumbsList .thumb-item")?.dataset.generation)>Number(before),beforeThumbGeneration);
+    const afterItems=page.locator("#thumbsList .thumb-item");
+    const afterThumbCount=await afterItems.count();
+    const afterPageKeys=await afterItems.evaluateAll(items=>items.map(item=>item.dataset.pageKey));
+    if(afterThumbCount!==beforeThumbCount) throw new Error("Reordering thumbnails changed the page count");
+    if(afterPageKeys[0]!==beforePageKeys[1]||afterPageKeys[1]!==beforePageKeys[0]) {
+      throw new Error("Touch page reordering did not swap the intended pages: "+JSON.stringify({beforePageKeys:beforePageKeys.slice(0,3),afterPageKeys:afterPageKeys.slice(0,3)}));
+    }
+    // The thumbnail drawer is a full-height overlay above the viewer dock.
+    // Close it before testing dock controls; otherwise Playwright correctly
+    // reports the select as obscured even though the dock itself is healthy.
+    await page.locator("#thumbsClose").click();
+    await page.locator("#thumbsPanel").waitFor({state:"hidden"});
+    const fitMode=page.locator(".pdf-viewer-dock .dock-fit");
+    await fitMode.waitFor({state:"visible"});
+    await fitMode.selectOption("page");
+    await page.waitForTimeout(250);
+    await fitMode.selectOption("actual");
+    const actualZoom=await page.evaluate(()=>window.AlfalqiViewer?.getZoomPercent());
+    if(actualZoom!==100) throw new Error("Actual-size mode did not set 100%: "+actualZoom);
+    await fitMode.selectOption("custom");
+    const customZoom=page.locator(".pdf-viewer-dock .dock-custom");
+    await customZoom.fill("140");
+    await customZoom.press("Enter");
+    const customValue=await page.evaluate(()=>window.AlfalqiViewer?.getZoomPercent());
+    if(customValue!==140) throw new Error("Custom zoom did not apply: "+customValue);
+    const dockBounds=await page.locator(".pdf-viewer-dock").boundingBox();
+    const mobileViewport=page.viewportSize();
+    if(!dockBounds||dockBounds.x < -1 || dockBounds.x+dockBounds.width > mobileViewport.width+1) {
+      throw new Error("PDF navigation dock overflows the mobile viewport: "+JSON.stringify({dockBounds,mobileViewport}));
+    }
     if(errors.length) throw new Error("Browser errors: "+errors.join(" | "));
     console.log(JSON.stringify({status:"passed",viewport:page.viewportSize(),toolbar_follows_text:true,
       native_touch_pan_preserved:true,zoom_test:"passed",bottom_drag_clamped:true,errors},null,2));

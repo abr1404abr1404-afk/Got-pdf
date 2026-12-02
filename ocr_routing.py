@@ -103,3 +103,14 @@ def choose_available_engines(
         "ensemble": len(selected) > 1,
         "selection_basis": "availability_and_page_profile",
     }
+
+
+def should_route_nuqta(language: str, configured: bool, all_pages: bool, has_primary_text: bool, primary_confidence: float, difficult_layout: bool = False) -> bool:
+    """Use Arabic-specialist OCR only on Arabic pages that need recovery by default."""
+    value = str(language or "ara").lower()
+    is_arabic = value in {"ara", "ar", "arabic"} or "ara" in value or "ar" in value
+    if not configured or not is_arabic:
+        return False
+    if all_pages:
+        return True
+    return bool(not has_primary_text or float(primary_confidence) < 72.0 or difficult_layout)
