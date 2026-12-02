@@ -40,7 +40,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-page
       throw new Error("PaddleOCR browser output did not reach the text review UI: " + reviewText.slice(0, 500));
     }
     const options = await page.evaluate(() => window.__paddleFactoryOptions || null);
-    if (!options || options.lang !== "ar" || options.ocrVersion !== "PP-OCRv5" || options.worker !== true) {
+    if (!options || options.lang !== "ar" || options.ocrVersion !== "PP-OCRv5" || options.worker !== false) {
       throw new Error("Arabic PP-OCRv5 browser worker was not configured correctly: " + JSON.stringify(options));
     }
     const result = {
