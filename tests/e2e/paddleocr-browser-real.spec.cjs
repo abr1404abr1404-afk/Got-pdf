@@ -63,7 +63,7 @@ function editDistance(a, b) {
     const report = {
       status: "completed",
       engine: engine,
-      model: "PP-OCRv5 Arabic via PaddleOCR.js",
+      model: "PP-OCRv5 Arabic via ppu-paddle-ocr 6.7.1",
       source: "Dubai public government legal PDF, page 1 raster",
       elapsed_ms: Date.now() - started,
       reference_chars: expected.length,
