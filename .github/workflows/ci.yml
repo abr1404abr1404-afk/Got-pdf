@@ -73,7 +73,7 @@ jobs:
   browser-paddleocr:
     if: github.event_name == 'pull_request' && github.head_ref == 'feature/free-browser-paddleocr'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -82,12 +82,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Prepare one paired real Arabic legal page
+      - name: Prepare paired printed, handwritten, and decorative Arabic fixtures
         run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-core fonts-dejavu-core
           python -m pip install --upgrade pip
-          python -m pip install 'requests>=2.31,<3' 'PyMuPDF>=1.28.0,<2'
-          python -m py_compile tests/e2e/prepare_paddle_fixture.py
-          python tests/e2e/prepare_paddle_fixture.py
+          python -m pip install 'requests>=2.31,<3' 'PyMuPDF>=1.28.0,<2' 'Pillow>=10.3'
+          python -m py_compile tests/e2e/prepare_real_fixture.py
+          python tests/e2e/prepare_real_fixture.py
       - name: Install Playwright browser
         run: |
           npm install --no-save playwright@1.58.2
@@ -114,7 +116,10 @@ jobs:
           path: |
             paddleocr-browser-e2e-results.json
             paddleocr-browser-real-results.json
-            tests/e2e/fixtures/paddleocr-fixture-metadata.json
+            tests/e2e/fixtures/ocr-ground-truth-manifest.json
+            tests/e2e/fixtures/real-dubai-law-page1.png
+            tests/e2e/fixtures/real-muharaf-handwriting.png
+            tests/e2e/fixtures/decorative-arabic-1.png
             /tmp/got-pdf-paddle.log
           if-no-files-found: ignore
 
