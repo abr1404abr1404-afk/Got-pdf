@@ -61,7 +61,7 @@ def run(source_path: Path, output_dir: Path) -> dict:
         report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         return report
     source = pymupdf.open(source_path)
-    reference = "\\n".join(page.get_text("text") or "" for page in source)
+    reference = "\n".join(page.get_text("text") or "" for page in source)
     page_count = source.page_count
     if not reference.strip():
         source.close()
