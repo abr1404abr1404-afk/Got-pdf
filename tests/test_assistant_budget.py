@@ -252,6 +252,17 @@ class AssistantBudgetTests(unittest.IsolatedAsyncioTestCase):
                 f"{route_name} must reserve budget for platform key",
             )
 
+    def test_personal_api_key_is_header_only_and_not_persisted(self):
+        frontend = pathlib.Path("index.html").read_text(encoding="utf-8")
+        start = frontend.index("function aiRequestHeaders")
+        end = frontend.index("async function extractLocalDocumentText", start)
+        key_flow = frontend[start:end]
+        self.assertIn('headers["X-User-OpenAI-Key"]=key', key_flow)
+        self.assertNotIn("localStorage", key_flow)
+        self.assertNotIn("sessionStorage", key_flow)
+        self.assertIn('function clearPersonalAiKey()', key_flow)
+        self.assertIn('$("aiPersonalKey").value=""', key_flow)
+
     def test_frontend_rejects_whitespace_in_personal_key(self):
         frontend = pathlib.Path("index.html").read_text(encoding="utf-8")
         self.assertIn(r"/\s/.test(key)", frontend)
