@@ -23,6 +23,10 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     await page.addInitScript(() => {
       const registry = new WeakMap();
       Object.defineProperty(window, "__gotPdfClickRegistry", { value: registry });
+      Object.defineProperty(window, "claude", {
+        configurable: true, writable: true,
+        value: { use: async () => null }
+      });
       const original = EventTarget.prototype.addEventListener;
       EventTarget.prototype.addEventListener = function(type, listener, options) {
         if (type === "click" && listener) {
@@ -148,15 +152,9 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     // The editor intentionally presents a "ready to save" sheet in a normal browser.
     // The host downloads plugin is available only inside the ChatGPT app, so CI must
     // verify the actual Blob URL exposed by the sheet instead of waiting for a download event.
-    // Force the ordinary browser path. A host-provided downloads bridge may
-    // accept the file before the ready sheet appears; that behavior is valid in-host,
-    // but this browser test must inspect the generated Blob URL and ready sheet.
-    await page.evaluate(() => {
-      Object.defineProperty(window, "claude", {
-        configurable: true,
-        value: { use: async () => null }
-      });
-    });
+    // The host bridge is stubbed before application scripts run, so this test
+    // exercises the normal browser ready-sheet and Blob URL path.
+
     await page.locator("#save").click();
     try {
       // Playwright's third argument is the options object; the previous call accidentally
