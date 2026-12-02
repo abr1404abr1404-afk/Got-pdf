@@ -805,3 +805,18 @@ header .hr2,
   .hybrid-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}
   .hybrid-tab{font-size:.7rem!important}
 }
+
+
+/* Reorderable page thumbnails: drag on desktop, explicit controls on touch. */
+#thumbsList .thumb-row{display:flex;align-items:stretch;gap:6px;min-width:0}
+#thumbsList .thumb-item{flex:1 1 auto;min-width:0;cursor:grab;touch-action:pan-y}
+#thumbsList .thumb-item.dragging{opacity:.42;cursor:grabbing}
+#thumbsList .thumb-item.drop-target{outline:2px dashed var(--acc);outline-offset:2px;background:color-mix(in srgb,var(--acc) 12%,var(--panel))}
+#thumbsList .thumb-reorder{display:flex;flex:0 0 32px;flex-direction:column;justify-content:center;gap:5px}
+#thumbsList .thumb-reorder button{min-width:30px;width:30px;height:34px;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font-weight:700}
+#thumbsList .thumb-reorder button:disabled{opacity:.3;cursor:default}
+@media(max-width:640px){
+ #thumbsList .thumb-row{gap:4px}
+ #thumbsList .thumb-reorder{flex-basis:28px}
+ #thumbsList .thumb-reorder button{min-width:28px;width:28px;height:38px}
+}
