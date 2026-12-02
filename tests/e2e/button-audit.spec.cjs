@@ -8,7 +8,13 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      acceptDownloads: true,
+      // Exercise the browser save-sheet fallback used by mobile Safari/iOS.
+      // Desktop host-download integration is not available in CI.
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+    });
     const page = await context.newPage();
     // Keep the browser test deterministic: exercise the normal ready-to-save
     // sheet rather than any optional host download bridge.
