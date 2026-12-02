@@ -1875,7 +1875,10 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         quality_assessment["review_recommended"] = True
         if engine_selection.get("outlier_engines"):
             quality_assessment["warnings"].append("engine_consensus_outlier")
-        elif engine_selection.get("agreement") is not None:
+        elif (
+            engine_selection.get("agreement") is not None
+            and engine_selection.get("agreement") < engine_selection.get("agreement_threshold", 0.55)
+        ):
             quality_assessment["warnings"].append("engine_disagreement")
     quality_retry = {"attempted": False, "accepted": False, "reason": "not_needed"}
     # One bounded alternate-threshold pass only when the first result is weak.
@@ -1954,12 +1957,15 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     )
     if engine_selection.get("review_recommended"):
         quality_assessment["review_recommended"] = True
-        warning = (
-            "engine_consensus_outlier"
-            if engine_selection.get("outlier_engines")
-            else "engine_disagreement"
-        )
-        if warning not in quality_assessment["warnings"]:
+        warning = None
+        if engine_selection.get("outlier_engines"):
+            warning = "engine_consensus_outlier"
+        elif (
+            engine_selection.get("agreement") is not None
+            and engine_selection.get("agreement") < engine_selection.get("agreement_threshold", 0.55)
+        ):
+            warning = "engine_disagreement"
+        if warning and warning not in quality_assessment["warnings"]:
             quality_assessment["warnings"].append(warning)
     if quality_retry.get("reason") == "material_text_disagreement_requires_review":
         quality_assessment["review_recommended"] = True
