@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from tools.ocr_preprocessing_benchmark import build_variants, extract_surya_lines, summarize, recommend_category_winners
+from tools.ocr_preprocessing_benchmark import build_variants, extract_surya_lines, extract_nuqta_text, summarize, recommend_category_winners
 
 
 class FakeOCR:
@@ -37,6 +37,13 @@ class OCRPreprocessingBenchmarkTests(unittest.TestCase):
         self.assertEqual(rows[0]["engine"], "surya")
         self.assertEqual(rows[1]["bbox"], [1, 2, 9, 8])
 
+    def test_nuqta_text_adapter_accepts_dict_and_result_objects(self):
+        class Result:
+            text = "  المجلس العربي  "
+
+        self.assertEqual(extract_nuqta_text({"text": " نص عربي "}), "نص عربي")
+        self.assertEqual(extract_nuqta_text(Result()), "المجلس العربي")
+        self.assertEqual(extract_nuqta_text({"text": ""}), "")
     def test_summary_reports_paired_metrics(self):
         rows = [
             {"engine": "tesseract", "preprocessing": "source", "cer": 0.2, "wer": 0.3, "seconds": 1.0, "error": None},
