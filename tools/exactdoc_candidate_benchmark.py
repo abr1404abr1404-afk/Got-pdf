@@ -15,8 +15,8 @@ from docx import Document
 
 def normalize(value: str) -> str:
     value = unicodedata.normalize("NFC", value or "")
-    value = re.sub(r"[\\u064B-\\u065F\\u0670\\u0640]", "", value)
-    return re.sub(r"\\s+", "", value)
+    value = re.sub(r"[\u064B-\u065F\u0670\u0640]", "", value)
+    return re.sub(r"\s+", "", value)
 
 
 def cer(reference: str, actual: str) -> float | None:
@@ -48,7 +48,7 @@ def docx_text(document: Document) -> str:
                     value = cell.text.strip()
                     if value:
                         blocks.append(value)
-    return "\\n".join(blocks)
+    return "\n".join(blocks)
 
 
 def run(source_path: Path, output_dir: Path) -> dict:
