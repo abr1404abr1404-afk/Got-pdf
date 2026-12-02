@@ -11,6 +11,7 @@ on:
       - "optional_ocr_workers.py"
       - "tests/test_ocr_quality.py"
       - "tests/test_ocr_engine_selection.py"
+      - "tests/test_optional_ocr_workers.py"
       - "paddle-worker/**"
       - "paddle_vl_client.py"
       - "pdf_to_docx.py"
