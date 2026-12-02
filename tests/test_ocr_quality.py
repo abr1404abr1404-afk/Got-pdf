@@ -30,6 +30,19 @@ class OcrQualityAssessmentTests(unittest.TestCase):
         self.assertEqual(result["warnings"], [])
         self.assertEqual(result["score_type"], "heuristic_review_signal_not_accuracy")
 
+    def test_missing_engine_confidence_is_not_treated_as_zero(self):
+        rows = [{
+            "text": "هذا نص عربي واضح من محرك لا يوفر درجة ثقة",
+            "confidence": 0,
+            "confidence_available": False,
+            "bbox": [10, 10, 500, 90],
+        }]
+        result = assess_ocr_quality(rows, 600, 800)
+        self.assertFalse(result["metrics"]["confidence_available"])
+        self.assertIsNone(result["metrics"]["mean_confidence"])
+        self.assertNotIn("low_recognition_confidence", result["warnings"])
+        self.assertGreater(result["score"], 0)
+
     def test_empty_result_recommends_review(self):
         result = assess_ocr_quality([], 600, 800)
         self.assertTrue(result["review_recommended"])
