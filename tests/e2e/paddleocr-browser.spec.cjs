@@ -38,8 +38,9 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-page
     await page.goto(base, { waitUntil: "domcontentloaded", timeout: 60000 });
     await page.waitForFunction(() => typeof window.GotPdfPaddleOCR?.recognize === "function", null, { timeout: 15000 });
     await page.locator("#hybrid-tab-smart").click();
-    await page.locator("#ocb").click();
-    await page.locator("#focr").setInputFiles(fixture);
+    // Use the image-to-PDF input: #focr automatically starts the default OCR engine.
+    // This test must choose Paddle before any OCR has been run.
+    await page.locator("#fimg").setInputFiles(fixture);
     await page.locator(".wrap").first().waitFor({ state: "visible", timeout: 90000 });
     const engine = page.locator('.bar select[aria-label="محرك OCR"]').last();
     await engine.waitFor({ state: "visible" });
