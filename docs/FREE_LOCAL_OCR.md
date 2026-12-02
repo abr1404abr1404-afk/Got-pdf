@@ -21,7 +21,7 @@
 - لم تتم إضافة PaddlePaddle أو PaddleOCR Python إلى صورة Render المجانية.
 
 ## الاختبارات
-الاختبار في tests/e2e/paddleocr-browser.spec.cjs يختبر ربط واجهة PaddleOCR وتطبيع مربعات النص باستخدام محرك وهمي ثابت، دون تنزيل نموذج حقيقي. لا يُعد هذا اختبار دقة للموديل. يجب إجراء benchmark حقيقي منفصل قبل جعل PaddleOCR هو الافتراضي.
+الاختبار في tests/e2e/paddleocr-browser.spec.cjs يختبر ربط الواجهة بمحرك وهمي ثابت. أما tests/e2e/paddleocr-browser-real.spec.cjs فيقيس CER والسرعة على عينة مطبوعة حقيقية، وعينة كتابة يدوية، وعينة زخرفية. لا يُعد نجاح اختبار الربط وحده إثباتًا للدقة، ولا يُغيّر المحرك الافتراضي قبل مراجعة تقرير الاختبار.
 
 ## المصادر والترخيص
 - مكتبة المتصفح: https://github.com/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr
