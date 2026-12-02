@@ -459,7 +459,38 @@ label.btn{position:relative}
 (function(){
 const A4=842/595;
 const MIME={jpg:"image/jpeg",jpeg:"image/jpeg",jfif:"image/jpeg",png:"image/png",gif:"image/gif",webp:"image/webp",bmp:"image/bmp",avif:"image/avif",heic:"image/heic",heif:"image/heif",tif:"image/tiff",tiff:"image/tiff",svg:"image/svg+xml",ico:"image/x-icon"};
-function loadTess(){if(window.Tesseract)return Promise.resolve();return new Promise((res,rej)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";s.onload=res;s.onerror=()=>rej(new Error("لا يوجد اتصال"));document.head.append(s)})}
+function loadTess(){
+  if(window.Tesseract)return Promise.resolve();
+  if(window.__alfalqiTessScriptPromise)return window.__alfalqiTessScriptPromise;
+  window.__alfalqiTessScriptPromise=new Promise(async(resolve,reject)=>{
+    const sources=[
+      "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js",
+      "https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js"
+    ];
+    let lastError=null;
+    for(const src of sources){
+      try{
+        await new Promise((res,rej)=>{
+          const script=document.createElement("script");
+          let settled=false;
+          const finish=(error)=>{
+            if(settled)return;settled=true;clearTimeout(timer);
+            if(error){script.remove();rej(error)}else res();
+          };
+          const timer=setTimeout(()=>finish(new Error("انتهت مهلة تحميل محرك OCR من "+new URL(src).hostname)),20000);
+          script.src=src;script.async=true;
+          script.onload=()=>window.Tesseract?finish():finish(new Error("تم تحميل ملف OCR دون تهيئة المحرك"));
+          script.onerror=()=>finish(new Error("تعذّر تحميل محرك OCR من "+new URL(src).hostname));
+          document.head.append(script);
+        });
+        if(window.Tesseract){resolve();return}
+      }catch(error){lastError=error;console.warn("Tesseract CDN fallback:",error.message)}
+    }
+    window.__alfalqiTessScriptPromise=null;
+    reject(lastError||new Error("تعذّر تحميل محرك OCR؛ تحقق من الاتصال ثم أعد المحاولة."));
+  });
+  return window.__alfalqiTessScriptPromise;
+}
 async function decode(f){
   const ext=((f.name||"").split(".").pop()||"").toLowerCase();
   try{if(window.createImageBitmap){const bm=await createImageBitmap(f);return{el:bm,w:bm.width,h:bm.height}}}catch(e){}
