@@ -20,6 +20,21 @@ try {
 }
 
 
+const paddleOcrPath = path.join(root, "paddleocr-browser.js");
+try {
+  const paddleOcr = fs.readFileSync(paddleOcrPath, "utf8");
+  new vm.Script(paddleOcr, { filename: "paddleocr-browser.js" });
+  for (const feature of ["PaddleOCR.create", "PP-OCRv5", "worker: true", "window.GotPdfPaddleOCR", "onnxruntime-web@1.24.3"]) {
+    if (!paddleOcr.includes(feature)) failures.push("Local PaddleOCR adapter is missing: " + feature);
+  }
+  if (!html.includes('src="./paddleocr-browser.js"')) failures.push("PaddleOCR browser adapter is not loaded by the application.");
+} catch (error) {
+  failures.push("PaddleOCR browser adapter is missing or invalid: " + error.message);
+}
+for (const feature of ['id="oce"', 'aria-label="محرك OCR"', 'imgOcr(pg,ls.value,false,es.value)', 'PaddleOCR المحلي (تجريبي)']) {
+  if (!html.includes(feature)) failures.push("PaddleOCR engine selection UI is missing: " + feature);
+}
+
 // Confirm that local scripts and stylesheets referenced by the deployed entry point exist.
 const resourcePattern = /<(script|link)\b([^>]*?)>/gi;
 for (const match of html.matchAll(resourcePattern)) {
