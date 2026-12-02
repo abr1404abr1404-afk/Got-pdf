@@ -69,6 +69,55 @@ jobs:
           path: artifacts/
           if-no-files-found: ignore
 
+
+  browser-paddleocr:
+    if: github.event_name == 'pull_request' && github.head_ref == 'feature/free-browser-paddleocr'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Prepare one paired real Arabic legal page
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install 'requests>=2.31,<3' 'PyMuPDF>=1.28.0,<2'
+          python -m py_compile tests/e2e/prepare_paddle_fixture.py
+          python tests/e2e/prepare_paddle_fixture.py
+      - name: Install Playwright browser
+        run: |
+          npm install --no-save playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Start static app server
+        run: |
+          python -m http.server 4173 --bind 127.0.0.1 > /tmp/got-pdf-paddle.log 2>&1 &
+          echo $! > /tmp/got-pdf-paddle.pid
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/got-pdf-paddle.log
+          exit 1
+      - name: Test PaddleOCR UI integration with a deterministic local mock
+        run: node tests/e2e/paddleocr-browser.spec.cjs
+      - name: Run the real PP-OCRv5 Arabic model in the browser and measure CER
+        run: node tests/e2e/paddleocr-browser-real.spec.cjs
+      - name: Upload PaddleOCR browser benchmark reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: paddleocr-browser-real-benchmark
+          path: |
+            paddleocr-browser-e2e-results.json
+            paddleocr-browser-real-results.json
+            tests/e2e/fixtures/paddleocr-fixture-metadata.json
+            /tmp/got-pdf-paddle.log
+          if-no-files-found: ignore
+
   frontend-static:
     runs-on: ubuntu-latest
     steps:
