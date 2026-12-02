@@ -67,6 +67,21 @@ class OcrQualityAssessmentTests(unittest.TestCase):
         self.assertFalse(should_retry_ocr_quality(weak, timed_out=True))
         self.assertFalse(should_retry_ocr_quality(strong))
 
+    def test_engine_disagreement_triggers_one_comparison_retry(self):
+        disagreement = {
+            "warnings": ["engine_disagreement"],
+            "review_recommended": True,
+        }
+        self.assertTrue(should_retry_ocr_quality(disagreement))
+        self.assertFalse(should_retry_ocr_quality(disagreement, timed_out=True))
+
+    def test_confident_engine_outlier_triggers_comparison_retry(self):
+        outlier = {
+            "warnings": ["engine_consensus_outlier"],
+            "review_recommended": True,
+        }
+        self.assertTrue(should_retry_ocr_quality(outlier))
+
 
 if __name__ == "__main__":
     unittest.main()
