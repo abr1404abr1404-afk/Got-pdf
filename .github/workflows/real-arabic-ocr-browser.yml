@@ -73,6 +73,7 @@ jobs:
       - name: Test PaddleOCR browser adapter and engine selection with a local mock
         run: node tests/e2e/paddleocr-browser.spec.cjs
       - name: Benchmark the real PP-OCRv5 Arabic ONNX model via ppu-paddle-ocr
+        if: always()
         run: node tests/e2e/paddleocr-browser-real.spec.cjs
       - name: Audit every visible enabled button and exercise core actions
         run: node tests/e2e/button-audit.spec.cjs
