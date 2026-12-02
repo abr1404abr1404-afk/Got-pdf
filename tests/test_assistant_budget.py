@@ -57,7 +57,76 @@ class FakeAsyncClient:
         return self.response
 
 
+class FakeAuthAsyncClient:
+    def __init__(self, response=None, error=None):
+        self.response = response or httpx.Response(200, json={"id": "test-user"})
+        self.error = error
+        self.calls = []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+    async def get(self, url, headers=None):
+        self.calls.append({"url": url, "headers": headers})
+        if self.error:
+            raise self.error
+        return self.response
+
+
 class AssistantBudgetTests(unittest.IsolatedAsyncioTestCase):
+
+    async def test_auth_validation_uses_supabase_user_endpoint(self):
+        request = make_request({"authorization": "Bearer session-token"})
+        fake = FakeAuthAsyncClient()
+        with (
+            patch.object(main, "SUPABASE_URL", "https://example.supabase.co"),
+            patch.object(main, "SUPABASE_ANON_KEY", "anon-test-key"),
+            patch.object(main.httpx, "AsyncClient", return_value=fake),
+        ):
+            user_id = await main._require_ai_user(request)
+        self.assertEqual(user_id, "test-user")
+        self.assertEqual(len(fake.calls), 1)
+        self.assertEqual(fake.calls[0]["url"], "https://example.supabase.co/auth/v1/user")
+        self.assertEqual(fake.calls[0]["headers"]["Authorization"], "Bearer session-token")
+        self.assertEqual(fake.calls[0]["headers"]["apikey"], "anon-test-key")
+
+    async def test_auth_validation_rejects_invalid_supabase_session(self):
+        request = make_request({"authorization": "Bearer expired-token"})
+        fake = FakeAuthAsyncClient(httpx.Response(401, json={"message": "invalid token"}))
+        with (
+            patch.object(main, "SUPABASE_URL", "https://example.supabase.co"),
+            patch.object(main, "SUPABASE_ANON_KEY", "anon-test-key"),
+            patch.object(main.httpx, "AsyncClient", return_value=fake),
+        ):
+            with self.assertRaises(main.HTTPException) as caught:
+                await main._require_ai_user(request)
+        self.assertEqual(caught.exception.status_code, 401)
+
+    async def test_auth_validation_fails_closed_when_supabase_is_unavailable(self):
+        request = make_request({"authorization": "Bearer session-token"})
+        fake = FakeAuthAsyncClient(error=httpx.ConnectError("offline"))
+        with (
+            patch.object(main, "SUPABASE_URL", "https://example.supabase.co"),
+            patch.object(main, "SUPABASE_ANON_KEY", "anon-test-key"),
+            patch.object(main.httpx, "AsyncClient", return_value=fake),
+        ):
+            with self.assertRaises(main.HTTPException) as caught:
+                await main._require_ai_user(request)
+        self.assertEqual(caught.exception.status_code, 503)
+
+    async def test_auth_validation_requires_supabase_configuration(self):
+        request = make_request({"authorization": "Bearer session-token"})
+        with (
+            patch.object(main, "SUPABASE_URL", ""),
+            patch.object(main, "SUPABASE_ANON_KEY", ""),
+        ):
+            with self.assertRaises(main.HTTPException) as caught:
+                await main._require_ai_user(request)
+        self.assertEqual(caught.exception.status_code, 503)
+
     def test_personal_key_is_selected_without_using_platform_key(self):
         request = make_request({"x-user-openai-key": "sk-test-personal"})
         with patch.object(main, "OPENAI_API_KEY", "platform-test-key"):
