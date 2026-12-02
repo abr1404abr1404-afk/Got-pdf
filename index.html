@@ -669,6 +669,7 @@ window.imgOcr=async function(pg,lang,auto,engine){
   if(window.ocrBusy)return toast("يوجد تحليل جارٍ، انتظر حتى ينتهي.");
   window.ocrBusy=true;
   const requestedEngine=engine==="paddle"?"paddle":engine==="tesseract"?"tesseract":"auto";
+  window.__ALFALQI_LAST_OCR_ENGINE_ERROR="";
   try{
     toast("جارٍ تجهيز الصفحة وقراءة النص… تتم المعالجة محليًا على جهازك.");
     // دعم صفحات PDF الممسوحة ضوئيًا: تحويل الصفحة إلى صورة عالية الدقة قبل OCR.
@@ -741,6 +742,7 @@ window.imgOcr=async function(pg,lang,auto,engine){
           toast("اكتمل التعرف باستخدام PaddleOCR المحلي؛ راجع النص قبل اعتماده.");
         }catch(paddleError){
           console.warn("Local PaddleOCR unavailable; falling back to Tesseract.js.",paddleError);
+          window.__ALFALQI_LAST_OCR_ENGINE_ERROR=String((paddleError&&paddleError.message)||paddleError||"");
           raw=[];
           toast("تعذّر تشغيل PaddleOCR ("+((paddleError&&paddleError.message)||"خطأ غير معروف")+ ")؛ سنستخدم Tesseract المحلي بدلًا منه.");
         }
