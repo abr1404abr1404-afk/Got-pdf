@@ -32,7 +32,7 @@ try {
 } catch (error) {
   failures.push("PaddleOCR browser adapter is missing or invalid: " + error.message);
 }
-for (const feature of ['id="oce"', 'aria-label="محرك OCR"', 'imgOcr(pg,ls.value,false,es.value)', 'PaddleOCR المحلي (تجريبي)', 'window.__ALFALQI_LAST_OCR_ENGINE=engineUsed']) {
+for (const feature of ['id="oce"', 'aria-label="محرك OCR"', 'imgOcr(pg,ls.value,false,es.value)', 'PaddleOCR المحلي (تجريبي)', 'window.__ALFALQI_LAST_OCR_ENGINE=engineUsed', 'window.__ALFALQI_LAST_OCR_ENGINE_ERROR=String']) {
   if (!html.includes(feature)) failures.push("PaddleOCR engine selection UI is missing: " + feature);
 }
 
