@@ -9,7 +9,7 @@ on:
       - "requirements-ocr-experiments.txt"
       - ".github/workflows/nuqta-ocr-candidate.yml"
   push:
-    branches: [main, "feature/**"]
+    branches: [main]
     paths:
       - "tools/ocr_preprocessing_benchmark.py"
       - "tests/test_ocr_preprocessing_benchmark.py"
