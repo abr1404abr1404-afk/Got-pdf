@@ -14,13 +14,13 @@ Install only in an isolated evaluation environment:
 python -m pip install -r requirements-ocr-experiments.txt
 python tools/ocr_preprocessing_benchmark.py \
   --manifest benchmarks/arabic/manifest.json \
-  --engines tesseract,paddleocr,nuqta \
+  --engines tesseract,paddleocr,nuqta,nuqta-lines \
   --nuqta-model nuqta-0.8b
 ```
 
 For the larger model, use `--nuqta-model nuqta-4b` only on a machine with suitable resources. The benchmark records character error rate (CER), word error rate (WER), runtime and per-sample predictions against the manifest's ground truth.
 
-Nuqta's full-page text result is represented as one page-sized region for text scoring only. It does not claim line/word geometry, and it must not be used as a positioned-text overlay without a separate layout pass.
+Nuqta's full-page text result is represented as one page-sized region for text scoring only. The optional `nuqta-lines` benchmark uses the documented `read_lines` API to measure line-level boxes in original-page coordinates. That mode is limited to single-column pages, has no word-level boxes, and may lose roughly 1.7 points of word accuracy compared with full-page reading; it is never routed to multi-column pages or used as a production default.
 
 ## Acceptance rules
 
