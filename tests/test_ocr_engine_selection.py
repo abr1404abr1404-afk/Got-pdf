@@ -75,7 +75,24 @@ class OcrEngineSelectionTests(unittest.TestCase):
         self.assertFalse(report["surya"]["available"])
         self.assertFalse(report["easyocr"]["available"])
         self.assertEqual(report["surya"]["role"], "optional_remote_candidate")
+        self.assertEqual(report["nuqta"]["role"], "arabic_specialist_remote_candidate")
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NuqtaRoutingTests(unittest.TestCase):
+    def test_nuqta_only_runs_for_configured_arabic_recovery(self):
+        from ocr_routing import should_route_nuqta
+        self.assertFalse(should_route_nuqta("ara", False, False, False, 0))
+        self.assertFalse(should_route_nuqta("eng", True, False, False, 0))
+        self.assertTrue(should_route_nuqta("ara", True, False, False, 0))
+        self.assertTrue(should_route_nuqta("ara+eng", True, False, True, 40))
+        self.assertTrue(should_route_nuqta("ar", True, False, True, 90, difficult_layout=True))
+        self.assertFalse(should_route_nuqta("ara", True, False, True, 90))
+
+    def test_nuqta_all_pages_is_explicit_opt_in(self):
+        from ocr_routing import should_route_nuqta
+        self.assertTrue(should_route_nuqta("ara", True, True, True, 95))
+        self.assertFalse(should_route_nuqta("ara", False, True, True, 95))
