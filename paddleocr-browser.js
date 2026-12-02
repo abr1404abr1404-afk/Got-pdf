@@ -61,6 +61,19 @@
     return service;
   }
 
+  function restoreArabicLogicalOrder(value) {
+    const text = String(value || "");
+    if (!/[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF]/u.test(text)) return text;
+    // PP-OCR Arabic recognition emits glyphs in visual (left-to-right scan)
+    // order. Restore Unicode logical order by reversing grapheme clusters,
+    // not UTF-16 code units, so combining harakat stay attached to letters.
+    if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+      const segmenter = new Intl.Segmenter("ar", { granularity: "grapheme" });
+      return Array.from(segmenter.segment(text), part => part.segment).reverse().join("");
+    }
+    return Array.from(text).reverse().join("");
+  }
+
   function normalizeGroup(group, direction) {
     const items = Array.isArray(group) ? group.filter(item =>
       item && typeof item.text === "string" && item.text.trim() && item.box &&
@@ -68,9 +81,11 @@
       Number.isFinite(Number(item.box.width)) && Number.isFinite(Number(item.box.height))
     ) : [];
     if (!items.length) return null;
-    // The OCR service already returns each line in reading order. Re-sorting
-    // Arabic words by x can reverse the phrase and corrupt the extracted text.
-    const text = items.map(item => item.text.trim()).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+    // The Arabic PP-OCRv5 recognizer returns visual-order glyphs. Convert each
+    // recognized line to logical Unicode before it reaches the review editor.
+    const text = items.map(item => direction === "ar"
+      ? restoreArabicLogicalOrder(item.text.trim()) : item.text.trim())
+      .filter(Boolean).join(" ").replace(/\\s+/g, " ").trim();
     if (!text) return null;
     const x0 = Math.min(...items.map(item => Number(item.box.x)));
     const y0 = Math.min(...items.map(item => Number(item.box.y)));
