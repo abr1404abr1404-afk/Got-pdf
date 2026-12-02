@@ -17,7 +17,7 @@
     return {
       lang: language,
       ocrVersion: "PP-OCRv5",
-      worker: true,
+      worker: false,
       ortOptions: {
         backend: "wasm",
         wasmPaths: WASM_PATHS,
