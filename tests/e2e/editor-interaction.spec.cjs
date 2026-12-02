@@ -76,6 +76,28 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
        moved.x+moved.width>finalWrap.x+finalWrap.width+2||
        moved.y+moved.height>finalWrap.y+finalWrap.height+2)
       throw new Error("Dragged text escaped the PDF page bounds near the bottom: "+JSON.stringify({moved,finalWrap}));
+    await page.locator("#hybrid-tab-view").click();
+    await page.locator("#thumbs").click();
+    const thumbItems=page.locator("#thumbsList .thumb-item");
+    await thumbItems.first().waitFor({state:"visible"});
+    const beforeThumbCount=await thumbItems.count();
+    if(beforeThumbCount<2) throw new Error("Page thumbnail panel did not load multiple pages");
+    await page.locator("#thumbsList .thumb-row").first().locator(".thumb-reorder button").nth(1).click();
+    await page.waitForTimeout(250);
+    const afterThumbCount=await page.locator("#thumbsList .thumb-item").count();
+    if(afterThumbCount!==beforeThumbCount) throw new Error("Reordering thumbnails changed the page count");
+    const fitMode=page.locator(".pdf-viewer-dock .dock-fit");
+    await fitMode.selectOption("page");
+    await page.waitForTimeout(250);
+    await fitMode.selectOption("actual");
+    const actualZoom=await page.evaluate(()=>window.AlfalqiViewer?.getZoomPercent());
+    if(actualZoom!==100) throw new Error("Actual-size mode did not set 100%: "+actualZoom);
+    await fitMode.selectOption("custom");
+    const customZoom=page.locator(".pdf-viewer-dock .dock-custom");
+    await customZoom.fill("140");
+    await customZoom.press("Enter");
+    const customValue=await page.evaluate(()=>window.AlfalqiViewer?.getZoomPercent());
+    if(customValue!==140) throw new Error("Custom zoom did not apply: "+customValue);
     if(errors.length) throw new Error("Browser errors: "+errors.join(" | "));
     console.log(JSON.stringify({status:"passed",viewport:page.viewportSize(),toolbar_follows_text:true,
       native_touch_pan_preserved:true,zoom_test:"passed",bottom_drag_clamped:true,errors},null,2));
