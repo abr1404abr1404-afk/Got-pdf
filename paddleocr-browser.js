@@ -68,8 +68,6 @@
       Number.isFinite(Number(item.box.width)) && Number.isFinite(Number(item.box.height))
     ) : [];
     if (!items.length) return null;
-    const hasArabic = items.some(item => /[\u0600-\u06FF]/.test(item.text));
-    const rtl = direction === "ar" || (direction === "mixed" && hasArabic);
     // The OCR service already returns each line in reading order. Re-sorting
     // Arabic words by x can reverse the phrase and corrupt the extracted text.
     const text = items.map(item => item.text.trim()).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
