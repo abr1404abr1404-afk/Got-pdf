@@ -14,11 +14,13 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-page
       window.__ALFALQI_PADDLEOCR_FACTORY__ = async options => {
         window.__paddleFactoryOptions = options;
         return {
-          predict: async canvas => [{
-            image: { width: canvas.width, height: canvas.height },
-            items: [{ text: "اختبار محرك PaddleOCR العربي", score: 0.98,
-              poly: [[24, 30], [420, 30], [420, 78], [24, 78]] }]
-          }]
+          initialize: async () => {},
+          isInitialized: () => true,
+          recognize: async canvas => ({
+            confidence: 0.98,
+            lines: [[{ text: "اختبار محرك PaddleOCR العربي", confidence: 0.98,
+              box: { x: 24, y: 30, width: 396, height: 48 } }]]
+          })
         };
       };
     });
@@ -40,16 +42,17 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-page
       throw new Error("PaddleOCR browser output did not reach the text review UI: " + reviewText.slice(0, 500));
     }
     const options = await page.evaluate(() => window.__paddleFactoryOptions || null);
-    if (!options || options.lang !== "ar" || options.ocrVersion !== "PP-OCRv5" || options.worker !== false) {
+    if (!options || options.language !== "ar" || options.modelPreset !== "V5_ARABIC_MOBILE_MODEL" || options.processing.engine !== "canvas-native" || options.recognition.mainThreadYieldMs !== 20) {
       throw new Error("Arabic PP-OCRv5 browser worker was not configured correctly: " + JSON.stringify(options));
     }
     const result = {
       status: "passed",
       engine: "PaddleOCR.js browser adapter (mocked model for deterministic UI integration test)",
       fixture: path.basename(fixture),
-      language: options.lang,
-      model: options.ocrVersion,
-      worker: options.worker,
+      language: options.language,
+      model: options.modelPreset,
+      processing: options.processing,
+      recognition: options.recognition,
       review_text: reviewText
     };
     fs.writeFileSync("paddleocr-browser-e2e-results.json", JSON.stringify(result, null, 2));
