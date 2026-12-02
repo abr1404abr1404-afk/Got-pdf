@@ -332,6 +332,15 @@ label.btn{position:relative}
 </style>
   <link rel="stylesheet" href="./experience.css">
   <link rel="stylesheet" href="./viewer-upgrade.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "onnxruntime-web": "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.29.0/dist/ort.all.bundle.min.mjs",
+        "ppu-ocv/web": "https://cdn.jsdelivr.net/npm/ppu-ocv@4.0.1/index.web.js",
+        "ppu-ocv/canvas-web": "https://cdn.jsdelivr.net/npm/ppu-ocv@4.0.1/index.canvas-web.js"
+      }
+    }
+  </script>
   <script src="./paddleocr-browser.js" defer></script>
 </head>
 <body>
@@ -388,7 +397,7 @@ label.btn{position:relative}
 <div class="tsec"><h3>إضافة سريعة</h3><div class="qa"><button id="qdh">تاريخ اليوم (هجري)</button><button id="qdg">تاريخ اليوم (ميلادي)</button></div></div>
 <div class="tsec"><h3>سجل نسخ PDF المحلي</h3><p class="dshint">يمكنك تفعيل الحفظ التلقائي بموافقتك؛ تُحفظ الملفات محليًا في هذا المتصفح فقط (آخر 5 نسخ وبحد أقصى 100 ميجابايت). كما يمكنك حفظ نسخة يدويًا أو استعادة نسخة سابقة.</p><div class="qa"><button id="pdfVersionOpen" type="button">فتح سجل النسخ</button></div></div>
 <div class="tsec"><h3>المشروع (لمتابعة العمل لاحقًا)</h3><div class="qa"><button id="prs">حفظ المشروع</button><label class="btn" for="pro">فتح مشروع</label><input id="pro" type="file" accept=".afq,application/json" class="native-picker"></div></div>
-<div class="tsec"><h3>قراءة نص الصور</h3><p class="dshint">اختر Tesseract أو جرّب PaddleOCR المحلي. عند اختيار PaddleOCR تُعالج الصورة على جهازك ولا تُرفع إلى الخادم؛ يحتاج تنزيل النموذج أول مرة.</p><div class="r" style="margin-top:0"><select id="ocl" aria-label="لغة النص"><option value="ara">عربي</option><option value="eng">English</option><option value="ara+eng">عربي + English</option></select><select id="oce" aria-label="محرك OCR"><option value="tesseract">Tesseract المحلي (افتراضي)</option><option value="paddle">PaddleOCR المحلي (تجريبي)</option></select><button id="ocg">حلّل صفحات الصور</button></div></div>
+<div class="tsec"><h3>قراءة نص الصور</h3><p class="dshint">اختر Tesseract أو جرّب PaddleOCR المحلي. عند اختيار PaddleOCR تُعالج الصورة على جهازك ولا تُرفع إلى الخادم؛ يحتاج تنزيل النموذج أول مرة وقد يبطئ الصفحة على الأجهزة الضعيفة.</p><div class="r" style="margin-top:0"><select id="ocl" aria-label="لغة النص"><option value="ara">عربي</option><option value="eng">English</option><option value="ara+eng">عربي + English</option></select><select id="oce" aria-label="محرك OCR"><option value="tesseract">Tesseract المحلي (افتراضي)</option><option value="paddle">PaddleOCR المحلي (تجريبي)</option></select><button id="ocg">حلّل صفحات الصور</button></div></div>
 <div class="r"><button id="tlx">إغلاق</button><span class="sp"></span><button id="tlok" class="p">حفظ الإعدادات</button></div></div></div>
 <div id="pdfImageManager" class="on" style="display:none"><div class="bx" role="dialog" aria-modal="true" aria-labelledby="pdfImageTitle"><h2 id="pdfImageTitle">الصور داخل ملف PDF</h2><p class="dshint" id="pdfImageStatus">جارٍ تحميل الصور…</p><div class="r"><button id="pdfImageSelectAll" type="button">تحديد الكل</button><button id="pdfImageClearAll" type="button">إلغاء التحديد</button></div><div id="pdfImageList" class="pdf-image-grid"></div><div class="r"><button id="pdfImageClose" type="button">إغلاق</button><span class="sp"></span><button id="pdfImageApply" class="p" type="button" disabled>تطبيق التعديلات الجماعية وتنزيل نسخة</button></div></div></div>\n<div id="pdfVersionModal" class="on" style="display:none"><div class="bx" role="dialog" aria-modal="true" aria-labelledby="pdfVersionTitle"><h2 id="pdfVersionTitle">سجل نسخ PDF المحلي</h2><p class="dshint" id="pdfVersionStatus">الحفظ التلقائي يتطلب موافقتك. النسخ اليدوية تبقى في هذا المتصفح فقط.</p><div class="r"><button id="pdfVersionSnapshot" type="button">حفظ نسخة من العمل الحالي</button><button id="pdfVersionAutoToggle" type="button">إعداد الحفظ التلقائي</button></div><div class="r"><button id="pdfVersionCompare" type="button" disabled>مقارنة النسختين المحددتين</button></div><div id="pdfVersionCompareStatus" class="dshint" role="status" aria-live="polite">حدّد نسختين من القائمة لبدء المقارنة.</div><div id="pdfVersionCompareResult" class="pdf-image-grid"></div><div id="pdfVersionList" class="pdf-image-grid"></div><div class="r"><button id="pdfVersionClose" type="button">إغلاق</button></div></div></div>
 <div id="pdfObjectInspector" class="on" style="display:none"><div class="bx" role="dialog" aria-modal="true" aria-labelledby="pdfObjectTitle"><h2 id="pdfObjectTitle">عناصر ملف PDF</h2><p class="dshint" id="pdfObjectStatus">جارٍ الفحص…</p><div id="pdfObjectWarnings" class="pdf-image-grid"></div><div id="pdfObjectList" class="pdf-image-grid"></div><div class="r"><button id="pdfObjectClose" type="button">إغلاق</button></div></div></div>
