@@ -3078,17 +3078,32 @@ function showReady(name,bytes,mime){
   if(rdUrl)URL.revokeObjectURL(rdUrl);rdUrl=URL.createObjectURL(blob);
   $("rdn").textContent=name+" — "+(blob.size/1048576).toFixed(2)+" MB";
   const d=$("rdd");d.href=rdUrl;d.download=name;$("rdo").href=rdUrl;
-  d.onclick=async e=>{e.preventDefault();
-    try{dl??=await window.claude?.use?.("downloads");if(dl){await dl.save({filename:name,data:bytes});toast("تم حفظ الملف.");return}}catch(err){}
-    try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});return}}catch(err){if(err&&err.name==="AbortError")return}
-    toast("تعذّر الحفظ من هنا. افتح الموقع في Safari ثم نزّل الملف.")};
+  // Keep the anchor native: its Blob URL and download attribute let Safari/Chrome save the file.
   $("rdo").onclick=e=>{e.preventDefault();const w=window.open(rdUrl,"_blank");if(!w)toast("منع المتصفح فتح الملف هنا. افتح الموقع في Safari.")};
   const file=new File([blob],name,{type:mime}),can=!!(navigator.canShare&&navigator.canShare({files:[file]})),sh=$("rds");
   sh.style.display=can?"":"none";
   sh.onclick=async()=>{try{await navigator.share({files:[file],title:name})}catch(e){if(!e||e.name!=="AbortError")toast("تعذّرت المشاركة، استخدم «تنزيل الملف».")}};
-  $("rdm").classList.add("on");
+  const modal=$("rdm");
+  if(!modal)throw new Error("نافذة تنزيل الملف غير موجودة في الصفحة.");
+  modal.classList.add("on");
+  modal.setAttribute("aria-hidden","false");
 }
-async function saveFile(name,bytes,mime){mime=mime||"application/pdf";if(mime==="application/pdf"&&await requestPdfHistoryConsent()){try{await recordPdfVersion(name,bytes)}catch(e){console.warn("PDF history:",e)}}const mob=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/i.test(navigator.platform));if(!mob&&typeof window.claude?.use==="function"){try{dl??=await window.claude.use("downloads");if(dl){await dl.save({filename:name,data:bytes});return}}catch(e){console.warn("Host download unavailable; using browser save sheet:",e)}}showReady(name,bytes,mime)}
+// Expose the same ready-sheet function used by the editor so browser hosts and
+// automated tests follow one deterministic save path.
+window.showReady=showReady;
+async function saveFile(name,bytes,mime){
+  mime=mime||"application/pdf";
+  if(mime==="application/pdf"&&await requestPdfHistoryConsent()){
+    try{await recordPdfVersion(name,bytes)}catch(e){console.warn("PDF history:",e)}
+  }
+  const mob=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/i.test(navigator.platform));
+  if(!mob&&typeof window.claude?.use==="function"){
+    try{dl??=await window.claude.use("downloads");if(dl){await dl.save({filename:name,data:bytes});return}}catch(e){console.warn("Host download unavailable; using browser save sheet:",e)}
+  }
+  // Always present the browser-native Blob download sheet when no host bridge exists.
+  window.showReady(name,bytes,mime);
+  if(!$("rdm").classList.contains("on"))throw new Error("تعذّر إظهار نافذة تنزيل الملف.");
+}
 $("rdx").onclick=()=>$("rdm").classList.remove("on");
 const WM={t:"",op:.18},META={title:"",author:""};
 let pdfHistorySessionChoice=null;
