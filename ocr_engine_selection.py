@@ -35,6 +35,14 @@ def _candidate_signal(rows: list[dict[str, Any]], width: int, height: int,
     }
 
 
+
+def retry_text_similarity(primary_rows: list[dict[str, Any]], retry_rows: list[dict[str, Any]]) -> float:
+    """Measure whether an alternate OCR pass is close enough for heuristic comparison."""
+    primary = _normalize(_candidate_text(primary_rows))
+    retry = _normalize(_candidate_text(retry_rows))
+    if not primary or not retry:
+        return 0.0
+    return round(difflib.SequenceMatcher(None, primary, retry).ratio(), 3)
 def select_ocr_candidate(candidates: dict[str, list[dict[str, Any]]],
                          width: int, height: int,
                          expected_arabic: bool = True) -> tuple[list[dict[str, Any]], dict[str, Any]]:
