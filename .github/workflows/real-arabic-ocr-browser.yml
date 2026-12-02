@@ -4,6 +4,9 @@ on:
     branches: [main, "feature/**"]
     paths:
       - "index.html"
+      - "paddleocr-browser.js"
+      - "scripts/check_frontend.mjs"
+      - "tests/e2e/paddleocr-browser.spec.cjs"
       - "main.py"
       - "paddle-worker/**"
       - "paddle_vl_client.py"
@@ -65,6 +68,8 @@ jobs:
           done
           cat /tmp/got-pdf-http.log
           exit 1
+      - name: Test PaddleOCR browser adapter and engine selection with a local mock
+        run: node tests/e2e/paddleocr-browser.spec.cjs
       - name: Audit every visible enabled button and exercise core actions
         run: node tests/e2e/button-audit.spec.cjs
       - name: Test real PDF form autofill, flattening, and saved download
