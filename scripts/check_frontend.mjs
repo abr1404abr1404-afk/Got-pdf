@@ -24,7 +24,7 @@ const paddleOcrPath = path.join(root, "paddleocr-browser.js");
 try {
   const paddleOcr = fs.readFileSync(paddleOcrPath, "utf8");
   new vm.Script(paddleOcr, { filename: "paddleocr-browser.js" });
-  for (const feature of ["PaddleOCR.create", "PP-OCRv5", "worker: true", "window.GotPdfPaddleOCR", "onnxruntime-web@1.24.3"]) {
+  for (const feature of ["PaddleOCR.create", "PP-OCRv5", "worker: false", "window.GotPdfPaddleOCR", "onnxruntime-web@1.24.3"]) {
     if (!paddleOcr.includes(feature)) failures.push("Local PaddleOCR adapter is missing: " + feature);
   }
   if (!html.includes('src="./paddleocr-browser.js"')) failures.push("PaddleOCR browser adapter is not loaded by the application.");
