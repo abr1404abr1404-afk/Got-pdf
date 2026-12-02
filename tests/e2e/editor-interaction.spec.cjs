@@ -82,10 +82,17 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await thumbItems.first().waitFor({state:"visible"});
     const beforeThumbCount=await thumbItems.count();
     if(beforeThumbCount<2) throw new Error("Page thumbnail panel did not load multiple pages");
+    const beforePageKeys=await thumbItems.evaluateAll(items=>items.map(item=>item.dataset.pageKey));
+    const beforeThumbGeneration=await thumbItems.first().getAttribute("data-generation");
     await page.locator("#thumbsList .thumb-row").first().locator(".thumb-reorder button").nth(1).click();
-    await page.waitForTimeout(250);
-    const afterThumbCount=await page.locator("#thumbsList .thumb-item").count();
+    await page.waitForFunction(before=>Number(document.querySelector("#thumbsList .thumb-item")?.dataset.generation)>Number(before),beforeThumbGeneration);
+    const afterItems=page.locator("#thumbsList .thumb-item");
+    const afterThumbCount=await afterItems.count();
+    const afterPageKeys=await afterItems.evaluateAll(items=>items.map(item=>item.dataset.pageKey));
     if(afterThumbCount!==beforeThumbCount) throw new Error("Reordering thumbnails changed the page count");
+    if(afterPageKeys[0]!==beforePageKeys[1]||afterPageKeys[1]!==beforePageKeys[0]) {
+      throw new Error("Touch page reordering did not swap the intended pages: "+JSON.stringify({beforePageKeys:beforePageKeys.slice(0,3),afterPageKeys:afterPageKeys.slice(0,3)}));
+    }
     const fitMode=page.locator(".pdf-viewer-dock .dock-fit");
     await fitMode.selectOption("page");
     await page.waitForTimeout(250);
