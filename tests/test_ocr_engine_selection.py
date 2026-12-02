@@ -1,6 +1,6 @@
 import unittest
 
-from ocr_engine_selection import engine_capability_report, select_ocr_candidate
+from ocr_engine_selection import engine_capability_report, select_ocr_candidate, retry_text_similarity
 
 
 def row(text, confidence=80, bbox=(10, 10, 180, 40)):
@@ -39,6 +39,23 @@ class OcrEngineSelectionTests(unittest.TestCase):
         self.assertTrue(info["review_recommended"])
         self.assertEqual(info["reason"], "engine_disagreement_requires_review")
 
+    def test_three_engine_consensus_flags_a_confident_outlier(self):
+        base = "هذا نص عربي طويل لاختبار اتفاق محركات التعرف الضوئي على الحروف"
+        rows, info = select_ocr_candidate({
+            "tesseract": [row(base)],
+            "paddleocr": [row(base)],
+            "surya": [row("هذا نص مختلف تمامًا عن نتيجة المحركين الآخرين")],
+        }, 1000, 1200)
+        self.assertTrue(info["review_recommended"])
+        self.assertIn("surya", info["outlier_engines"])
+        self.assertIn("tesseract|paddleocr", info["pairwise_agreement"])
+
+    def test_retry_similarity_detects_material_text_changes(self):
+        primary = [row("المجلس العربي للاجتماع السنوي") ]
+        near = [row("المجلس العربي للاجتماع السنوي اليوم") ]
+        different = [row("الاجتماع القادم في موعد آخر") ]
+        self.assertGreater(retry_text_similarity(primary, near), 0.7)
+        self.assertLess(retry_text_similarity(primary, different), 0.7)
     def test_optional_worker_candidates_can_be_selected(self):
         surya = [row("المجلس", 88)]
         easyocr = [row("المجلس", 78)]
