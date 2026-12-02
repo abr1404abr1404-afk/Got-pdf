@@ -46,7 +46,8 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-page
     await engine.selectOption("paddle");
     const selectedEngine = await engine.inputValue();
     if (selectedEngine !== "paddle") throw new Error("PaddleOCR was not selected; actual value: " + selectedEngine);
-    const runButton = page.getByRole("button", { name: /إعادة تحليل النص|OCR \/ تحليل النص/ }).first();
+    const toolbar = engine.locator("xpath=..");
+    const runButton = toolbar.getByRole("button", { name: /إعادة تحليل النص|OCR \/ تحليل النص/ });
     await runButton.click();
     const reviewButton = page.getByRole("button", { name: "مراجعة النص" }).first();
     await reviewButton.waitFor({ state: "visible", timeout: 90000 });
