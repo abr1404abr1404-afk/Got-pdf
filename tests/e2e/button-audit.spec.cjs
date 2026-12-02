@@ -12,7 +12,12 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     const page = await context.newPage();
     page.setDefaultTimeout(60000);
     const pageErrors = [];
+    const browserConsoleErrors = [];
     page.on("pageerror", error => pageErrors.push(error.message));
+    page.on("console", message => { if (message.type() === "error") browserConsoleErrors.push(message.text()); });
+    // The save flow asks for local PDF-history consent; accept it so CI can
+    // exercise the complete save path rather than silently dismissing the dialog.
+    page.on("dialog", dialog => dialog.accept());
 
     // Observe listeners installed by the application without changing their behavior.
     await page.addInitScript(() => {
@@ -121,7 +126,24 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     // The host downloads plugin is available only inside the ChatGPT app, so CI must
     // verify the actual Blob URL exposed by the sheet instead of waiting for a download event.
     await page.locator("#save").click();
-    await page.locator("#rdm.on").waitFor({ state: "visible" });
+    try {
+      await page.waitForFunction(() => document.querySelector("#rdm")?.classList.contains("on") ||
+        (document.querySelector("#toast")?.textContent || "").includes("تعذّر"), { timeout: 90000 });
+    } catch (error) {
+      const diagnostics = await page.evaluate(() => ({
+        toast: document.querySelector("#toast")?.textContent || "",
+        saveDisabled: document.querySelector("#save")?.disabled,
+        modalClasses: document.querySelector("#rdm")?.className || "",
+        pageText: (document.body.innerText || "").slice(-1200)
+      }));
+      throw new Error("PDF save flow did not reach the ready sheet: " + JSON.stringify({ diagnostics, pageErrors, browserConsoleErrors }) +
+        " Original wait: " + error.message);
+    }
+    if (!(await page.locator("#rdm.on").isVisible())) {
+      const toastText = await page.locator("#toast").textContent().catch(() => "");
+      throw new Error("PDF save flow failed before showing the ready sheet: " + toastText + " | " +
+        JSON.stringify({ pageErrors, browserConsoleErrors }));
+    }
     const imagePdfArray = await page.evaluate(async () => {
       const link = document.querySelector("#rdd");
       if (!link?.href?.startsWith("blob:")) throw new Error("The save sheet did not expose a PDF Blob URL.");
@@ -162,7 +184,8 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
         unique_ids: true
       },
       reversible_interactions: interactions,
-      browser_errors: pageErrors
+      browser_errors: pageErrors,
+      browser_console_errors: browserConsoleErrors
     };
     fs.writeFileSync("button-audit-results.json", JSON.stringify(report, null, 2));
     console.log(JSON.stringify(report, null, 2));
