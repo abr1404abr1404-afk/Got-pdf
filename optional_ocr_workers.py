@@ -33,7 +33,10 @@ def normalize_worker_rows(payload: Any, engine: str, width: int, height: int) ->
             "confidence_available": confidence is not None,
         }
         if confidence is not None:
-            row["confidence"] = max(0.0, min(100.0, confidence))
+            # Common OCR worker APIs return probabilities in [0, 1], while
+            # this app's diagnostics use percentage points in [0, 100].
+            normalized_confidence = confidence * 100.0 if 0.0 <= confidence <= 1.0 else confidence
+            row["confidence"] = max(0.0, min(100.0, normalized_confidence))
         rows.append(row)
     return rows
 
