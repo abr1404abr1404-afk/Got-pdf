@@ -21,6 +21,8 @@ on:
       - "tests/e2e/**"
       - "tests/e2e/infographic-ocr.spec.cjs"
       - ".github/workflows/real-arabic-ocr-browser.yml"
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
