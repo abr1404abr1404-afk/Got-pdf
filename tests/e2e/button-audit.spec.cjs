@@ -165,6 +165,14 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     // The host bridge is stubbed before application scripts run, so this test
     // exercises the normal browser ready-sheet and Blob URL path.
 
+    // Force the browser/mobile save path so a runner-provided host bridge
+    // cannot intercept the click and suppress the ready-to-save sheet.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "userAgent", {
+        configurable: true,
+        value: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1"
+      });
+    });
     await page.locator("#save").click();
     try {
       // Playwright's third argument is the options object; the previous call accidentally
