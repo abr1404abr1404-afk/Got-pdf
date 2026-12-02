@@ -6,6 +6,11 @@ on:
     branches: [main, "feature/**"]
     paths:
       - "index.html"
+      - "experience-toolbar.js"
+      - "experience.css"
+      - "viewer-upgrade.js"
+      - "viewer-upgrade.css"
+      - "tests/ui/**"
       - "main.py"
       - "ocr_quality.py"
       - "ocr_engine_selection.py"
