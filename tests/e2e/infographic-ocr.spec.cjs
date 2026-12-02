@@ -6,7 +6,12 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
 (async () => {
   const browser = await chromium.launch({headless:true});
   try {
-    const page = await browser.newPage({viewport:{width:1280,height:900}});
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 900 },
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+    });
+    const page = await context.newPage();
+    page.on("dialog", dialog => dialog.dismiss());
     page.setDefaultTimeout(180000);
     await page.goto(base,{waitUntil:"domcontentloaded",timeout:60000});
     await page.locator("#hybrid-tab-smart").click();
