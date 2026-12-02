@@ -1,99 +1,142 @@
-/* Free, browser-local PaddleOCR adapter for Alfalqi PDF.
- * The SDK and Arabic model are loaded only after the user explicitly selects PaddleOCR.
- * Images are passed to ONNX Runtime Web in the browser; this adapter never uploads them.
+/* Browser-local Arabic PaddleOCR adapter for Alfalqi PDF.
+ * Uses the MIT-licensed ppu-paddle-ocr web entry and Paddle PP-OCRv5 ONNX models.
+ * Page images stay in the browser; only public SDK/model assets are downloaded.
  */
 (() => {
   "use strict";
-  const SDK_URL = "https://cdn.jsdelivr.net/npm/@paddleocr/paddleocr-js@0.4.2/+esm";
-  const WASM_PATHS = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.24.3/dist/";
-  const engines = new Map();
+  const SDK_URL = "https://cdn.jsdelivr.net/npm/ppu-paddle-ocr@6.7.1/web/index.js";
+  const services = new Map();
   let sdkPromise = null;
 
-  function modelLanguage(language) {
+  function presetFor(language) {
     const value = String(language || "ara").toLowerCase();
-    return /^(eng|en|english)$/.test(value) ? "en" : "ar";
+    if (/^(eng|en|english)$/.test(value)) return { key: "en", exportName: "V5_EN_MOBILE_MODEL" };
+    if (value.includes("+")) return { key: "mixed", exportName: "V6_TINY_MODEL" };
+    return { key: "ar", exportName: "V5_ARABIC_MOBILE_MODEL" };
   }
-  function engineOptions(language) {
+
+  function serviceOptions(preset) {
     return {
-      lang: language,
-      ocrVersion: "PP-OCRv5",
-      worker: false,
-      ortOptions: {
-        backend: "wasm",
-        wasmPaths: WASM_PATHS,
-        numThreads: 1,
-        simd: true
+      language: preset.key,
+      modelPreset: preset.exportName,
+      processing: { engine: "canvas-native" },
+      recognition: {
+        strategy: "per-line",
+        minimumConfidence: 0.25,
+        mainThreadYieldMs: 20
       }
     };
   }
-  async function createEngine(language) {
-    const options = engineOptions(language);
+
+  async function loadSdk() {
+    if (!sdkPromise) {
+      sdkPromise = import(SDK_URL).catch(error => {
+        sdkPromise = null;
+        throw error;
+      });
+    }
+    return sdkPromise;
+  }
+
+  async function createService(preset) {
+    const options = serviceOptions(preset);
     if (typeof window.__ALFALQI_PADDLEOCR_FACTORY__ === "function") {
-      return window.__ALFALQI_PADDLEOCR_FACTORY__(options);
+      const mocked = await window.__ALFALQI_PADDLEOCR_FACTORY__(options);
+      if (mocked && typeof mocked.initialize === "function") await mocked.initialize();
+      return mocked;
     }
-    if (!sdkPromise) sdkPromise = import(SDK_URL).catch(error => { sdkPromise = null; throw error; });
-    const sdk = await sdkPromise;
-    if (!sdk || !sdk.PaddleOCR || typeof sdk.PaddleOCR.create !== "function") {
-      throw new Error("لم يتم العثور على واجهة PaddleOCR.js الرسمية.");
+    const sdk = await loadSdk();
+    const Model = sdk && sdk[preset.exportName];
+    if (!sdk || typeof sdk.PaddleOcrService !== "function" || !Model) {
+      throw new Error("لم يتم تحميل إصدار PaddleOCR العربي المتوافق.");
     }
-    return sdk.PaddleOCR.create(options);
-  }
-  function normalizePolygon(poly) {
-    if (ArrayBuffer.isView(poly)) {
-      const values = Array.from(poly), points = [];
-      for (let i = 0; i + 1 < values.length; i += 2) points.push([Number(values[i]), Number(values[i + 1])]);
-      return points;
-    }
-    if (!Array.isArray(poly)) return [];
-    return poly.map(point => {
-      if (Array.isArray(point)) return [Number(point[0]), Number(point[1])];
-      if (point && typeof point === "object") return [Number(point.x), Number(point.y)];
-      return [NaN, NaN];
+    const service = new sdk.PaddleOcrService({
+      model: Model,
+      processing: options.processing,
+      recognition: options.recognition
     });
+    await service.initialize();
+    if (typeof service.isInitialized === "function" && !service.isInitialized()) {
+      throw new Error("لم تكتمل تهيئة نموذج PaddleOCR.");
+    }
+    return service;
   }
-  function itemToLine(item) {
-    const text = String(item && item.text || "").trim().replace(/\s+/g, " ");
-    const points = normalizePolygon(item && item.poly).filter(point =>
-      point.length === 2 && Number.isFinite(point[0]) && Number.isFinite(point[1])
-    );
-    if (!text || points.length < 4) return null;
-    const xs = points.map(point => point[0]), ys = points.map(point => point[1]);
-    const rawScore = Number(item.score);
-    const confidence = Number.isFinite(rawScore)
-      ? Math.max(0, Math.min(100, rawScore <= 1 ? rawScore * 100 : rawScore)) : 0;
-    const bbox = [Math.floor(Math.min(...xs)), Math.floor(Math.min(...ys)),
-      Math.ceil(Math.max(...xs)), Math.ceil(Math.max(...ys))];
-    if (bbox[2] <= bbox[0] || bbox[3] <= bbox[1]) return null;
-    return { text, confidence, bbox, engine: "paddleocr-browser" };
+
+  function normalizeGroup(group, direction) {
+    const items = Array.isArray(group) ? group.filter(item =>
+      item && typeof item.text === "string" && item.text.trim() && item.box &&
+      Number.isFinite(Number(item.box.x)) && Number.isFinite(Number(item.box.y)) &&
+      Number.isFinite(Number(item.box.width)) && Number.isFinite(Number(item.box.height))
+    ) : [];
+    if (!items.length) return null;
+    const hasArabic = items.some(item => /[\u0600-\u06FF]/.test(item.text));
+    const rtl = direction === "ar" || (direction === "mixed" && hasArabic);
+    items.sort((a, b) => (Number(a.box.x) - Number(b.box.x)) * (rtl ? -1 : 1));
+    const text = items.map(item => item.text.trim()).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+    if (!text) return null;
+    const x0 = Math.min(...items.map(item => Number(item.box.x)));
+    const y0 = Math.min(...items.map(item => Number(item.box.y)));
+    const x1 = Math.max(...items.map(item => Number(item.box.x) + Number(item.box.width)));
+    const y1 = Math.max(...items.map(item => Number(item.box.y) + Number(item.box.height)));
+    const scores = items.map(item => Number(item.confidence)).filter(Number.isFinite);
+    const confidence = scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : 0;
+    if (x1 <= x0 || y1 <= y0) return null;
+    return {
+      text,
+      confidence: Math.max(0, Math.min(100, confidence * 100)),
+      bbox: [Math.floor(x0), Math.floor(y0), Math.ceil(x1), Math.ceil(y1)],
+      engine: "ppu-paddle-ocr-web"
+    };
   }
+
   async function recognize(canvas, language = "ara", options = {}) {
     if (!canvas || !Number(canvas.width) || !Number(canvas.height)) {
       throw new TypeError("يجب تمرير صورة صفحة صالحة إلى PaddleOCR.");
     }
-    const lang = modelLanguage(language);
-    if (typeof options.onStatus === "function") options.onStatus("تحميل نموذج PaddleOCR " + (lang === "ar" ? "العربي" : "الإنجليزي") + "…");
-    let enginePromise = engines.get(lang);
-    if (!enginePromise) {
-      enginePromise = Promise.resolve().then(() => createEngine(lang)).catch(error => {
-        engines.delete(lang);
+    const preset = presetFor(language);
+    if (typeof options.onStatus === "function") {
+      options.onStatus("تحميل نموذج PaddleOCR " + (preset.key === "en" ? "الإنجليزي" : preset.key === "mixed" ? "متعدد اللغات" : "العربي") + "…");
+    }
+    let servicePromise = services.get(preset.key);
+    if (!servicePromise) {
+      servicePromise = Promise.resolve().then(() => createService(preset)).catch(error => {
+        services.delete(preset.key);
         throw error;
       });
-      engines.set(lang, enginePromise);
+      services.set(preset.key, servicePromise);
     }
-    const engine = await enginePromise;
-    if (!engine || typeof engine.predict !== "function") throw new Error("لم يتهيأ محرك PaddleOCR.");
-    if (typeof options.onStatus === "function") options.onStatus("جارٍ قراءة الصفحة محليًا باستخدام PaddleOCR…");
-    const results = await engine.predict(canvas);
-    const result = Array.isArray(results) ? results[0] : results;
-    const lines = (result && Array.isArray(result.items) ? result.items : []).map(itemToLine).filter(Boolean);
-    if (!lines.length) throw new Error("لم يُرجع PaddleOCR أي أسطر نصية.");
+    const service = await servicePromise;
+    if (!service || typeof service.recognize !== "function") {
+      throw new Error("لم يتهيأ محرك PaddleOCR للمتصفح.");
+    }
+    if (typeof options.onStatus === "function") {
+      options.onStatus("جارٍ قراءة الصفحة محليًا باستخدام نموذج PaddleOCR…");
+    }
+    const result = await service.recognize(canvas, {
+      flatten: false,
+      strategy: "per-line",
+      minimumConfidence: 0.25
+    });
+    const lines = (result && Array.isArray(result.lines) ? result.lines : [])
+      .map(group => normalizeGroup(group, preset.key))
+      .filter(Boolean)
+      .sort((a, b) => a.bbox[1] - b.bbox[1]);
+    if (!lines.length) throw new Error("لم يُرجع نموذج PaddleOCR أي أسطر نصية.");
     return {
       lines,
-      image_width: Number(result.image && result.image.width) || canvas.width,
-      image_height: Number(result.image && result.image.height) || canvas.height,
-      metrics: result.metrics || null,
-      runtime: result.runtime || null
+      image_width: canvas.width,
+      image_height: canvas.height,
+      confidence: Number(result.confidence) || 0,
+      engine: "ppu-paddle-ocr-web",
+      model: preset.exportName
     };
   }
+
   window.GotPdfPaddleOCR = Object.freeze({ recognize });
+  window.addEventListener("pagehide", () => {
+    for (const promise of services.values()) {
+      Promise.resolve(promise).then(service => service && service.destroy && service.destroy()).catch(() => {});
+    }
+    services.clear();
+  });
 })();
