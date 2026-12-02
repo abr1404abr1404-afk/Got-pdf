@@ -98,6 +98,11 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await customZoom.press("Enter");
     const customValue=await page.evaluate(()=>window.AlfalqiViewer?.getZoomPercent());
     if(customValue!==140) throw new Error("Custom zoom did not apply: "+customValue);
+    const dockBounds=await page.locator(".pdf-viewer-dock").boundingBox();
+    const mobileViewport=page.viewportSize();
+    if(!dockBounds||dockBounds.x < -1 || dockBounds.x+dockBounds.width > mobileViewport.width+1) {
+      throw new Error("PDF navigation dock overflows the mobile viewport: "+JSON.stringify({dockBounds,mobileViewport}));
+    }
     if(errors.length) throw new Error("Browser errors: "+errors.join(" | "));
     console.log(JSON.stringify({status:"passed",viewport:page.viewportSize(),toolbar_follows_text:true,
       native_touch_pan_preserved:true,zoom_test:"passed",bottom_drag_clamped:true,errors},null,2));
