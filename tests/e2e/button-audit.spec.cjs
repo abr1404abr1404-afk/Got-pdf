@@ -148,14 +148,13 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     // The editor intentionally presents a "ready to save" sheet in a normal browser.
     // The host downloads plugin is available only inside the ChatGPT app, so CI must
     // verify the actual Blob URL exposed by the sheet instead of waiting for a download event.
-    // Exercise the normal browser download sheet rather than the host application's
-    // optional downloads bridge. The application intentionally skips its ready sheet
-    // when the embedded host downloader accepts the file.
-    const originalUserAgent = await page.evaluate(() => navigator.userAgent);
+    // Force the ordinary browser path. A host-provided downloads bridge may
+    // accept the file before the ready sheet appears; that behavior is valid in-host,
+    // but this browser test must inspect the generated Blob URL and ready sheet.
     await page.evaluate(() => {
-      Object.defineProperty(navigator, "userAgent", {
+      Object.defineProperty(window, "claude", {
         configurable: true,
-        get: () => "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+        value: { use: async () => null }
       });
     });
     await page.locator("#save").click();
@@ -209,9 +208,6 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
       return ops.fnArray.filter(value => imageOps.has(value)).length;
     }, imagePdfBytes.toString("base64"));
     if (savedImageCount < 1) throw new Error("The saved PDF does not contain the inserted image.");
-    await page.evaluate(userAgent => {
-      Object.defineProperty(navigator, "userAgent", { configurable: true, get: () => userAgent });
-    }, originalUserAgent);
     interactions.push({ id: "img", description: "insert image and save edited PDF", status: "passed",
       inserted_objects: insertedImageObjects, saved_image_operations: savedImageCount });
 
