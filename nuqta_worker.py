@@ -92,10 +92,14 @@ async def recognize_image(file: UploadFile = File(...), language: str = "ara",
                     rows = []
                 if not rows:
                     result = model.read(str(image_path), mode="as-written")
-                    text = result.get("text", "") if isinstance(result, dict) else getattr(result, "text", "")
-                    text = str(text or "").strip()
-                    if text:
-                        rows = [{"text": text, "bbox": [0, 0, width, height]}]
+                    # Some Nuqta builds include line geometry in the full-page
+                    # response even when the optional layout helper is absent.
+                    rows = _read_lines(result)
+                    if not rows:
+                        text = result.get("text", "") if isinstance(result, dict) else getattr(result, "text", "")
+                        text = str(text or "").strip()
+                        if text:
+                            rows = [{"text": text, "bbox": [0, 0, width, height]}]
         return {"engine": "nuqta", "model": MODEL_NAME, "lines": rows}
     except HTTPException:
         raise
