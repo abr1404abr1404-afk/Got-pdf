@@ -1,5 +1,7 @@
 name: Real Arabic OCR browser end-to-end
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [main, "feature/**"]
     paths:
