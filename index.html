@@ -848,6 +848,7 @@ window.imgOcr=async function(pg,lang,auto,engine){
       return arA?(Number(b.x1||0)-Number(a.x1||0)):(Number(a.x0||0)-Number(b.x0||0));
     });
     pg.ocr=keep;
+    window.__ALFALQI_LAST_OCR_ENGINE=engineUsed;
     const qualityConfidence=keep.length?keep.reduce((sum,line)=>sum+(Number(line.c)||0),0)/keep.length:0;
     const qualityText=keep.map(line=>line.t||"").join(" ");
     const qualityArabic=(qualityText.match(/[\u0600-\u06FF]/g)||[]).length;
