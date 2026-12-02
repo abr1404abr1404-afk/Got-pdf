@@ -2380,7 +2380,34 @@ async function load(files,recordHistory=true){
   if(!window.__fit&&pages.length){window.__fit=1;await fitW()}else render();
   if(had&&pages.length>had)toast("تم دمج الملف: أُضيفت "+(pages.length-had)+" صفحة في النهاية. رتّبها بالأسهم ثم نزّل.");
 }
-async function fitW(){const pg=pages[0];if(!pg){render();return}const p=await docs[pg.d].pdf.getPage(pg.i),v=p.getViewport({scale:1,rotation:(pg.nat+pg.rot)%360});zoom=Math.min(1.4,Math.max(.4,(innerWidth-28)/v.width));render()}
+async function fitW(){
+  const pg=pages[0];if(!pg){render();return}
+  const p=await docs[pg.d].pdf.getPage(pg.i),v=p.getViewport({scale:1,rotation:(pg.nat+pg.rot)%360});
+  zoom=Math.min(3,Math.max(.4,(innerWidth-28)/v.width));render();
+}
+async function fitPage(){
+  if(!pages.length){render();return}
+  const cards=[...$("main").querySelectorAll(".card")];
+  const visible=cards.findIndex(card=>{const r=card.getBoundingClientRect();return r.bottom>0&&r.top<innerHeight});
+  const pg=pages[Math.max(0,visible)];
+  const page=await docs[pg.d].pdf.getPage(pg.i),v=page.getViewport({scale:1,rotation:(pg.nat+pg.rot)%360});
+  const headerHeight=$("main").getBoundingClientRect().top;
+  const availableWidth=Math.max(240,innerWidth-32);
+  const availableHeight=Math.max(260,innerHeight-headerHeight-132);
+  zoom=Math.min(3,Math.max(.4,Math.min(availableWidth/v.width,availableHeight/v.height)));
+  render();
+}
+function setViewerZoom(percent){
+  const value=Number(percent);
+  if(!Number.isFinite(value))return;
+  zoom=Math.min(3,Math.max(.4,value/100));
+  render();
+}
+window.AlfalqiViewer={
+  fitWidth:fitW,fitPage,actualSize:()=>setViewerZoom(100),
+  setZoomPercent:setViewerZoom,getZoomPercent:()=>Math.round(zoom*100),
+  getPageCount:()=>pages.length
+};
 $("file").onchange=async e=>{const fs=[...(e.target.files||[])];e.target.value="";if(!fs.length)return;await load(fs)};
 function loadImgModule(){if(window.imgLoad)return;const s=document.createElement("script");s.textContent=$("imgmod").textContent;document.head.append(s)}
 const fimg=$("fimg");if(fimg)fimg.onchange=async e=>{const fs=[...(e.target.files||[])];e.target.value="";if(!fs.length)return;try{loadImgModule();await imgLoad(fs)}catch(err){console.error(err);toast("تعذّر تحويل الصورة: "+((err&&err.message)||err))}};
