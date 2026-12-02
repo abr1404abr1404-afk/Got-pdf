@@ -10,6 +10,12 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
     const page = await context.newPage();
+    // Keep the browser test deterministic: exercise the normal ready-to-save
+    // sheet rather than any optional host download bridge.
+    await page.addInitScript(() => {
+      window.claude = { use: async () => null };
+    });
+    page.on("dialog", dialog => dialog.dismiss());
     page.setDefaultTimeout(60000);
     const pageErrors = [];
     page.on("pageerror", error => pageErrors.push(error.message));
