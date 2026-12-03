@@ -13,7 +13,11 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     const page = await context.newPage();
     page.on("dialog", dialog => dialog.dismiss());
     page.setDefaultTimeout(180000);
-    await page.goto(base,{waitUntil:"domcontentloaded",timeout:60000});
+    await page.addInitScript(() => {
+      window.confirm = () => false; // Decline optional local history consent deterministically.
+      window.claude = { use: async () => null };
+    });
+        await page.goto(base,{waitUntil:"domcontentloaded",timeout:60000});
     await page.locator("#hybrid-tab-smart").click();
     await page.locator("#ocb").click();
 
