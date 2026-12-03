@@ -4,6 +4,9 @@ on:
     branches: [main, "feature/**"]
     paths:
       - "index.html"
+      - "paddleocr-browser.js"
+      - "scripts/check_frontend.mjs"
+      - "tests/e2e/paddleocr-browser.spec.cjs"
       - "main.py"
       - "paddle-worker/**"
       - "paddle_vl_client.py"
@@ -18,6 +21,8 @@ on:
       - "tests/e2e/**"
       - "tests/e2e/infographic-ocr.spec.cjs"
       - ".github/workflows/real-arabic-ocr-browser.yml"
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -65,17 +70,31 @@ jobs:
           done
           cat /tmp/got-pdf-http.log
           exit 1
+      - name: Test PaddleOCR browser adapter and engine selection with a local mock
+        run: node tests/e2e/paddleocr-browser.spec.cjs
+      - name: Benchmark the real PP-OCRv5 Arabic ONNX model via ppu-paddle-ocr
+        if: always()
+        run: node tests/e2e/paddleocr-browser-real.spec.cjs
       - name: Audit every visible enabled button and exercise core actions
+        if: always()
         run: node tests/e2e/button-audit.spec.cjs
       - name: Test real PDF form autofill, flattening, and saved download
+        if: always()
         run: node tests/e2e/form-fill.spec.cjs
       - name: Test real PDF and image OCR through the browser UI
+        if: always()
         run: node tests/e2e/real-arabic-ocr.spec.cjs
       - name: Test Arabic infographic region OCR and edit persistence
+        if: always()
         run: node tests/e2e/infographic-ocr.spec.cjs
       - name: Test mobile zoom, floating text toolbar, and bottom-page dragging
+        if: always()
         run: node tests/e2e/editor-interaction.spec.cjs
+      - name: Regression test ordinary browser text editing and formatting
+        if: always()
+        run: node tests/e2e/normal-editor-regression.spec.cjs
       - name: Test both Word export paths on a real Arabic PDF and scanned page
+        if: always()
         run: python tests/e2e/real_pdf_to_docx.py
       - name: Upload OCR browser test report
         if: always()
@@ -84,6 +103,12 @@ jobs:
           name: real-arabic-ocr-browser-results
           path: |
             browser-ocr-e2e-results.json
+            paddleocr-browser-e2e-results.json
+            paddleocr-browser-real-results.json
+            tests/e2e/fixtures/ocr-ground-truth-manifest.json
+            tests/e2e/fixtures/real-dubai-law-page1.png
+            tests/e2e/fixtures/real-muharaf-handwriting.png
+            tests/e2e/fixtures/decorative-arabic-1.png
             infographic-ocr-e2e-results.json
             tests/e2e/artifacts/infographic-before-edit.png
             tests/e2e/artifacts/infographic-after-edit.png

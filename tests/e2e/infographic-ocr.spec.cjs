@@ -6,9 +6,18 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
 (async () => {
   const browser = await chromium.launch({headless:true});
   try {
-    const page = await browser.newPage({viewport:{width:1280,height:900}});
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 900 },
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+    });
+    const page = await context.newPage();
+    page.on("dialog", dialog => dialog.dismiss());
     page.setDefaultTimeout(180000);
-    await page.goto(base,{waitUntil:"domcontentloaded",timeout:60000});
+    await page.addInitScript(() => {
+      window.confirm = () => false; // Decline optional local history consent deterministically.
+      window.claude = { use: async () => null };
+    });
+        await page.goto(base,{waitUntil:"domcontentloaded",timeout:60000});
     await page.locator("#hybrid-tab-smart").click();
     await page.locator("#ocb").click();
 
@@ -92,8 +101,30 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await page.locator("#ocrReviewCancel").click();
     await page.locator("#ocrReview").waitFor({state:"hidden"});
     await page.locator("#hybrid-tab-file").click();
-    await page.locator("#save").click();
-    await page.locator("#rdm.on").waitFor({state:"visible"});
+    const saveButton = page.locator("#save");
+    await saveButton.waitFor({ state: "visible" });
+    if (await saveButton.isDisabled()) throw new Error("Save is disabled after editing the infographic OCR overlay.");
+    await saveButton.click();
+    try {
+      await page.waitForFunction(() => {
+        const modal = document.querySelector("#rdm");
+        const message = document.querySelector("#toast")?.textContent || "";
+        return modal?.classList.contains("on") || /تعذّر|خطأ|فشل/.test(message);
+      }, null, { timeout: 20000 });
+    } catch (error) {
+      const diagnostic = await page.evaluate(() => ({
+        saveDisabled: !!document.querySelector("#save")?.disabled,
+        readyModalClass: document.querySelector("#rdm")?.className || "",
+        toast: document.querySelector("#toast")?.textContent || "",
+        toastDisplay: getComputedStyle(document.querySelector("#toast")).display
+      }));
+      throw new Error("Infographic edited PDF save did not finish: " + JSON.stringify(diagnostic));
+    }
+    const saveState = await page.evaluate(() => ({
+      modalVisible: !!document.querySelector("#rdm")?.classList.contains("on"),
+      toast: document.querySelector("#toast")?.textContent || ""
+    }));
+    if (!saveState.modalVisible) throw new Error("PDF save preparation failed: " + saveState.toast);
     const savedArray=await page.evaluate(async()=>{
       const link=document.querySelector("#rdd");
       if(!link?.href?.startsWith("blob:"))throw new Error("Saved infographic PDF Blob URL was not created");

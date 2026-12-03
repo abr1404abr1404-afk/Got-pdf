@@ -8,8 +8,21 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      acceptDownloads: true,
+      // Exercise the browser save-sheet fallback used by mobile Safari/iOS.
+      // Desktop host-download integration is not available in CI.
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+    });
     const page = await context.newPage();
+    // Keep the browser test deterministic: exercise the normal ready-to-save
+    // sheet rather than any optional host download bridge.
+    await page.addInitScript(() => {
+      window.claude = { use: async () => null };
+      window.confirm = () => false;
+    });
+    page.on("dialog", dialog => dialog.dismiss());
     page.setDefaultTimeout(60000);
     const pageErrors = [];
     page.on("pageerror", error => pageErrors.push(error.message));
@@ -120,8 +133,74 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     // The editor intentionally presents a "ready to save" sheet in a normal browser.
     // The host downloads plugin is available only inside the ChatGPT app, so CI must
     // verify the actual Blob URL exposed by the sheet instead of waiting for a download event.
-    await page.locator("#save").click();
-    await page.locator("#rdm.on").waitFor({ state: "visible" });
+    const saveButton = page.locator("#save");
+    await saveButton.waitFor({ state: "visible" });
+    if (await saveButton.isDisabled()) throw new Error("Save is disabled after inserting an image; PDF editor state did not enable export.");
+    await page.evaluate(() => {
+      window.__saveTrace = [];
+      const trace = (event, detail) => window.__saveTrace.push({ event, detail: detail || null, at: performance.now() });
+      window.addEventListener("error", event => trace("window-error", event.message));
+      window.addEventListener("unhandledrejection", event => trace("unhandled-rejection", event.reason?.stack || String(event.reason)));
+      const toastNode = document.querySelector("#toast");
+      if (toastNode) new MutationObserver(() => trace("toast-mutation", {
+        text: toastNode.textContent, display: getComputedStyle(toastNode).display
+      })).observe(toastNode, { childList: true, subtree: true, characterData: true, attributes: true });
+      const originalBuild = window.buildPdf;
+      if (typeof originalBuild === "function") window.buildPdf = async (...args) => {
+        trace("buildPdf-start", { pages: args[0]?.length });
+        try { const result = await originalBuild(...args); trace("buildPdf-end", { bytes: result?.length }); return result; }
+        catch (error) { trace("buildPdf-error", error?.stack || String(error)); throw error; }
+      };
+      const originalSave = window.saveFile;
+      if (typeof originalSave === "function") window.saveFile = async (...args) => {
+        trace("saveFile-start", { name: args[0], bytes: args[1]?.length, mime: args[2] });
+        try { const result = await originalSave(...args); trace("saveFile-end"); return result; }
+        catch (error) { trace("saveFile-error", error?.stack || String(error)); throw error; }
+      };
+      const button = document.querySelector("#save"), originalClick = button?.onclick;
+      if (button && typeof originalClick === "function") button.onclick = function(...args) {
+        trace("save-click-handler-enter");
+        try {
+          const result = originalClick.apply(this, args);
+          if (result?.then) result.then(() => trace("save-click-handler-resolved"))
+            .catch(error => trace("save-click-handler-rejected", error?.stack || String(error)));
+          return result;
+        } catch (error) { trace("save-click-handler-threw", error?.stack || String(error)); throw error; }
+      };
+    });
+    await saveButton.click();
+    try {
+      await page.waitForFunction(() => {
+        const modal = document.querySelector("#rdm");
+        const message = document.querySelector("#toast")?.textContent || "";
+        return modal?.classList.contains("on") || /تعذّر|خطأ|فشل/.test(message);
+      }, null, { timeout: 20000 });
+    } catch (error) {
+      const diagnostic = await page.evaluate(() => {
+        const button = document.querySelector("#save");
+        let appState = null, appStateError = null;
+        try { appState = eval("({ pageCount: pages.length, documentCount: docs.length, buildPdfType: typeof buildPdf, toastType: typeof toast, historyConsent: pdfHistorySessionChoice })"); }
+        catch (error) { appStateError = error && error.message || String(error); }
+        return {
+          saveDisabled: !!button?.disabled,
+          saveVisible: !!(button?.getClientRects().length),
+          saveOnclickType: typeof button?.onclick,
+          saveOnclickSource: button?.onclick ? String(button.onclick).slice(0, 1200) : null,
+          appState, appStateError,
+          readyModalClass: document.querySelector("#rdm")?.className || "",
+          toast: document.querySelector("#toast")?.textContent || "",
+          toastDisplay: getComputedStyle(document.querySelector("#toast")).display,
+          activeElement: document.activeElement?.id || document.activeElement?.tagName || null,
+          location: location.href,\n          saveTrace: window.__saveTrace || []
+        };
+      });
+      throw new Error("Save action did not finish: " + JSON.stringify(diagnostic));
+    }
+    const saveState = await page.evaluate(() => ({
+      modalVisible: !!document.querySelector("#rdm")?.classList.contains("on"),
+      toast: document.querySelector("#toast")?.textContent || ""
+    }));
+    if (!saveState.modalVisible) throw new Error("PDF save preparation failed: " + saveState.toast);
     const imagePdfArray = await page.evaluate(async () => {
       const link = document.querySelector("#rdd");
       if (!link?.href?.startsWith("blob:")) throw new Error("The save sheet did not expose a PDF Blob URL.");
