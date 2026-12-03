@@ -88,9 +88,15 @@
       Number.isFinite(Number(item.box.width)) && Number.isFinite(Number(item.box.height))
     ) : [];
     if (!items.length) return null;
-    // The Arabic PP-OCRv5 recognizer returns visual-order glyphs. Convert each
-    // recognized line to logical Unicode before it reaches the review editor.
-    const text = items.map(item => direction === "ar"
+    // ppu-paddle-ocr documents line items as left-to-right sorted. For Arabic,
+    // restore the right-to-left word order by geometry, then restore each
+    // recognizer's visual-order glyph sequence to logical Unicode.
+    const orderedItems = direction === "ar"
+      ? items.slice().sort((a, b) =>
+          (Number(b.box.x) + Number(b.box.width) / 2) -
+          (Number(a.box.x) + Number(a.box.width) / 2))
+      : items;
+    const text = orderedItems.map(item => direction === "ar"
       ? restoreArabicLogicalOrder(item.text.trim()) : item.text.trim())
       .filter(Boolean).join(" ").replace(/\\s+/g, " ").trim();
     if (!text) return null;
