@@ -1,6 +1,6 @@
 import unittest
 
-from request_limits import SlidingWindowRateLimiter, validate_pixel_dimensions
+from request_limits import RequestBodyLimitMiddleware, SlidingWindowRateLimiter, validate_pixel_dimensions
 
 
 class SlidingWindowRateLimiterTests(unittest.TestCase):
@@ -42,3 +42,24 @@ class SlidingWindowRateLimiterTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class RequestBodyLimitMiddlewareTests(unittest.IsolatedAsyncioTestCase):
+    async def test_content_length_rejected_early(self):
+        called=False; messages=[]
+        async def app(scope,receive,send):
+            nonlocal called; called=True
+        async def receive(): return {"type":"http.request","body":b"","more_body":False}
+        async def send(message): messages.append(message)
+        await RequestBodyLimitMiddleware(app,5)({"type":"http","headers":[(b"content-length",b"6")]},receive,send)
+        self.assertFalse(called); self.assertEqual(messages[0]["status"],413)
+    async def test_chunked_body_rejected(self):
+        chunks=iter([b"123",b"456"]); messages=[]
+        async def receive(): return {"type":"http.request","body":next(chunks),"more_body":True}
+        async def send(message): messages.append(message)
+        async def app(scope,inner_receive,inner_send):
+            while True:
+                msg=await inner_receive()
+                if not msg.get("more_body"): break
+        await RequestBodyLimitMiddleware(app,5)({"type":"http","headers":[]},receive,send)
+        self.assertEqual(messages[0]["status"],413)
+

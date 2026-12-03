@@ -36,7 +36,8 @@ from document_export import create_docx, create_xlsx
 from pdf_security import unlock_pdf_bytes
 from pdf_to_docx import convert_pdf_to_docx, analyze_pdf_docx_quality, create_ocr_docx
 from pdf_image_tools import list_pdf_images, edit_pdf_images, inspect_pdf_objects, edit_pdf_vector_objects, delete_isolated_pdf_text, replace_isolated_latin_pdf_text, replace_isolated_arabic_pdf_text, recolor_isolated_pdf_vector, scale_isolated_pdf_vector, restyle_isolated_pdf_vector, move_isolated_pdf_vector
-from request_limits import SlidingWindowRateLimiter, validate_pixel_dimensions
+from request_limits import SlidingWindowRateLimiter, validate_pixel_dimensions, RequestBodyLimitMiddleware
+from deployment_config import validate_cors_origins
 from office_conversion import InvalidPdfOutput, OutputTooLarge, read_limited_pdf_response
 from document_layout import analyze_layout, attach_table_regions
 from text_style import analyze_text_style
@@ -134,7 +135,9 @@ class ExportRequest(BaseModel):
 
 
 
-origins = [x.strip() for x in os.getenv("CORS_ORIGINS", "*").split(",") if x.strip()]
+APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
+origins = validate_cors_origins(APP_ENV, os.getenv("CORS_ORIGINS", "*").split(","))
+MAX_REQUEST_BODY_MB = min(200, max(1, int(os.getenv("MAX_REQUEST_BODY_MB", "52"))))
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
@@ -156,6 +159,7 @@ app.add_middleware(
         "X-Conversion-Output-Paragraphs",
     ],
 )
+app.add_middleware(RequestBodyLimitMiddleware, max_body_bytes=MAX_REQUEST_BODY_MB * 1024 * 1024)
 
 _paddle_lock = threading.Lock()
 _paddle_instances: dict[str, Any] = {}

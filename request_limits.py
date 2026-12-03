@@ -53,3 +53,44 @@ def validate_pixel_dimensions(width: int, height: int, max_pixels: int) -> int:
     if pixels > max_pixels:
         raise ValueError("image exceeds the configured pixel limit")
     return pixels
+
+class RequestBodyTooLarge(Exception):
+    """Raised when an HTTP request body exceeds the configured byte limit."""
+
+class RequestBodyLimitMiddleware:
+    """Bound the complete ASGI request body, including chunked multipart uploads."""
+    def __init__(self, app, max_body_bytes: int) -> None:
+        if max_body_bytes < 1: raise ValueError("max_body_bytes must be positive")
+        self.app, self.max_body_bytes = app, int(max_body_bytes)
+    @staticmethod
+    async def _reject(send):
+        body = '{"detail":"حجم الطلب يتجاوز الحد المسموح."}'.encode("utf-8")
+        await send({"type":"http.response.start","status":413,"headers":[
+            (b"content-type",b"application/json; charset=utf-8"),
+            (b"content-length",str(len(body)).encode("ascii")),(b"cache-control",b"no-store")]})
+        await send({"type":"http.response.body","body":body})
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope,receive,send); return
+        headers={k.lower():v for k,v in scope.get("headers",[])}
+        raw=headers.get(b"content-length")
+        if raw:
+            try: declared=int(raw)
+            except (TypeError,ValueError): declared=-1
+            if declared>self.max_body_bytes:
+                await self._reject(send); return
+        received=0; response_started=False
+        async def limited_receive():
+            nonlocal received
+            message=await receive()
+            if message.get("type")=="http.request":
+                received+=len(message.get("body",b""))
+                if received>self.max_body_bytes: raise RequestBodyTooLarge()
+            return message
+        async def tracked_send(message):
+            nonlocal response_started
+            if message.get("type")=="http.response.start": response_started=True
+            await send(message)
+        try: await self.app(scope,limited_receive,tracked_send)
+        except RequestBodyTooLarge:
+            if not response_started: await self._reject(send)
