@@ -134,7 +134,16 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     // The host downloads plugin is available only inside the ChatGPT app, so CI must
     // verify the actual Blob URL exposed by the sheet instead of waiting for a download event.
     await page.locator("#save").click();
-    await page.locator("#rdm.on").waitFor({ state: "visible" });
+    await page.waitForFunction(() => {
+      const modal = document.querySelector("#rdm");
+      const message = document.querySelector("#toast")?.textContent || "";
+      return modal?.classList.contains("on") || /تعذّر|خطأ|فشل/.test(message);
+    }, null, { timeout: 90000 });
+    const saveState = await page.evaluate(() => ({
+      modalVisible: !!document.querySelector("#rdm")?.classList.contains("on"),
+      toast: document.querySelector("#toast")?.textContent || ""
+    }));
+    if (!saveState.modalVisible) throw new Error("PDF save preparation failed: " + saveState.toast);
     const imagePdfArray = await page.evaluate(async () => {
       const link = document.querySelector("#rdd");
       if (!link?.href?.startsWith("blob:")) throw new Error("The save sheet did not expose a PDF Blob URL.");
