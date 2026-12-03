@@ -68,11 +68,7 @@
     // and reverse graphemes only inside Arabic words. Keep Latin words and
     // numeric runs in logical LTR order; reversing the entire line corrupts
     // model names, dates, legal article numbers and mixed-script identifiers.
-    return text.split(/(\\s+)/u).reduce((parts, token) => {
-      if (!token || /^\\s+$/u.test(token)) return parts;
-      parts.push(token);
-      return parts;
-    }, []).filter(Boolean).reverse().map(token => {
+    return text.trim().split(/\\s+/u).reverse().map(token => {
       if (!/[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF]/u.test(token)) return token;
       const match = token.match(/^([^\\p{L}\\p{N}]*)([\\p{L}\\p{N}]+)([^\\p{L}\\p{N}]*)$/u);
       const core = match ? match[2] : token;
