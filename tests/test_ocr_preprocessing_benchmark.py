@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from tools.ocr_preprocessing_benchmark import build_variants, extract_surya_lines, summarize, recommend_category_winners
+from tools.ocr_preprocessing_benchmark import (build_variants, extract_surya_lines, summarize, recommend_category_winners, _line_confidence)
 
 
 class FakeOCR:
@@ -12,6 +12,31 @@ class FakeOCR:
 
 
 class OCRPreprocessingBenchmarkTests(unittest.TestCase):
+    def test_confidence_normalizes_probabilities_and_ignores_missing_values(self):
+        lines = [
+            {"text": "أ", "confidence": 0.91},
+            {"text": "ب", "confidence": 82.0},
+            {"text": "ج", "confidence": None},
+            {"text": "د", "confidence": "bad"},
+        ]
+        self.assertEqual(_line_confidence(lines), 86.5)
+        self.assertIsNone(_line_confidence([{"text": "بدون درجة"}]))
+
+    def test_summary_includes_failure_empty_confidence_and_latency_metrics(self):
+        rows = [
+            {"engine": "tesseract", "preprocessing": "source", "cer": 0.2, "wer": 0.3,
+             "seconds": 1.0, "confidence": 90.0, "prediction": "نص", "error": None},
+            {"engine": "tesseract", "preprocessing": "source", "cer": 1.0, "wer": 1.0,
+             "seconds": 3.0, "confidence": None, "prediction": "", "error": "timeout"},
+        ]
+        result = summarize(rows)[0]
+        self.assertEqual(result["failure_rate"], 0.5)
+        self.assertEqual(result["empty_rate"], 0.5)
+        self.assertEqual(result["mean_confidence"], 90.0)
+        self.assertEqual(result["confidence_samples"], 1)
+        self.assertEqual(result["median_seconds"], 2.0)
+        self.assertEqual(result["p95_seconds"], 2.9)
+
     def test_preprocessing_variants_keep_page_dimensions(self):
         image = np.full((160, 320, 3), 255, dtype=np.uint8)
         image[50:110, 40:280] = 20

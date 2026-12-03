@@ -47,25 +47,66 @@ def build_variants(image: np.ndarray, ocr) -> dict[str, np.ndarray]:
     }
 
 
+def _line_confidence(lines: list[dict]) -> float | None:
+    """Return mean engine confidence on a common 0..100 scale when available."""
+    values = []
+    for line in lines or []:
+        try:
+            value = float(line.get("confidence"))
+        except (AttributeError, TypeError, ValueError):
+            continue
+        if not np.isfinite(value):
+            continue
+        # Paddle-style adapters may expose probabilities; Tesseract exposes 0..100.
+        if 0.0 <= value <= 1.0:
+            value *= 100.0
+        values.append(max(0.0, min(100.0, value)))
+    return round(sum(values) / len(values), 2) if values else None
+
+
+def _percentile(values: list[float], percentile: float) -> float | None:
+    """Linear-interpolated percentile without requiring an optional statistics package."""
+    if not values:
+        return None
+    ordered = sorted(float(value) for value in values)
+    position = (len(ordered) - 1) * max(0.0, min(100.0, percentile)) / 100.0
+    lower = int(position)
+    upper = min(lower + 1, len(ordered) - 1)
+    fraction = position - lower
+    return round(ordered[lower] * (1.0 - fraction) + ordered[upper] * fraction, 3)
+
+
 def summarize(rows: list[dict]) -> list[dict]:
     groups: dict[tuple[str, str], list[dict]] = {}
     for row in rows:
         groups.setdefault((row["engine"], row["preprocessing"]), []).append(row)
     result = []
     for (engine, preprocessing), items in sorted(groups.items()):
+        failures = sum(bool(item["error"]) for item in items)
+        empty_predictions = sum(not bool(item.get("prediction", "").strip()) for item in items)
+        times = [float(item["seconds"]) for item in items]
+        confidence = [
+            float(item["confidence"]) for item in items
+            if item.get("confidence") is not None
+        ]
         result.append({
             "engine": engine,
             "preprocessing": preprocessing,
             "samples": len(items),
-            "failures": sum(bool(item["error"]) for item in items),
-            "empty_predictions": sum(not bool(item.get("prediction", "").strip()) for item in items),
-            "nonempty_predictions": sum(bool(item.get("prediction", "").strip()) for item in items),
+            "failures": failures,
+            "failure_rate": round(failures / len(items), 4),
+            "empty_predictions": empty_predictions,
+            "empty_rate": round(empty_predictions / len(items), 4),
+            "nonempty_predictions": len(items) - empty_predictions,
             "mean_cer": round(sum(item["cer"] for item in items) / len(items), 4),
             "mean_wer": round(sum(item["wer"] for item in items) / len(items), 4),
-            "mean_seconds": round(sum(item["seconds"] for item in items) / len(items), 3),
+            "mean_confidence": round(sum(confidence) / len(confidence), 2) if confidence else None,
+            "confidence_samples": len(confidence),
+            "mean_seconds": round(sum(times) / len(times), 3),
+            "median_seconds": _percentile(times, 50),
+            "p95_seconds": _percentile(times, 95),
         })
     return result
-
 
 
 class SuryaRunner:
@@ -230,11 +271,13 @@ def run(manifest_path: Path, engines: list[str], selected: list[str]) -> dict:
                 except Exception as exc:
                     prediction = ""
                     error = f"{type(exc).__name__}: {exc}"
+                confidence = _line_confidence(lines) if error is None else None
                 rows.append({
                     "sample_id": sample_id,
                     "category": category,
                     "engine": engine,
                     "preprocessing": variant,
+                    "confidence": confidence,
                     "cer": error_rate(reference, prediction, "characters"),
                     "wer": error_rate(reference, prediction, "words"),
                     "seconds": round(time.perf_counter() - started, 4),
