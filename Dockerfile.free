@@ -20,7 +20,7 @@ WORKDIR /app
 COPY requirements-free.txt ./
 RUN pip install --upgrade pip && pip install -r requirements-free.txt
 # main.py imports local service modules at startup; include every one in the runtime image.
-COPY main.py pdf_tools.py searchable_pdf.py redaction.py document_export.py pdf_security.py pdf_to_docx.py pdf_image_tools.py request_limits.py office_conversion.py pdf_compare.py document_layout.py text_style.py image_cleanup.py paddle_vl_client.py ocr_routing.py ocr_quality.py ocr_engine_selection.py optional_ocr_workers.py ./
+COPY main.py pdf_tools.py searchable_pdf.py redaction.py document_export.py pdf_security.py pdf_to_docx.py pdf_image_tools.py request_limits.py deployment_config.py pdf_batch.py office_conversion.py pdf_compare.py document_layout.py text_style.py image_cleanup.py paddle_vl_client.py ocr_routing.py ocr_quality.py ocr_engine_selection.py optional_ocr_workers.py ./
 
 EXPOSE 10000
 CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-10000}"]

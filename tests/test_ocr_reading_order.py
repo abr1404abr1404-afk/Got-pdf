@@ -1,15 +1,21 @@
 import ast
 import pathlib
 import unittest
+import unicodedata
 
 SOURCE = pathlib.Path("main.py").read_text(encoding="utf-8")
 TREE = ast.parse(SOURCE)
-FUNCTION = next(node for node in TREE.body if isinstance(node, ast.FunctionDef) and node.name == "_reading_order")
-MODULE = ast.Module(body=[FUNCTION], type_ignores=[])
+FUNCTIONS = [
+    node for node in TREE.body
+    if isinstance(node, ast.FunctionDef) and node.name in {"_reading_order", "_bidi_order", "_order_ocr_words"}
+]
+MODULE = ast.Module(body=FUNCTIONS, type_ignores=[])
 ast.fix_missing_locations(MODULE)
-NAMESPACE = {}
+NAMESPACE = {"unicodedata": unicodedata}
 exec(compile(MODULE, "main.py", "exec"), NAMESPACE)
 reading_order = NAMESPACE["_reading_order"]
+bidi_order = NAMESPACE["_bidi_order"]
+order_ocr_words = NAMESPACE["_order_ocr_words"]
 
 
 def row(text, x0, y0, x1, y1):
@@ -26,6 +32,127 @@ class ReadingOrderTests(unittest.TestCase):
         rows = [row("world", 100, 10, 160, 30), row("Hello", 10, 10, 70, 30)]
         result = reading_order(rows)
         self.assertEqual([item["text"] for item in result], ["Hello", "world"])
+
+    def test_mixed_arabic_line_preserves_latin_phrase_order(self):
+        rows = [
+            row("كلمة عربية", 10, 10, 45, 30),
+            row("Hello", 50, 10, 90, 30),
+            row("world", 95, 10, 135, 30),
+            row("كلمة ثانية", 145, 10, 190, 30),
+        ]
+        result = reading_order(rows)
+        self.assertEqual([item["text"] for item in result], [
+            "كلمة ثانية", "Hello", "world", "كلمة عربية"
+        ])
+
+    def test_arabic_line_keeps_numeric_run_left_to_right(self):
+        rows = [
+            row("الثاني", 10, 10, 55, 30),
+            row("123", 60, 10, 85, 30),
+            row("الأول", 90, 10, 135, 30),
+        ]
+        self.assertEqual(
+            [item["text"] for item in reading_order(rows)],
+            ["الأول", "123", "الثاني"],
+        )
+
+    def test_neutral_punctuation_inherits_arabic_line_direction(self):
+        rows = [
+            row("الثاني", 10, 10, 55, 30),
+            row("،", 60, 10, 65, 30),
+            row("الأول", 70, 10, 115, 30),
+        ]
+        self.assertEqual(
+            [item["text"] for item in reading_order(rows)],
+            ["الأول", "،", "الثاني"],
+        )
+
+    def test_unicode_arabic_extended_letters_are_rtl(self):
+        rows = [row(chr(0x08A1), 10, 10, 40, 30), row(chr(0x08A0), 50, 10, 80, 30)]
+        self.assertEqual(
+            [item["text"] for item in reading_order(rows)],
+            [chr(0x08A0), chr(0x08A1)],
+        )
+
+    def test_line_edges_determine_arabic_base_direction_when_latin_is_longer(self):
+        rows = [
+            row("ك", 10, 10, 20, 30),
+            row("Hello", 30, 10, 65, 30),
+            row("wonderful", 70, 10, 125, 30),
+            row("world", 130, 10, 165, 30),
+            row("م", 170, 10, 180, 30),
+        ]
+        self.assertEqual(
+            [item["text"] for item in reading_order(rows)],
+            ["م", "Hello", "wonderful", "world", "ك"],
+        )
+
+    def test_mixed_arabic_word_boxes_preserve_latin_phrase_order(self):
+        words = [
+            (10, 10, 35, 25, 95, "كلمة عربية"),
+            (45, 10, 75, 25, 95, "Hello"),
+            (80, 10, 110, 25, 95, "world"),
+            (120, 10, 155, 25, 95, "كلمة ثانية"),
+        ]
+        result = bidi_order(words, lambda item: item[5], lambda item: item[0])
+        self.assertEqual([item[5] for item in result], [
+            "كلمة ثانية", "Hello", "world", "كلمة عربية"
+        ])
+
+    def test_tesseract_word_order_preserves_embedded_latin_phrase(self):
+        words = [
+            (10, 10, 20, 15, 95, "كلمة"),
+            (30, 10, 20, 15, 95, "Hello"),
+            (55, 10, 25, 15, 95, "world"),
+            (90, 10, 20, 15, 95, "ثانية"),
+        ]
+        result = order_ocr_words(words)
+        self.assertEqual([item[5] for item in result], ["ثانية", "Hello", "world", "كلمة"])
+
+    def test_tesseract_word_order_keeps_numbers_left_to_right(self):
+        words = [
+            (10, 10, 20, 15, 95, "الأول"),
+            (40, 10, 20, 15, 95, "123"),
+            (70, 10, 20, 15, 95, "الثاني"),
+        ]
+        result = order_ocr_words(words)
+        self.assertEqual([item[5] for item in result], ["الثاني", "123", "الأول"])
+
+    def test_arabic_two_column_page_reads_right_column_first(self):
+        rows = [
+            row("يسار أعلى", 10, 10, 100, 30),
+            row("يسار أسفل", 10, 60, 100, 80),
+            row("يمين أعلى", 250, 10, 340, 30),
+            row("يمين أسفل", 250, 60, 340, 80),
+        ]
+        self.assertEqual(
+            [item["text"] for item in reading_order(rows)],
+            ["يمين أعلى", "يمين أسفل", "يسار أعلى", "يسار أسفل"],
+        )
+
+    def test_english_two_column_page_reads_left_column_first(self):
+        rows = [
+            row("Left top", 10, 10, 100, 30),
+            row("Left bottom", 10, 60, 100, 80),
+            row("Right top", 250, 10, 340, 30),
+            row("Right bottom", 250, 60, 340, 80),
+        ]
+        self.assertEqual(
+            [item["text"] for item in reading_order(rows)],
+            ["Left top", "Left bottom", "Right top", "Right bottom"],
+        )
+
+    def test_spanning_title_is_not_dropped_when_columns_are_ambiguous(self):
+        rows = [
+            row("عنوان الصفحة", 10, 0, 340, 18),
+            row("يسار أعلى", 10, 30, 100, 50),
+            row("يسار أسفل", 10, 70, 100, 90),
+            row("يمين أعلى", 250, 30, 340, 50),
+            row("يمين أسفل", 250, 70, 340, 90),
+        ]
+        result = reading_order(rows)
+        self.assertEqual(len(result), len(rows))
+        self.assertCountEqual([item["text"] for item in result], [item["text"] for item in rows])
 
     def test_lines_are_ordered_top_to_bottom(self):
         rows = [row("السطر الثاني", 10, 60, 100, 80), row("السطر الأول", 10, 10, 100, 30)]

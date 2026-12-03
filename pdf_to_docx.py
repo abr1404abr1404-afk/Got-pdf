@@ -605,6 +605,7 @@ def _docx_text_parts(document) -> list[str]:
 
 def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_override: str | None = None) -> dict:
     """Return bounded, approximate text and structure indicators for a PDF/DOCX pair."""
+    import difflib
     import io
     import re
     import unicodedata
@@ -618,6 +619,7 @@ def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_ov
         "matched_word_count": 0,
         "text_coverage_percent": None,
         "text_precision_percent": None,
+        "text_order_similarity_percent": None,
         "source_extractable": False,
         "source_text_basis": "native-pdf",
         "output_paragraph_count": 0,
@@ -678,6 +680,14 @@ def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_ov
         report["text_coverage_percent"] = round(100 * overlap / len(source_tokens), 2)
         if output_tokens:
             report["text_precision_percent"] = round(100 * overlap / len(output_tokens), 2)
+        # Keep sequence analysis bounded for large documents.
+        if len(source_tokens) <= 3000 and len(output_tokens) <= 3000:
+            report["text_order_similarity_percent"] = round(
+                100 * difflib.SequenceMatcher(
+                    a=source_tokens, b=output_tokens, autojunk=False
+                ).ratio(),
+                2,
+            )
         return report
     except Exception:
         report["analysis_status"] = "analysis_unavailable"
