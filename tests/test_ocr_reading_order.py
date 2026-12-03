@@ -7,7 +7,7 @@ SOURCE = pathlib.Path("main.py").read_text(encoding="utf-8")
 TREE = ast.parse(SOURCE)
 FUNCTIONS = [
     node for node in TREE.body
-    if isinstance(node, ast.FunctionDef) and node.name in {"_reading_order", "_bidi_order"}
+    if isinstance(node, ast.FunctionDef) and node.name in {"_reading_order", "_bidi_order", "_order_ocr_words"}
 ]
 MODULE = ast.Module(body=FUNCTIONS, type_ignores=[])
 ast.fix_missing_locations(MODULE)
@@ -15,6 +15,7 @@ NAMESPACE = {"unicodedata": unicodedata}
 exec(compile(MODULE, "main.py", "exec"), NAMESPACE)
 reading_order = NAMESPACE["_reading_order"]
 bidi_order = NAMESPACE["_bidi_order"]
+order_ocr_words = NAMESPACE["_order_ocr_words"]
 
 
 def row(text, x0, y0, x1, y1):
@@ -97,6 +98,25 @@ class ReadingOrderTests(unittest.TestCase):
         self.assertEqual([item[5] for item in result], [
             "كلمة ثانية", "Hello", "world", "كلمة عربية"
         ])
+
+    def test_tesseract_word_order_preserves_embedded_latin_phrase(self):
+        words = [
+            (10, 10, 20, 15, 95, "كلمة"),
+            (30, 10, 20, 15, 95, "Hello"),
+            (55, 10, 25, 15, 95, "world"),
+            (90, 10, 20, 15, 95, "ثانية"),
+        ]
+        result = order_ocr_words(words)
+        self.assertEqual([item[5] for item in result], ["ثانية", "Hello", "world", "كلمة"])
+
+    def test_tesseract_word_order_keeps_numbers_left_to_right(self):
+        words = [
+            (10, 10, 20, 15, 95, "الأول"),
+            (40, 10, 20, 15, 95, "123"),
+            (70, 10, 20, 15, 95, "الثاني"),
+        ]
+        result = order_ocr_words(words)
+        self.assertEqual([item[5] for item in result], ["الثاني", "123", "الأول"])
 
     def test_arabic_two_column_page_reads_right_column_first(self):
         rows = [
