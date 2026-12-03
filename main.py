@@ -11,6 +11,7 @@ import shutil
 import tempfile
 import threading
 import time
+import unicodedata
 from collections import deque
 from functools import partial
 from typing import Any
@@ -1339,10 +1340,98 @@ def _dedupe_tiled(rows: list[dict]) -> list[dict]:
     return kept
 
 
-def _reading_order(rows: list[dict]) -> list[dict]:
-    """Order OCR line boxes top-to-bottom and each line by its writing direction."""
+def _bidi_order(items: list, text_getter, x_getter) -> list:
+    """Reconstruct logical order from visual boxes while preserving embedded Latin runs."""
+    if len(items) < 2:
+        return items
+    visual = sorted(items, key=x_getter)
+    texts = [str(text_getter(item) or "") for item in visual]
+
+    def direction_counts(text: str) -> tuple[int, int, int]:
+        rtl = ltr = numbers = 0
+        for char in text:
+            bidi = unicodedata.bidirectional(char)
+            if bidi in {"R", "AL"}:
+                rtl += 1
+            elif bidi == "L" and char.isalpha():
+                ltr += 1
+            elif bidi in {"EN", "AN"}:
+                numbers += 1
+        return rtl, ltr, numbers
+
+    totals = [direction_counts(text) for text in texts]
+    rtl_total = sum(item[0] for item in totals)
+    ltr_total = sum(item[1] for item in totals)
+    strong_directions = [
+        "rtl" if rtl else "ltr" if ltr or numbers else None
+        for rtl, ltr, numbers in totals
+    ]
+    first_strong = next((value for value in strong_directions if value), None)
+    last_strong = next((value for value in reversed(strong_directions) if value), None)
+    base_rtl = (
+        first_strong == "rtl"
+        if first_strong == last_strong and first_strong
+        else rtl_total > ltr_total
+    )
+    runs: list[tuple[str, list]] = []
+    previous_direction = "rtl" if base_rtl else "ltr"
+    for item, (rtl, ltr, numbers) in zip(visual, totals):
+        if rtl > ltr and rtl:
+            item_direction = "rtl"
+        elif ltr or numbers:
+            item_direction = "ltr"
+        else:
+            item_direction = previous_direction
+        previous_direction = item_direction
+        if not runs or runs[-1][0] != item_direction:
+            runs.append((item_direction, [item]))
+        else:
+            runs[-1][1].append(item)
+    if base_rtl:
+        runs.reverse()
+    result = []
+    for run_direction, run_items in runs:
+        result.extend(reversed(run_items) if run_direction == "rtl" else run_items)
+    return result
+
+
+def _reading_order(rows: list[dict], _detect_columns: bool = True) -> list[dict]:
+    """Order OCR boxes by columns, then lines, respecting mixed-script direction."""
     if len(rows) < 2:
         return rows
+
+    if _detect_columns:
+        heights = sorted(max(1, r["bbox"][3] - r["bbox"][1]) for r in rows)
+        median_height = heights[len(heights) // 2]
+        merge_gap = max(20.0, median_height * 2.5)
+        intervals = sorted(
+            ((float(r["bbox"][0]), float(r["bbox"][2]), r) for r in rows),
+            key=lambda item: item[0],
+        )
+        clusters: list[dict] = []
+        for left, right, row in intervals:
+            if not clusters or left - clusters[-1]["right"] > merge_gap:
+                clusters.append({"left": left, "right": right, "rows": [row]})
+            else:
+                clusters[-1]["right"] = max(clusters[-1]["right"], right)
+                clusters[-1]["rows"].append(row)
+        usable = [cluster for cluster in clusters if len(cluster["rows"]) >= 2]
+        if len(usable) >= 2 and sum(len(c["rows"]) for c in usable) == len(rows):
+            arabic = sum(
+                sum(unicodedata.bidirectional(ch) in {"R", "AL"} for ch in str(r.get("text", "")))
+                for r in rows
+            )
+            latin = sum(
+                sum(unicodedata.bidirectional(ch) == "L" and ch.isalpha() for ch in str(r.get("text", "")))
+                for r in rows
+            )
+            usable.sort(key=lambda c: c["left"], reverse=arabic > latin)
+            return [
+                item
+                for cluster in usable
+                for item in _reading_order(cluster["rows"], _detect_columns=False)
+            ]
+
     ordered = sorted(rows, key=lambda r: (r["bbox"][1] + r["bbox"][3]) / 2)
     heights = sorted(max(1, r["bbox"][3] - r["bbox"][1]) for r in ordered)
     tolerance = max(8.0, heights[len(heights) // 2] * 0.65)
@@ -1355,17 +1444,20 @@ def _reading_order(rows: list[dict]) -> list[dict]:
             centers.append(center)
         else:
             bands[-1].append(row)
-            centers[-1] = sum((item["bbox"][1] + item["bbox"][3]) / 2 for item in bands[-1]) / len(bands[-1])
+            centers[-1] = sum(
+                (item["bbox"][1] + item["bbox"][3]) / 2 for item in bands[-1]
+            ) / len(bands[-1])
 
     result: list[dict] = []
     for band in bands:
-        text = " ".join(item.get("text", "") for item in band)
-        arabic_chars = sum("\u0600" <= ch <= "\u06ff" for ch in text)
-        latin_chars = sum(("a" <= ch.lower() <= "z") for ch in text)
-        rtl = arabic_chars >= latin_chars
-        result.extend(sorted(band, key=lambda r: r["bbox"][0], reverse=rtl))
+        result.extend(
+            _bidi_order(
+                band,
+                lambda item: item.get("text", ""),
+                lambda item: (item["bbox"][0] + item["bbox"][2]) / 2,
+            )
+        )
     return result
-
 
 
 def _group_positions(values: list[int], gap: int = 3) -> list[int]:
