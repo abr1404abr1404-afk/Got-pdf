@@ -75,12 +75,25 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
 
     // Normal browser mode exposes the generated PDF through the save sheet.
     // The host-only downloads bridge is not present in the CI browser.
-    await page.locator("#save").click();
-    await page.waitForFunction(() => {
-      const modal = document.querySelector("#rdm");
-      const message = document.querySelector("#toast")?.textContent || "";
-      return modal?.classList.contains("on") || /تعذّر|خطأ|فشل/.test(message);
-    }, null, { timeout: 90000 });
+    const saveButton = page.locator("#save");
+    await saveButton.waitFor({ state: "visible" });
+    if (await saveButton.isDisabled()) throw new Error("Save is disabled after applying PDF form values.");
+    await saveButton.click();
+    try {
+      await page.waitForFunction(() => {
+        const modal = document.querySelector("#rdm");
+        const message = document.querySelector("#toast")?.textContent || "";
+        return modal?.classList.contains("on") || /تعذّر|خطأ|فشل/.test(message);
+      }, null, { timeout: 20000 });
+    } catch (error) {
+      const diagnostic = await page.evaluate(() => ({
+        saveDisabled: !!document.querySelector("#save")?.disabled,
+        readyModalClass: document.querySelector("#rdm")?.className || "",
+        toast: document.querySelector("#toast")?.textContent || "",
+        toastDisplay: getComputedStyle(document.querySelector("#toast")).display
+      }));
+      throw new Error("Form-filled PDF save did not finish: " + JSON.stringify(diagnostic));
+    }
     const saveState = await page.evaluate(() => ({
       modalVisible: !!document.querySelector("#rdm")?.classList.contains("on"),
       toast: document.querySelector("#toast")?.textContent || ""
