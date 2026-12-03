@@ -63,15 +63,26 @@
 
   function restoreArabicLogicalOrder(value) {
     const text = String(value || "");
-    if (!/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/u.test(text)) return text;
-    // PP-OCR Arabic recognition emits glyphs in visual (left-to-right scan)
-    // order. Restore Unicode logical order by reversing grapheme clusters,
-    // not UTF-16 code units, so combining harakat stay attached to letters.
-    if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
-      const segmenter = new Intl.Segmenter("ar", { granularity: "grapheme" });
-      return Array.from(segmenter.segment(text), part => part.segment).reverse().join("");
-    }
-    return Array.from(text).reverse().join("");
+    if (!/[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF]/u.test(text)) return text;
+    // PaddleOCR returns Arabic word runs in visual order. Reverse word order
+    // and reverse graphemes only inside Arabic words. Keep Latin words and
+    // numeric runs in logical LTR order; reversing the entire line corrupts
+    // model names, dates, legal article numbers and mixed-script identifiers.
+    return text.split(/(\\s+)/u).reduce((parts, token) => {
+      if (!token || /^\\s+$/u.test(token)) return parts;
+      parts.push(token);
+      return parts;
+    }, []).filter(Boolean).reverse().map(token => {
+      if (!/[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF]/u.test(token)) return token;
+      const match = token.match(/^([^\\p{L}\\p{N}]*)([\\p{L}\\p{N}]+)([^\\p{L}\\p{N}]*)$/u);
+      const core = match ? match[2] : token;
+      const prefix = match ? match[1] : "";
+      const suffix = match ? match[3] : "";
+      const graphemes = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+        ? Array.from(new Intl.Segmenter("ar", { granularity: "grapheme" }).segment(core), part => part.segment)
+        : Array.from(core);
+      return prefix + graphemes.reverse().join("") + suffix;
+    }).join(" ");
   }
 
   function normalizeGroup(group, direction) {
