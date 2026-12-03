@@ -144,13 +144,24 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
         return modal?.classList.contains("on") || /تعذّر|خطأ|فشل/.test(message);
       }, null, { timeout: 20000 });
     } catch (error) {
-      const diagnostic = await page.evaluate(() => ({
-        saveDisabled: !!document.querySelector("#save")?.disabled,
-        pageCount: window.pages?.length ?? null,
-        readyModalClass: document.querySelector("#rdm")?.className || "",
-        toast: document.querySelector("#toast")?.textContent || "",
-        toastDisplay: getComputedStyle(document.querySelector("#toast")).display
-      }));
+      const diagnostic = await page.evaluate(() => {
+        const button = document.querySelector("#save");
+        let appState = null, appStateError = null;
+        try { appState = eval("({ pageCount: pages.length, documentCount: docs.length, buildPdfType: typeof buildPdf, toastType: typeof toast, historyConsent: pdfHistorySessionChoice })"); }
+        catch (error) { appStateError = error && error.message || String(error); }
+        return {
+          saveDisabled: !!button?.disabled,
+          saveVisible: !!(button?.getClientRects().length),
+          saveOnclickType: typeof button?.onclick,
+          saveOnclickSource: button?.onclick ? String(button.onclick).slice(0, 1200) : null,
+          appState, appStateError,
+          readyModalClass: document.querySelector("#rdm")?.className || "",
+          toast: document.querySelector("#toast")?.textContent || "",
+          toastDisplay: getComputedStyle(document.querySelector("#toast")).display,
+          activeElement: document.activeElement?.id || document.activeElement?.tagName || null,
+          location: location.href
+        };
+      });
       throw new Error("Save action did not finish: " + JSON.stringify(diagnostic));
     }
     const saveState = await page.evaluate(() => ({
