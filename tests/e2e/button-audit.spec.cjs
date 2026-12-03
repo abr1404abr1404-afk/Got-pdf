@@ -20,6 +20,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     // sheet rather than any optional host download bridge.
     await page.addInitScript(() => {
       window.claude = { use: async () => null };
+      window.confirm = () => false;
     });
     page.on("dialog", dialog => dialog.dismiss());
     page.setDefaultTimeout(60000);
