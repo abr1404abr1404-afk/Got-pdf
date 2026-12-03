@@ -136,6 +136,38 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     const saveButton = page.locator("#save");
     await saveButton.waitFor({ state: "visible" });
     if (await saveButton.isDisabled()) throw new Error("Save is disabled after inserting an image; PDF editor state did not enable export.");
+    await page.evaluate(() => {
+      window.__saveTrace = [];
+      const trace = (event, detail) => window.__saveTrace.push({ event, detail: detail || null, at: performance.now() });
+      window.addEventListener("error", event => trace("window-error", event.message));
+      window.addEventListener("unhandledrejection", event => trace("unhandled-rejection", event.reason?.stack || String(event.reason)));
+      const toastNode = document.querySelector("#toast");
+      if (toastNode) new MutationObserver(() => trace("toast-mutation", {
+        text: toastNode.textContent, display: getComputedStyle(toastNode).display
+      })).observe(toastNode, { childList: true, subtree: true, characterData: true, attributes: true });
+      const originalBuild = window.buildPdf;
+      if (typeof originalBuild === "function") window.buildPdf = async (...args) => {
+        trace("buildPdf-start", { pages: args[0]?.length });
+        try { const result = await originalBuild(...args); trace("buildPdf-end", { bytes: result?.length }); return result; }
+        catch (error) { trace("buildPdf-error", error?.stack || String(error)); throw error; }
+      };
+      const originalSave = window.saveFile;
+      if (typeof originalSave === "function") window.saveFile = async (...args) => {
+        trace("saveFile-start", { name: args[0], bytes: args[1]?.length, mime: args[2] });
+        try { const result = await originalSave(...args); trace("saveFile-end"); return result; }
+        catch (error) { trace("saveFile-error", error?.stack || String(error)); throw error; }
+      };
+      const button = document.querySelector("#save"), originalClick = button?.onclick;
+      if (button && typeof originalClick === "function") button.onclick = function(...args) {
+        trace("save-click-handler-enter");
+        try {
+          const result = originalClick.apply(this, args);
+          if (result?.then) result.then(() => trace("save-click-handler-resolved"))
+            .catch(error => trace("save-click-handler-rejected", error?.stack || String(error)));
+          return result;
+        } catch (error) { trace("save-click-handler-threw", error?.stack || String(error)); throw error; }
+      };
+    });
     await saveButton.click();
     try {
       await page.waitForFunction(() => {
@@ -159,7 +191,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
           toast: document.querySelector("#toast")?.textContent || "",
           toastDisplay: getComputedStyle(document.querySelector("#toast")).display,
           activeElement: document.activeElement?.id || document.activeElement?.tagName || null,
-          location: location.href
+          location: location.href,\n          saveTrace: window.__saveTrace || []
         };
       });
       throw new Error("Save action did not finish: " + JSON.stringify(diagnostic));
