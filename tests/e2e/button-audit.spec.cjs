@@ -133,12 +133,26 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     // The editor intentionally presents a "ready to save" sheet in a normal browser.
     // The host downloads plugin is available only inside the ChatGPT app, so CI must
     // verify the actual Blob URL exposed by the sheet instead of waiting for a download event.
-    await page.locator("#save").click();
-    await page.waitForFunction(() => {
-      const modal = document.querySelector("#rdm");
-      const message = document.querySelector("#toast")?.textContent || "";
-      return modal?.classList.contains("on") || /تعذّر|خطأ|فشل/.test(message);
-    }, null, { timeout: 90000 });
+    const saveButton = page.locator("#save");
+    await saveButton.waitFor({ state: "visible" });
+    if (await saveButton.isDisabled()) throw new Error("Save is disabled after inserting an image; PDF editor state did not enable export.");
+    await saveButton.click();
+    try {
+      await page.waitForFunction(() => {
+        const modal = document.querySelector("#rdm");
+        const message = document.querySelector("#toast")?.textContent || "";
+        return modal?.classList.contains("on") || /تعذّر|خطأ|فشل/.test(message);
+      }, null, { timeout: 20000 });
+    } catch (error) {
+      const diagnostic = await page.evaluate(() => ({
+        saveDisabled: !!document.querySelector("#save")?.disabled,
+        pageCount: window.pages?.length ?? null,
+        readyModalClass: document.querySelector("#rdm")?.className || "",
+        toast: document.querySelector("#toast")?.textContent || "",
+        toastDisplay: getComputedStyle(document.querySelector("#toast")).display
+      }));
+      throw new Error("Save action did not finish: " + JSON.stringify(diagnostic));
+    }
     const saveState = await page.evaluate(() => ({
       modalVisible: !!document.querySelector("#rdm")?.classList.contains("on"),
       toast: document.querySelector("#toast")?.textContent || ""
