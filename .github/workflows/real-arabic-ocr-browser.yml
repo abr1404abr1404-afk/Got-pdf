@@ -90,6 +90,9 @@ jobs:
       - name: Test mobile zoom, floating text toolbar, and bottom-page dragging
         if: always()
         run: node tests/e2e/editor-interaction.spec.cjs
+      - name: Regression test ordinary browser text editing and formatting
+        if: always()
+        run: node tests/e2e/normal-editor-regression.spec.cjs
       - name: Test both Word export paths on a real Arabic PDF and scanned page
         if: always()
         run: python tests/e2e/real_pdf_to_docx.py
