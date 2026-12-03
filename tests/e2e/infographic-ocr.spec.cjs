@@ -101,12 +101,25 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await page.locator("#ocrReviewCancel").click();
     await page.locator("#ocrReview").waitFor({state:"hidden"});
     await page.locator("#hybrid-tab-file").click();
-    await page.locator("#save").click();
-    await page.waitForFunction(() => {
-      const modal = document.querySelector("#rdm");
-      const message = document.querySelector("#toast")?.textContent || "";
-      return modal?.classList.contains("on") || /تعذّر|خطأ|فشل/.test(message);
-    }, null, { timeout: 90000 });
+    const saveButton = page.locator("#save");
+    await saveButton.waitFor({ state: "visible" });
+    if (await saveButton.isDisabled()) throw new Error("Save is disabled after editing the infographic OCR overlay.");
+    await saveButton.click();
+    try {
+      await page.waitForFunction(() => {
+        const modal = document.querySelector("#rdm");
+        const message = document.querySelector("#toast")?.textContent || "";
+        return modal?.classList.contains("on") || /تعذّر|خطأ|فشل/.test(message);
+      }, null, { timeout: 20000 });
+    } catch (error) {
+      const diagnostic = await page.evaluate(() => ({
+        saveDisabled: !!document.querySelector("#save")?.disabled,
+        readyModalClass: document.querySelector("#rdm")?.className || "",
+        toast: document.querySelector("#toast")?.textContent || "",
+        toastDisplay: getComputedStyle(document.querySelector("#toast")).display
+      }));
+      throw new Error("Infographic edited PDF save did not finish: " + JSON.stringify(diagnostic));
+    }
     const saveState = await page.evaluate(() => ({
       modalVisible: !!document.querySelector("#rdm")?.classList.contains("on"),
       toast: document.querySelector("#toast")?.textContent || ""
