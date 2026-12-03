@@ -426,8 +426,10 @@ label.btn{position:relative}
 <div id="cpm" aria-hidden="true"><div class="bx" role="dialog" aria-modal="true" aria-labelledby="cph"><h2 id="cph">ضغط ملف PDF</h2>
 <p class="ai-note">اختر مستوى الضغط. سيبقى النص والرسومات المتجهية قابلة للتحديد؛ قد تنخفض جودة الصور المضمنة قليلًا في الضغط المتوازن أو بشكل أكبر في خيار الحجم الأصغر. ننشئ نسخة جديدة ولا نغيّر الأصل.</p>
 <div class="tsec"><label for="cpLevel">مستوى الضغط</label> <select id="cpLevel"><option value="lossless">بدون فقد الجودة — ضغط بنيوي</option><option value="balanced" selected>متوازن — جودة صور أفضل</option><option value="small">حجم أصغر — ضغط أقوى للصور</option></select></div>
-<label class="ai-consent"><input id="cpServerConsent" type="checkbox"> أوافق على إرسال نسخة من الملف إلى خادم الفلقي لضغط الصور وتقليل حجم الملف.</label>
-<div id="cpStatus" role="status" aria-live="polite">بدون تحديد الموافقة، ستتم محاولة التحسين محليًا في المتصفح.</div>
+<label class="ai-consent"><input id="cpServerConsent" type="checkbox"> أوافق على إرسال نسخة من الملف أو الملفات المحددة إلى خادم الفلقي للضغط.</label>
+<div class="tsec"><label for="cpBatchFiles">ضغط مجموعة ملفات PDF (حتى 10 ملفات)</label><input id="cpBatchFiles" type="file" accept=".pdf,application/pdf" multiple></div>
+<div id="cpStatus" role="status" aria-live="polite">بدون تحديد الموافقة، ستتم محاولة تحسين الملف الحالي محليًا في المتصفح. الضغط الجماعي يحتاج موافقة الخادم.</div>
+<div class="r"><button id="cpBatchGo" type="button">ضغط المجموعة وتنزيل ZIP</button></div>
 <div class="r"><button id="cpClose" type="button">إغلاق</button><span class="sp"></span><button id="cpGo" class="p" type="button">ضغط وتنزيل النسخة</button></div>
 </div></div>
 <div id="rdm"><div class="bx" role="dialog" aria-label="الملف جاهز"><h2>الملف جاهز ✔</h2><p id="rdn"></p><div class="rdb"><button id="rds" class="p">مشاركة / حفظ في «الملفات»</button><a id="rdd" class="rda p" href="#" download>تنزيل الملف</a><a id="rdo" class="rda" href="#" target="_blank" rel="noopener">فتح الملف</a><button id="rdx">إغلاق</button></div></div></div>
@@ -3570,6 +3572,36 @@ $("cpGo").onclick=async()=>{
     await saveFile(safeName()+"-compressed.pdf",output);
   }catch(error){$("cpStatus").textContent=error.message||"تعذّر ضغط الملف."}
   finally{btn.disabled=false}
+};
+$("cpBatchGo").onclick=async()=>{
+  const btn=$("cpBatchGo");btn.disabled=true;
+  try{
+    const base=apiBase();
+    const files=Array.from($("cpBatchFiles").files||[]);
+    if(!files.length)throw new Error("اختر ملفات PDF أولًا.");
+    if(files.length>10)throw new Error("الحد الأقصى للضغط الجماعي 10 ملفات.");
+    if(!base)throw new Error("خادم الفلقي غير متصل؛ لا يمكن تنفيذ الضغط الجماعي.");
+    if(!$("cpServerConsent").checked)throw new Error("فعّل الموافقة أولًا لإرسال الملفات إلى خادم الفلقي.");
+    const maxFile=25*1024*1024,maxTotal=52*1024*1024;
+    let total=0;
+    for(const file of files){
+      if(!/\.pdf$/i.test(file.name))throw new Error("كل الملفات المحددة يجب أن تكون PDF.");
+      if(!file.size||file.size>maxFile)throw new Error("حجم كل ملف يجب ألا يتجاوز 25 MB.");
+      total+=file.size;
+    }
+    if(total>maxTotal)throw new Error("إجمالي الملفات يجب ألا يتجاوز 52 MB.");
+    $("cpStatus").textContent="جارٍ ضغط "+files.length+" ملفات PDF على خادم الفلقي بعد موافقتك…";
+    const form=new FormData();
+    files.forEach(file=>form.append("files",file,file.name));
+    form.append("level",$("cpLevel").value);
+    const response=await fetch(base+"/api/compress/pdf/batch",{method:"POST",body:form});
+    if(!response.ok){const err=await response.json().catch(()=>({}));throw new Error(err.detail||"تعذّر ضغط المجموعة على الخادم.");}
+    const output=new Uint8Array(await response.arrayBuffer());
+    $("cpStatus").textContent="اكتمل ضغط "+files.length+" ملفات. جارٍ حفظ حزمة ZIP…";
+    await saveFile("alfalqi-compressed-batch.zip",output);
+    $("cpStatus").textContent="اكتمل الضغط الجماعي. تتضمن الحزمة ملفات PDF وتقريرًا بأحجامها.";
+  }catch(error){$("cpStatus").textContent=error.message||"تعذّر ضغط الملفات.";}
+  finally{btn.disabled=false;}
 };
 const safeName=()=>(($("fn").value.trim().replace(/[\\/:*?"<>|]+/g,"-").replace(/\.pdf$/i,""))||"document");
 $("save").onclick=async()=>{
