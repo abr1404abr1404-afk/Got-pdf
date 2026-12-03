@@ -46,6 +46,25 @@ class PdfToDocxTests(unittest.TestCase):
         self.assertGreater(report["source_word_count"], 0)
 
 
+
+    def test_quality_report_detects_word_order_changes(self):
+        source_doc = pymupdf.open()
+        page = source_doc.new_page()
+        page.insert_text((72, 100), "alpha beta gamma delta", fontsize=12)
+        source = source_doc.tobytes()
+        source_doc.close()
+
+        output_doc = Document()
+        output_doc.add_paragraph("gamma delta alpha beta")
+        buffer = io.BytesIO()
+        output_doc.save(buffer)
+
+        report = analyze_pdf_docx_quality(source, buffer.getvalue())
+
+        self.assertEqual(report["text_coverage_percent"], 100.0)
+        self.assertEqual(report["text_precision_percent"], 100.0)
+        self.assertLess(report["text_order_similarity_percent"], 100.0)
+
     def test_quality_report_does_not_double_count_merged_table_cells(self):
         source_doc = pymupdf.open()
         page = source_doc.new_page()
