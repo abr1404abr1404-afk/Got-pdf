@@ -18,7 +18,14 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     const page = await context.newPage();
     page.setDefaultTimeout(60000);
     const pageErrors = [];
+    const browserDialogs = [];
     page.on("pageerror", error => pageErrors.push(error.message));
+    // The editor asks separately whether local PDF version history may be enabled.
+    // Accept that explicit test-only prompt so it cannot stall the save-flow audit.
+    page.on("dialog", async dialog => {
+      browserDialogs.push({ type: dialog.type(), message: dialog.message().slice(0, 180) });
+      await dialog.accept();
+    });
 
     // Observe listeners installed by the application without changing their behavior.
     await page.addInitScript(() => {
@@ -40,6 +47,9 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     await page.locator("#hybrid-tab-smart").click();
     await page.locator("#file").setInputFiles(fixture);
     await page.locator(".wrap").first().waitFor({ state: "visible", timeout: 90000 });
+    // The workspace shell is visible before asynchronous PDF parsing/rendering completes.
+    // Do not audit or click Save until the editor has enabled it for the loaded document.
+    await page.locator("#save:not([disabled])").waitFor({ state: "visible", timeout: 90000 });
 
     const audit = await page.evaluate(() => {
       const buttons = [...document.querySelectorAll("button")];
@@ -126,8 +136,26 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     // The editor intentionally presents a "ready to save" sheet in a normal browser.
     // The host downloads plugin is available only inside the ChatGPT app, so CI must
     // verify the actual Blob URL exposed by the sheet instead of waiting for a download event.
+    const saveButtonState = await page.locator("#save").evaluate(button => ({
+      disabled: button.disabled,
+      label: (button.innerText || "").trim()
+    }));
+    if (saveButtonState.disabled) throw new Error("Save remained disabled after the PDF was loaded.");
     await page.locator("#save").click();
-    await page.locator("#rdm.on").waitFor({ state: "visible" });
+    // PDF assembly may take longer on the multi-page real fixture; wait for the
+    // actual ready sheet and include editor diagnostics if it never appears.
+    try {
+      await page.locator("#rdm.on").waitFor({ state: "visible", timeout: 90000 });
+    } catch (error) {
+      const diagnostics = await page.evaluate(() => ({
+        saveDisabled: document.querySelector("#save")?.disabled ?? null,
+        readyClass: document.querySelector("#rdm")?.className ?? null,
+        toast: document.querySelector("#toast")?.innerText ?? "",
+        pageCount: document.querySelectorAll(".page").length
+      }));
+      throw new Error("Save-ready sheet did not appear. Diagnostics: " +
+        JSON.stringify({ diagnostics, pageErrors, browserDialogs }) + ". " + error.message);
+    }
     const imagePdfArray = await page.evaluate(async () => {
       const link = document.querySelector("#rdd");
       if (!link?.href?.startsWith("blob:")) throw new Error("The save sheet did not expose a PDF Blob URL.");
@@ -168,7 +196,9 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
         unique_ids: true
       },
       reversible_interactions: interactions,
-      browser_errors: pageErrors
+      browser_errors: pageErrors,
+      browser_dialogs: browserDialogs,
+      save_button_state: saveButtonState
     };
     fs.writeFileSync("button-audit-results.json", JSON.stringify(report, null, 2));
     console.log(JSON.stringify(report, null, 2));
