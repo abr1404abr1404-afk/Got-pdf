@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, "fix/**", "chore/**", "feature/**"]
+    branches: [main, "fix/**", "chore/**", "feature/**", "work/**"]
 
 jobs:
   syntax-and-ocr-order:
