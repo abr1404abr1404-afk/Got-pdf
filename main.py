@@ -1080,7 +1080,6 @@ def _tesseract(image: np.ndarray, language: str, page_segmentation: int = 6, tim
                     words.append((x, y, w, h, conf, word))
             if not words:
                 continue
-            rtl = any("\u0600" <= ch <= "\u06ff" for item in words for ch in item[5])
             words = _order_ocr_words(words)
             x0 = min(z[0] for z in words)
             y0 = min(z[1] for z in words)
