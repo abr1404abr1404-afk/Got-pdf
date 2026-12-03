@@ -28,9 +28,14 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-page
             confidence: 0.98,
             // Simulate the Arabic recognizer's visual-order output. The adapter
             // must restore logical Unicode order without breaking graphemes.
+            // Recognition items are returned left-to-right. Arabic glyphs
+            // inside each crop are in visual order; the adapter must restore
+            // both the word sequence and each word's logical character order.
             lines: [[
-              { text: "يبرعلا PaddleOCR كرحم رابتخا", confidence: 0.98,
-                box: { x: 24, y: 30, width: 420, height: 48 } }
+              { text: "يبرعلا", confidence: 0.98, box: { x: 24, y: 30, width: 90, height: 48 } },
+              { text: "PaddleOCR", confidence: 0.98, box: { x: 130, y: 30, width: 110, height: 48 } },
+              { text: "كرحم", confidence: 0.98, box: { x: 260, y: 30, width: 90, height: 48 } },
+              { text: "رابتخا", confidence: 0.98, box: { x: 370, y: 30, width: 90, height: 48 } }
             ]]
           })
         };
