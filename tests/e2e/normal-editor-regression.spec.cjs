@@ -37,7 +37,13 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     await toolbar.waitFor({ state: "visible" });
     await toolbar.getByRole("button", { name: "خط عريض" }).click();
     await toolbar.getByRole("button", { name: "تكبير الخط" }).click();
-    await toolbar.locator('input[type="color"][aria-label="لون النص"]').fill("#c62828");
+    // Native color inputs are visually hidden behind the toolbar's styled swatch.
+    // Set the control value and dispatch the same browser events a color picker emits.
+    await toolbar.locator('input[type="color"][aria-label="لون النص"]').evaluate(input => {
+      input.value = "#c62828";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
 
     const styled = await overlay.evaluate(el => ({
       text: el.querySelector(".t")?.innerText || "",
