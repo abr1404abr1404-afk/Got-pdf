@@ -1,7 +1,7 @@
 name: Real Arabic OCR browser end-to-end
 on:
   push:
-    branches: [main, "feature/**"]
+    branches: [main, "feature/**", "work/**"]
     paths:
       - "index.html"
       - "main.py"
