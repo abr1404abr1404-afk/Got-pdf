@@ -47,8 +47,10 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     await page.locator("#hybrid-tab-smart").click();
     await page.locator("#file").setInputFiles(fixture);
     await page.locator(".wrap").first().waitFor({ state: "visible", timeout: 90000 });
-    // The workspace shell is visible before asynchronous PDF parsing/rendering completes.
-    // Do not audit or click Save until the editor has enabled it for the loaded document.
+    // Save is intentionally hidden outside the File tab. Switch to that tab only
+    // after the document has loaded, then wait for the save control to be enabled.
+    await page.locator("#hybrid-tab-file").click();
+    await page.locator("#save").waitFor({ state: "visible", timeout: 30000 });
     await page.locator("#save:not([disabled])").waitFor({ state: "visible", timeout: 90000 });
 
     const audit = await page.evaluate(() => {
