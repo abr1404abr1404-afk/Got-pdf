@@ -67,10 +67,10 @@ class ReadingOrderTests(unittest.TestCase):
         )
 
     def test_unicode_arabic_extended_letters_are_rtl(self):
-        rows = [row("\\u08a1", 10, 10, 40, 30), row("\\u08a0", 50, 10, 80, 30)]
+        rows = [row(chr(0x08A1), 10, 10, 40, 30), row(chr(0x08A0), 50, 10, 80, 30)]
         self.assertEqual(
             [item["text"] for item in reading_order(rows)],
-            ["\\u08a0", "\\u08a1"],
+            [chr(0x08A0), chr(0x08A1)],
         )
 
     def test_line_edges_determine_arabic_base_direction_when_latin_is_longer(self):
