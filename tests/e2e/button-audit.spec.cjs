@@ -20,11 +20,11 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     const pageErrors = [];
     const browserDialogs = [];
     page.on("pageerror", error => pageErrors.push(error.message));
-    // The editor asks separately whether local PDF version history may be enabled.
-    // Accept that explicit test-only prompt so it cannot stall the save-flow audit.
+    // Keep optional local version history disabled in this browser audit. This avoids
+    // coupling the save-flow test to IndexedDB persistence and respects the opt-in default.
     page.on("dialog", async dialog => {
       browserDialogs.push({ type: dialog.type(), message: dialog.message().slice(0, 180) });
-      await dialog.accept();
+      await dialog.dismiss();
     });
 
     // Observe listeners installed by the application without changing their behavior.
@@ -153,7 +153,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
         saveDisabled: document.querySelector("#save")?.disabled ?? null,
         readyClass: document.querySelector("#rdm")?.className ?? null,
         toast: document.querySelector("#toast")?.innerText ?? "",
-        pageCount: document.querySelectorAll(".page").length
+        pageCount: document.querySelectorAll(".wrap").length
       }));
       throw new Error("Save-ready sheet did not appear. Diagnostics: " +
         JSON.stringify({ diagnostics, pageErrors, browserDialogs }) + ". " + error.message);
