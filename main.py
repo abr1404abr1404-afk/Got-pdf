@@ -1081,7 +1081,7 @@ def _tesseract(image: np.ndarray, language: str, page_segmentation: int = 6, tim
             if not words:
                 continue
             rtl = any("\u0600" <= ch <= "\u06ff" for item in words for ch in item[5])
-            words.sort(key=lambda z: z[0], reverse=rtl)
+            words = _order_ocr_words(words)
             x0 = min(z[0] for z in words)
             y0 = min(z[1] for z in words)
             x1 = max(z[0] + z[2] for z in words)
@@ -1393,6 +1393,11 @@ def _bidi_order(items: list, text_getter, x_getter) -> list:
     for run_direction, run_items in runs:
         result.extend(reversed(run_items) if run_direction == "rtl" else run_items)
     return result
+
+
+def _order_ocr_words(words: list[tuple]) -> list[tuple]:
+    """Keep Latin and numeric runs left-to-right inside an RTL OCR line."""
+    return _bidi_order(words, lambda item: item[5], lambda item: item[0])
 
 
 def _reading_order(rows: list[dict], _detect_columns: bool = True) -> list[dict]:
