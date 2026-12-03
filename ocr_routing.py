@@ -77,8 +77,14 @@ def classify_page_features(features: dict[str, Any]) -> dict[str, Any]:
             "column_gutter": round(column_gutter, 3),
         },
         "handwriting_detected": False,
-        "handwriting_note": "لا يمكن تأكيد الخط اليدوي من هذه المؤشرات وحدها؛ تُستخدم المعالجة الاحتياطية عند انخفاض الثقة.",
+        "preserve_strokes": strategy_preserves_strokes(strategy),
+        "handwriting_note": "لا يمكن تأكيد الخط اليدوي من هذه المؤشرات وحدها؛ تُستخدم المعالجة المحافظة على تفاصيل الحبر عند انخفاض الثقة.",
     }
+
+
+def strategy_preserves_strokes(strategy: str) -> bool:
+    """Avoid destructive thresholding on sparse/decorative or poor-quality pages."""
+    return str(strategy or "").strip().lower() in {"sparse_text", "enhanced_sparse"}
 
 
 def choose_available_engines(

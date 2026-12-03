@@ -1,6 +1,6 @@
 import unittest
 
-from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter
+from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, strategy_preserves_strokes
 
 
 class PageRoutingTests(unittest.TestCase):
@@ -82,6 +82,29 @@ class PageRoutingTests(unittest.TestCase):
             "ink_ratio": 0.02, "component_count": 40, "column_gutter": 0.1,
         })
         self.assertFalse(profile["handwriting_detected"])
+
+    def test_sparse_decorative_pages_preserve_thin_strokes(self):
+        profile = classify_page_features({
+            "width": 1200, "height": 1600, "contrast": 60,
+            "ink_ratio": 0.018, "component_count": 55, "column_gutter": 0.1,
+        })
+        self.assertTrue(profile["preserve_strokes"])
+        self.assertTrue(strategy_preserves_strokes(profile["strategy"]))
+
+    def test_dense_printed_pages_keep_threshold_recovery(self):
+        profile = classify_page_features({
+            "width": 1200, "height": 1600, "contrast": 72,
+            "ink_ratio": 0.12, "component_count": 1200, "column_gutter": 0.2,
+        })
+        self.assertFalse(profile["preserve_strokes"])
+        self.assertFalse(strategy_preserves_strokes(profile["strategy"]))
+
+    def test_low_quality_pages_preserve_strokes_instead_of_binarizing(self):
+        profile = classify_page_features({
+            "width": 1000, "height": 1400, "contrast": 18,
+            "ink_ratio": 0.08, "component_count": 400, "column_gutter": 0.1,
+        })
+        self.assertTrue(profile["preserve_strokes"])
 
 
 if __name__ == "__main__":

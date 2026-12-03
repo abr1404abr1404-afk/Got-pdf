@@ -278,10 +278,10 @@ class OcrModeTests(unittest.TestCase):
             "PADDLE_OCR_OPT_IN": True,
             "importlib": type("ImportlibStub", (), {"util": type("UtilStub", (), {"find_spec": staticmethod(lambda name: True)})()})(),
             "_preprocess": lambda image: image,
-            "_ocr_page_routing": lambda image, available: {"engine_plan": {"candidates": ["paddleocr", "tesseract"] if available else ["tesseract"]}, "tesseract_psm": 11},
+            "_ocr_page_routing": lambda image, available: {"engine_plan": {"candidates": ["paddleocr", "tesseract"] if available else ["tesseract"]}, "tesseract_psm": 11, "preserve_strokes": True},
             "cv2": type("CV2Stub", (), {"COLOR_BGR2GRAY": 1, "COLOR_GRAY2BGR": 2, "ADAPTIVE_THRESH_GAUSSIAN_C": 3, "THRESH_BINARY": 4, "THRESH_OTSU": 5, "THRESH_BINARY_INV": 6, "cvtColor": staticmethod(lambda image, code: image), "adaptiveThreshold": staticmethod(lambda image, *args: image), "threshold": staticmethod(lambda image, *args: (0, image))})(),
             "_paddle": lambda image, language: (calls.append("paddle") or [], None),
-            "_tesseract": lambda image, language, psm=11: (calls.append("tesseract") or [], None),
+            "_tesseract": lambda image, language, psm=11, **kwargs: (calls.append(("tesseract", kwargs.get("preserve_strokes"))) or [], None),
             "_dedupe": lambda rows: rows,
             "_reading_order": lambda rows: rows,
             "analyze_layout": lambda rows, width, height: {"lines": rows},
@@ -306,13 +306,13 @@ class OcrModeTests(unittest.TestCase):
         return calls
 
     def test_hybrid_runs_both_engines(self):
-        self.assertEqual(self.run_mode("hybrid"), ["paddle", "tesseract", "tesseract"])
+        self.assertEqual(self.run_mode("hybrid"), ["paddle", ("tesseract", True)])
 
     def test_paddle_mode_skips_tesseract(self):
         self.assertEqual(self.run_mode("paddleocr"), ["paddle"])
 
     def test_tesseract_mode_skips_paddle(self):
-        self.assertEqual(self.run_mode("tesseract"), ["tesseract", "tesseract"])
+        self.assertEqual(self.run_mode("tesseract"), [("tesseract", True)])
 
 
 

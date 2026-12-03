@@ -1047,7 +1047,7 @@ def _lang_pair(language: str) -> tuple[str, str]:
     return "ara+eng", "ar"
 
 
-def _tesseract(image: np.ndarray, language: str, page_segmentation: int = 6, timeout_override: int | None = None) -> tuple[list[dict], str | None]:
+def _tesseract(image: np.ndarray, language: str, page_segmentation: int = 6, timeout_override: int | None = None, preserve_strokes: bool = False) -> tuple[list[dict], str | None]:
     tess_lang, _ = _lang_pair(language)
 
     def recognize(source: np.ndarray, psm: int, timeout: int) -> list[dict]:
@@ -1116,41 +1116,44 @@ def _tesseract(image: np.ndarray, language: str, page_segmentation: int = 6, tim
         rows = []
         first_error = exc
 
-    # Arabic dots and thin calligraphic strokes are easily lost by a single
-    # grayscale pass. Try two bounded binarization variants only when the
-    # primary result is empty or low-confidence, then keep the best-scoring
-    # result. All variants retain the same pixel dimensions and source boxes.
-    try:
-        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
-        variants = []
-        _, otsu = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-        variants.append(cv2.cvtColor(otsu, cv2.COLOR_GRAY2BGR))
-        if min(gray.shape[:2]) >= 31:
-            adaptive = cv2.adaptiveThreshold(
-                gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
-                cv2.THRESH_BINARY, 31, 11
-            )
-            variants.append(cv2.cvtColor(adaptive, cv2.COLOR_GRAY2BGR))
-        candidates = [(quality(rows), rows)] if rows else []
-        for variant_index, variant in enumerate(variants):
-            try:
-                candidate = recognize(
-                    variant, 6 if variant_index == 0 else 11,
-                    min(TESSERACT_RETRY_TIMEOUT_SECONDS, 10)
+    # Binarization can erase Arabic dots and thin calligraphic strokes. Keep
+    # sparse/decorative and low-quality pages on the original grayscale path;
+    # dense printed pages retain the bounded Otsu/adaptive recovery below.
+    if preserve_strokes:
+        if rows:
+            return rows, None
+    else:
+        try:
+            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+            variants = []
+            _, otsu = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+            variants.append(cv2.cvtColor(otsu, cv2.COLOR_GRAY2BGR))
+            if min(gray.shape[:2]) >= 31:
+                adaptive = cv2.adaptiveThreshold(
+                    gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                    cv2.THRESH_BINARY, 31, 11
                 )
-                if candidate:
-                    candidates.append((quality(candidate), candidate))
-            except Exception:
-                continue
-        if candidates:
-            best_score, best_rows = max(candidates, key=lambda item: item[0])
-            if best_rows and (not rows or best_score > quality(rows)):
-                return best_rows, None
-        if rows:
-            return rows, None
-    except Exception:
-        if rows:
-            return rows, None
+                variants.append(cv2.cvtColor(adaptive, cv2.COLOR_GRAY2BGR))
+            candidates = [(quality(rows), rows)] if rows else []
+            for variant_index, variant in enumerate(variants):
+                try:
+                    candidate = recognize(
+                        variant, 6 if variant_index == 0 else 11,
+                        min(TESSERACT_RETRY_TIMEOUT_SECONDS, 10)
+                    )
+                    if candidate:
+                        candidates.append((quality(candidate), candidate))
+                except Exception:
+                    continue
+            if candidates:
+                best_score, best_rows = max(candidates, key=lambda item: item[0])
+                if best_rows and (not rows or best_score > quality(rows)):
+                    return best_rows, None
+            if rows:
+                return rows, None
+        except Exception:
+            if rows:
+                return rows, None
 
     # Bounded recovery for sparse layouts and low-CPU hosts: retry once on a
     # smaller image using PSM 11. Restore the original image coordinates so
@@ -1179,7 +1182,7 @@ def _tesseract(image: np.ndarray, language: str, page_segmentation: int = 6, tim
         return [], f"{first_error}; reduced-resolution retry failed: {retry_error}"
 
 
-def _tesseract_tiled(image: np.ndarray, language: str, tile_count: int = 3) -> tuple[list[dict], str | None]:
+def _tesseract_tiled(image: np.ndarray, language: str, tile_count: int = 3, preserve_strokes: bool = False) -> tuple[list[dict], str | None]:
     """Recover small text in tall screenshots using bounded overlapping OCR regions."""
     height, width = image.shape[:2]
     if width < 240 or height / max(1, width) < 1.35 or tile_count < 2:
@@ -1200,7 +1203,7 @@ def _tesseract_tiled(image: np.ndarray, language: str, tile_count: int = 3) -> t
             tile = cv2.resize(tile, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
         else:
             scale = 1.0
-        recognized, error = _tesseract(tile, language, 11, timeout_override=8)
+        recognized, error = _tesseract(tile, language, 11, timeout_override=8, preserve_strokes=preserve_strokes)
         if error:
             errors.append(error)
         inverse = 1.0 / scale
@@ -1779,6 +1782,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         mode = requested
     paddle_ready = _paddle_runtime_available()
     routing = _ocr_page_routing(prepared, bool(paddle_ready or PADDLEOCR_REMOTE_URL))
+    preserve_strokes = bool(routing.get("preserve_strokes"))
     optional_route = routing.get("strategy") in {"enhanced_sparse", "sparse_text", "layout_aware"}
     optional_all_pages = bool(globals().get("OPTIONAL_OCR_ALL_PAGES", False))
     optional_route = optional_route or optional_all_pages
@@ -1811,14 +1815,14 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     # always run the independent Tesseract pass and merge geometrically-overlapping
     # results. Explicit Paddle-only mode remains available for constrained setups.
     if mode in {"hybrid", "tesseract"}:
-        tess_rows, first_error = _tesseract(prepared, language, int(routing.get("tesseract_psm", 11)))
+        tess_rows, first_error = _tesseract(prepared, language, int(routing.get("tesseract_psm", 11)), preserve_strokes=preserve_strokes)
         tess_errors: list[str] = [first_error] if first_error else []
         average_confidence = (
             sum(float(row.get("confidence", 0)) for row in tess_rows) / len(tess_rows)
             if tess_rows else 0.0
         )
         timed_out = bool(first_error and "timeout" in first_error.lower())
-        if not timed_out and (not tess_rows or average_confidence < 48.0):
+        if not preserve_strokes and not timed_out and (not tess_rows or average_confidence < 48.0):
             gray = cv2.cvtColor(prepared, cv2.COLOR_BGR2GRAY)
             adaptive = cv2.adaptiveThreshold(
                 gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 11
@@ -1861,7 +1865,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         )
         tiled_error = None
         if not timed_out and height / max(1, width) >= 1.35 and (final_confidence < 82.0 or focus_offset is not None):
-            tiled_rows, tiled_error = _tesseract_tiled(prepared, language)
+            tiled_rows, tiled_error = _tesseract_tiled(prepared, language, preserve_strokes=preserve_strokes)
             if tiled_rows:
                 tess_rows = _dedupe_tiled(tess_rows + tiled_rows)
         if tiled_error:
@@ -1911,7 +1915,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     quality_retry = {"attempted": False, "accepted": False, "reason": "not_needed"}
     # One bounded alternate-threshold pass only when the first result is weak.
     # Never retry a timed-out page or explicit Paddle-only request.
-    if mode in {"hybrid", "tesseract"} and should_retry_ocr_quality(
+    if mode in {"hybrid", "tesseract"} and not preserve_strokes and should_retry_ocr_quality(
         quality_assessment, timed_out=bool(tess_error and "timeout" in tess_error.lower())
     ):
         quality_retry = {"attempted": True, "accepted": False, "reason": "quality_warning"}
