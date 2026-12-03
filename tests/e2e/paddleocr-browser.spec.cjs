@@ -29,7 +29,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-page
             // Simulate the Arabic recognizer's visual-order output. The adapter
             // must restore logical Unicode order without breaking graphemes.
             lines: [[
-              { text: "يبرعلا ROCOelddaP كرحم رابتخا", confidence: 0.98,
+              { text: "يبرعلا PaddleOCR كرحم رابتخا", confidence: 0.98,
                 box: { x: 24, y: 30, width: 420, height: 48 } }
             ]]
           })
