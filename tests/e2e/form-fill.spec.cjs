@@ -76,7 +76,16 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
     // Normal browser mode exposes the generated PDF through the save sheet.
     // The host-only downloads bridge is not present in the CI browser.
     await page.locator("#save").click();
-    await page.locator("#rdm.on").waitFor({ state: "visible" });
+    await page.waitForFunction(() => {
+      const modal = document.querySelector("#rdm");
+      const message = document.querySelector("#toast")?.textContent || "";
+      return modal?.classList.contains("on") || /تعذّر|خطأ|فشل/.test(message);
+    }, null, { timeout: 90000 });
+    const saveState = await page.evaluate(() => ({
+      modalVisible: !!document.querySelector("#rdm")?.classList.contains("on"),
+      toast: document.querySelector("#toast")?.textContent || ""
+    }));
+    if (!saveState.modalVisible) throw new Error("PDF save preparation failed: " + saveState.toast);
     const savedName = await page.locator("#rdd").getAttribute("download");
     const savedArray = await page.evaluate(async () => {
       const link = document.querySelector("#rdd");
