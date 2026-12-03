@@ -18,6 +18,11 @@ on:
       - "tests/e2e/**"
       - "tests/e2e/infographic-ocr.spec.cjs"
       - ".github/workflows/real-arabic-ocr-browser.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "tests/e2e/**"
+      - ".github/workflows/real-arabic-ocr-browser.yml"
   workflow_dispatch:
 permissions:
   contents: read
