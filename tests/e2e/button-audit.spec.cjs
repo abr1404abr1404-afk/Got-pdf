@@ -8,7 +8,13 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      // Force the mobile save sheet instead of the ChatGPT-only desktop downloads bridge.
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+      hasTouch: true,
+      acceptDownloads: true
+    });
     const page = await context.newPage();
     page.setDefaultTimeout(60000);
     const pageErrors = [];
