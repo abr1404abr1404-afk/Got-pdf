@@ -145,6 +145,38 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     }, "open local PDF search");
     await page.locator("#pdfSearchClose").click();
 
+    // First isolate the native PDF assembly path without overlays. If this stalls,
+    // the cause is the source-page copy/export path rather than image embedding.
+    const baselineSelected = await page.evaluate(() => {
+      if (!Array.isArray(pages) || !pages.length) throw new Error("The loaded PDF pages are unavailable.");
+      pages.forEach((item, index) => { item.sel = index === 0; });
+      return pages.filter(item => item.sel).length;
+    });
+    if (baselineSelected !== 1) throw new Error("Could not select one page for the baseline export.");
+    await page.locator("#hybrid-tab-file").click();
+    await page.locator("#save").click();
+    try {
+      await page.locator("#rdm.on").waitFor({ state: "visible", timeout: 90000 });
+    } catch (error) {
+      const diagnostics = await page.evaluate(() => ({
+        readyClass: document.querySelector("#rdm")?.className ?? null,
+        toast: document.querySelector("#toast")?.innerText ?? "",
+        pageCount: document.querySelectorAll(".wrap").length,
+        toastHistory: window.__gotPdfToastHistory || []
+      }));
+      throw new Error("Baseline PDF export (without image overlays) stalled. Diagnostics: " +
+        JSON.stringify({ diagnostics, pageErrors, browserDialogs }) + ". " + error.message);
+    }
+    const baselinePdfValid = await page.evaluate(async () => {
+      const link = document.querySelector("#rdd");
+      if (!link?.href?.startsWith("blob:")) return false;
+      const response = await fetch(link.href);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      return response.ok && new TextDecoder().decode(bytes.slice(0, 5)) === "%PDF-";
+    });
+    if (!baselinePdfValid) throw new Error("Baseline export did not produce a valid PDF Blob.");
+    await page.locator("#rdx").click();
+
     // Add a real page image and verify that it survives a complete PDF download.
     await page.locator("#hybrid-tab-edit").click();
     await page.locator("#img").setInputFiles(path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-page1-save-test.png"));
