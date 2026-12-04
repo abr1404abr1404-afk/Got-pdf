@@ -236,3 +236,38 @@ Workflow evidence:
 - PaddleOCR worker contract CI: `47413306698`
 - PaddleOCR container smoke test: `47413307080`
 
+
+
+## Independent repeat on 2026-12-04 (runs 47442694603 and 47442694723)
+
+Both independent jobs completed successfully on the same five paired Muharaf
+handwriting images, the same Dubai Government legal PDF page, and the same
+public NOD scanned TIFF. The jobs establish that the engines ran and produced
+outputs; the paired handwriting references establish CER only for those five
+handwriting samples. The NOD TIFF has no verified transcription in this
+benchmark, so its output cannot be scored for accuracy.
+
+| Engine | Mean CER, five handwriting pages | Per-page CER | Mean handwriting latency |
+|---|---:|---|---:|
+| PaddleOCR PP-OCRv5 Arabic 3.7.0 | 47.63% | 53.87%, 34.16%, 49.37%, 54.89%, 45.86% | 19.14 s |
+| EasyOCR 1.7.2 | 57.07% | 52.20%, 53.43%, 67.93%, 57.10%, 54.67% | 32.34 s |
+| Tesseract baseline in Paddle run | 85.22% | 88.92%, 78.54%, 86.08%, 92.11%, 80.45% | about 1.68 s |
+| Tesseract baseline in EasyOCR run | 87.05% | 85.89%, 85.55%, 90.72%, 87.70%, 85.39% | about 2.23 s |
+
+On the printed Dubai legal PDF page, PaddleOCR measured 21.78% CER at 24.02 s,
+while its Tesseract comparison measured 20.77% at 1.56 s. EasyOCR measured
+19.27% at 46.99 s; its Tesseract PSM 11 and PSM 6 comparisons measured 19.13%
+and 19.41%, respectively. These one-page values do not establish a universal
+ranking, but they provide no evidence that the heavier engines should replace
+Tesseract for clean printed legal text.
+
+The handwriting repeat confirms PaddleOCR as the best of these three tested
+candidates on this small paired set, but 47.63% CER remains far too high for
+unreviewed transcription. EasyOCR is both less accurate and slower in this
+repeat. Keep Tesseract as the fast printed-text baseline; keep PaddleOCR
+optional and require user review for handwriting. Do not describe either
+specialist engine as solving handwriting recognition.
+
+The real NOD TIFF was processed successfully by both jobs, but its lack of
+ground-truth text means it is an execution test only. Do not infer accuracy
+from returned character counts, confidence values, or visual plausibility.
