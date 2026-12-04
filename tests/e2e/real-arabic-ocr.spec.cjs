@@ -119,6 +119,7 @@ const failures = [];
     }));
     if(shaping.direction!=="rtl"||shaping.textAlign!=="right"||shaping.unicodeBidi==="normal")
       throw new Error("Arabic OCR replacement is not explicitly RTL-shaped: "+JSON.stringify(shaping));
+    await imageOverlay.getByRole("button", {name:"تعديل النص"}).click();
     await overlayText.fill("اختبار استبدال النص العربي مع الحفاظ على اتجاه الكتابة والتنسيق");
     const after=await imageOverlay.evaluate(el=>({
       width:el.getBoundingClientRect().width,
