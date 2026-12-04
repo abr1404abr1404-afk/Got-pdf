@@ -50,8 +50,11 @@ jobs:
           print("PaddleOCR worker health contract passed")
           PY
           python - <<'PY'
-          from PIL import Image
-          Image.new("RGB", (24, 24), "white").save("auth-smoke.png")
+          import base64
+          # A tiny valid 1x1 PNG; use stdlib so the host runner needs no Pillow.
+          png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pV8AAAAASUVORK5CYII="
+          with open("auth-smoke.png", "wb") as stream:
+              stream.write(base64.b64decode(png))
           PY
           code=$(curl --silent --output unauthorized.json --write-out "%{http_code}" \
             -F "file=@auth-smoke.png" http://127.0.0.1:18080/api/ocr/image)
