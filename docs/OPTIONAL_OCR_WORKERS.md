@@ -16,6 +16,8 @@ enhanced scans, sparse/decorative text, and complex layouts.
 
 ## Render environment variables
 
+- PADDLEOCR_REMOTE_URL: HTTPS origin for the PP-OCRv5 Arabic worker.
+- PADDLEOCR_REMOTE_API_KEY: bearer token for PaddleOCR (secret).
 - SURYA_OCR_URL: HTTPS origin for the Surya worker.
 - SURYA_OCR_API_KEY: bearer token for Surya (secret).
 - EASYOCR_OCR_URL: HTTPS origin for the EasyOCR worker.
