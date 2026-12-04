@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 RUN python -m pip install --upgrade pip && \
-    python -m pip install fastapi uvicorn python-multipart pillow numpy \
+    python -m pip install fastapi==0.115.12 'uvicorn>=0.30,<1' 'python-multipart>=0.0.9' 'pillow>=10.3' 'numpy>=1.26,<2' \
       paddlepaddle==3.2.2 paddleocr==3.7.0
 
 COPY services/ocr-worker/app.py ./app.py
