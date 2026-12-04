@@ -133,3 +133,54 @@ Expand to more writers, handwriting styles, image quality levels, and verified
 transcriptions before considering automatic routing or a production quality
 claim. Benchmark reports are produced by workflows
 `47342961521` (PaddleOCR) and `47342763311` (EasyOCR).
+
+
+## Re-run on 2026-12-04: five paired handwriting pages and real scans
+
+The latest live runs are `47347211283` (PaddleOCR) and `47347211039`
+(EasyOCR). Both downloaded five images with paired handwritten Arabic
+transcriptions from the same Muharaf dataset. The source pages and references
+match, but each script uses its own bounded resize and line reconstruction, so
+cross-engine differences are directional rather than a perfectly identical
+preprocessing experiment.
+
+| Engine | Mean CER on 5 handwriting pages | Mean OCR latency | Printed Dubai PDF page CER |
+|---|---:|---:|---:|
+| PaddleOCR PP-OCRv5 Arabic | 47.63% | 25.59 s | 21.78% |
+| EasyOCR 1.7.2 | 57.07% | 16.51 s | 19.27% |
+| Tesseract PSM 6 baseline in Paddle run | 85.22% | 1.56 s | 20.77% |
+| Tesseract PSM 6 baseline in EasyOCR run | 87.05% | 1.81 s | 19.41% |
+
+On the five handwritten pages, PaddleOCR is the strongest candidate in this
+small sample, with EasyOCR second and Tesseract substantially worse. However,
+PaddleOCR takes roughly 16 times as long as its Tesseract baseline and still
+has nearly one character error in two. That is not suitable for unattended
+handwriting transcription. On the printed legal page, PaddleOCR does not beat
+Tesseract; EasyOCR is effectively tied and slightly worse in its own run.
+Keep Tesseract as the fast printed-page default and keep PaddleOCR as an
+optional, human-reviewed candidate for difficult pages only.
+
+The same live runs also exercised an authentic NOD scanned TIFF without
+verified transcription. Those outputs demonstrate that all three engines
+execute on a real scan, but they cannot establish accuracy. Do not rank their
+scan outputs by character count, line count, or confidence.
+
+The browser E2E run `47347211056` passed real PDF and image OCR, infographic
+text edit/save, the exact `المجلس` RTL regression, mobile zoom and floating
+toolbar, and PDF-to-Word export paths. Its measured CER was 16.83% for the
+public Dubai PDF and 19.27% for its raster image counterpart, both marked
+`needs_review`. The handwritten browser sample remained poor at 80.42% CER;
+edit persistence passed, but handwriting recognition is not solved.
+
+PDF-to-Word results from the same run:
+- Native hybrid full-document export: 16/16 pages, 100% text coverage and
+  precision, 1.39% reading-sequence CER, with the expected source page size.
+- `pdf2docx` formatted export: quality warning; 98.65% text coverage,
+  99.32% precision, 73.9% text-order similarity, 39.61% reading-sequence CER.
+- Scanned OCR-to-DOCX: quality warning; 19.99% reading-sequence CER and
+  reading order not preserved.
+- Plain text-to-DOCX export completed successfully with editable RTL text.
+
+These are measured outcomes on the stated fixtures, not blanket quality
+guarantees. Keep warning labels and human review for low-quality OCR and
+reconstructed DOCX output.
