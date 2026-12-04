@@ -37,7 +37,7 @@ class DocumentLayoutTests(unittest.TestCase):
 
     def test_arabic_presentation_forms_are_detected_as_rtl(self):
         result = analyze_layout([
-            line("\\ufefb اختبار", [20, 10, 180, 35]),
+            line(chr(0xFEFB) + " اختبار", [20, 10, 180, 35]),
         ], 200, 200)
         self.assertEqual(result["direction"], "rtl")
 
