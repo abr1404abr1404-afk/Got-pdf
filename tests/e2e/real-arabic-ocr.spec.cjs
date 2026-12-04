@@ -101,7 +101,7 @@ const failures = [];
     // heading or a page number. Advance through detections until an Arabic line
     // is selected; never judge Arabic shaping from a non-Arabic first line.
     for(let attempt=0;attempt<20&&await detections.count();attempt++){
-      await detections.first().click();
+      await detections.first().evaluate(el=>el.click());
       arabicOverlayIndex=await imageOverlays.evaluateAll(els=>els.findIndex(el=>/[\\u0600-\\u06ff\\u0750-\\u077f\\u08a0-\\u08ff]/.test(el.querySelector(".t")?.textContent||"")));
       if(arabicOverlayIndex>=0)break;
     }
