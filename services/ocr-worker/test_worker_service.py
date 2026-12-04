@@ -1,6 +1,9 @@
+import io
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
+
+from fastapi.testclient import TestClient
 
 from PIL import Image
 import app
@@ -24,6 +27,29 @@ class FakeSuryaPredictor:
         return [SimpleNamespace(blocks=[block])]
 
 class WorkerServiceTests(unittest.TestCase):
+    def test_worker_rejects_missing_and_wrong_bearer_credentials(self):
+        image = io.BytesIO()
+        Image.new("RGB", (12, 12), "white").save(image, format="PNG")
+        payload = {"file": ("page.png", image.getvalue(), "image/png")}
+        with patch.object(app, "API_KEY", "worker-test-secret"):
+            client = TestClient(app.app)
+            self.assertEqual(client.post("/api/ocr/image", files=payload).status_code, 401)
+            self.assertEqual(
+                client.post(
+                    "/api/ocr/image", files=payload,
+                    headers={"Authorization": "Bearer incorrect"},
+                ).status_code,
+                401,
+            )
+
+    def test_worker_health_reports_engine_and_auth_configuration(self):
+        with patch.object(app, "ENGINE", "paddleocr"), patch.object(app, "API_KEY", "worker-test-secret"):
+            response = TestClient(app.app).get("/api/health")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["engine"], "paddleocr")
+        self.assertTrue(response.json()["authenticated"])
+        self.assertFalse(response.json()["model_loaded"])
+
     def test_easyocr_output_matches_gotpdf_contract(self):
         rows = app._easyocr(Image.new("RGB", (100, 40), "white"), FakeEasyReader())
         self.assertEqual(rows[0]["text"], "المجلس")
