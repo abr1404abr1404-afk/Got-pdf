@@ -69,3 +69,30 @@ CI now runs `tests/e2e/layout_matrix.py` in addition to the public Arabic legal-
 For one-page round-trips, the test rasterizes source and output at the same nominal scale and records normalized mean absolute pixel error plus the percentage of pixels within 24 grayscale levels. If page counts differ, visual comparison is marked not comparable rather than forcing a misleading score. When raster dimensions differ, the output is resized to source dimensions for diagnostic comparison; this is not SSIM and is not proof of layout equivalence. The matrix is synthetic and isolates layout classes; it complements, rather than replaces, the real Arabic source PDF. Its measurements must not be presented as Microsoft Word rendering fidelity.
 
 The native simple-page route remains opt-in and disabled by default. The matrix currently evaluates the public API's production route; the results are used to identify layout regressions before any route-selection policy is widened.
+
+## Live Arabic export rerun — 4 December 2026
+
+The completed real-browser and Python/API workflows exercised the export paths on a public 16-page Arabic legal PDF and a separate scanned Arabic page. The results below are diagnostics for these fixtures only.
+
+| Path / fixture | Text coverage | Text precision | Reading-sequence CER | Reading order | Result |
+|---|---:|---:|---:|---|---|
+| Full 16-page native-hybrid experiment | 100.00% | 100.00% | 1.39% | Preserved | Passed experimental gate |
+| Formatted one-page Arabic legal PDF candidate | 100.00% | 100.00% | 9.17% | Preserved; 94.93% order similarity | Quality warning |
+| Scanned-page OCR-to-DOCX | Not independently measurable from source text layer | Not independently measurable | 19.99% against paired PDF text reference | Not preserved | Quality warning |
+
+The 16-page experiment produced 16 output pages, 5,243 matched words, and 422 paragraphs. This is a promising result for this selectable-text fixture, not proof of general layout fidelity or a reason to enable the experimental route globally.
+
+The formatted one-page candidate produced 28 RTL paragraphs and no tables or inline images. Its 9.17% reading-sequence CER remains a warning despite full token coverage and precision. The scanned-page OCR route produced 27 RTL paragraphs and 1,245 Arabic characters, but its reading order failed the acceptance check. A successful HTTP conversion or a downloadable DOCX must not be presented as an accuracy pass.
+
+The synthetic layout matrix also completed:
+- Text-only: one output page; 98.64% of pixels within 24 grayscale levels.
+- Ruled table: one output page and one Word table; 97.73% pixel agreement by the same diagnostic.
+- Two-column layout: parallel columns, heading outside columns, and empty gutter checks passed; 91.34% pixel agreement.
+- Embedded image with caption: one inline image; 97.54% pixel agreement.
+- OCR-mixed layout: 97.36% pixel agreement.
+
+Pixel agreement is a resized raster diagnostic, not SSIM and not a claim of equivalence in Microsoft Word. The synthetic matrix complements but does not replace testing on varied real documents.
+
+**Engineering decision:** keep the existing conservative production route for general documents. Keep native-hybrid reconstruction gated/opt-in, and retain an explicit quality warning for scanned OCR-to-Word until reading order and text accuracy improve on a larger ground-truth corpus. Do not describe scanned handwriting or OCR-based DOCX as faithful/accurate solely because conversion completed.
+
+Evidence: workflow runs `47403366223` (PDF/Word API tests) and `47403366208` (real-browser export tests), commit `92b63c4a`.
