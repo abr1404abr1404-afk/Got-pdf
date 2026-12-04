@@ -195,7 +195,7 @@ A later set of independent CI jobs reran PP-OCRv5 and EasyOCR against the same f
 | PaddleOCR PP-OCRv5 Arabic | 47.63% | 53.87%, 34.16%, 49.37%, 54.89%, 45.86% | 42.42 s |
 | EasyOCR 1.7.2 | 57.07% | 52.20%, 53.58%, 67.93%, 57.10%, 54.67% | 19.41 s |
 | Tesseract PSM 6 (Paddle run) | 85.22% | 88.92%, 78.54%, 86.08%, 92.11%, 80.45% | 2.33 s |
-| Tesseract PSM 6 (EasyOCR run) | 86.14% | 85.89%, 85.55%, 90.72%, 87.70%, 85.39% | 2.23 s |
+| Tesseract PSM 6 (EasyOCR run) | 87.05% | 85.89%, 85.55%, 90.72%, 87.70%, 85.39% | 2.23 s |
 
 On the printed Dubai legal page, CER was 21.78% for PaddleOCR, 19.27% for EasyOCR, and 20.77% for the Tesseract baseline executed in the Paddle run. Thus neither specialist engine showed a decisive printed-page advantage. The NOD scan completed in all engine runs, but has no verified transcription and therefore has no defensible CER ranking.
 
