@@ -8,6 +8,7 @@ as its own container/service; do not add either model to the primary Got-pdf Ren
 From the repository root:
 
 ```bash
+docker build -f services/ocr-worker/Dockerfile.paddleocr -t gotpdf-paddleocr .
 docker build -f services/ocr-worker/Dockerfile.easyocr -t gotpdf-easyocr .
 docker build -f services/ocr-worker/Dockerfile.surya -t gotpdf-surya .
 ```
@@ -19,6 +20,7 @@ docker build -f services/ocr-worker/Dockerfile.surya -t gotpdf-surya .
 - `OCR_WORKER_MAX_PIXELS`: optional pixel limit, default 18 MP.
 - `OCR_WORKER_CONCURRENCY`: optional bounded concurrency, default 1.
 - `OCR_GPU`: EasyOCR only; set true only when the worker host has a supported GPU.
+- PaddleOCR uses PP-OCRv5 Arabic on CPU (`paddlepaddle==3.2.2`, `paddleocr==3.7.0`) and loads the model on first request.
 - Surya requires `SURYA_INFERENCE_URL` for a separately running OpenAI-compatible inference backend, `SURYA_INFERENCE_BACKEND` (`vllm` or `llamacpp`), and optionally `SURYA_INFERENCE_API_KEY`. The adapter container does not bundle or launch the model backend.
 - Surya additionally requires `SURYA_INFERENCE_URL` pointing to an OpenAI-compatible Surya inference backend, `SURYA_INFERENCE_BACKEND` (`vllm` or `llamacpp`), and optionally `SURYA_INFERENCE_API_KEY`. The API container is only the HTTP adapter; it does not bundle the large inference backend.
 
@@ -31,6 +33,7 @@ and `bbox` (`[x0,y0,x1,y1]` in source image coordinates).
 
 On the Got-pdf API service, set the matching worker URL and secret:
 
+- PaddleOCR: `PADDLEOCR_REMOTE_URL`, `PADDLEOCR_REMOTE_API_KEY`.
 - Surya: `SURYA_OCR_URL`, `SURYA_OCR_API_KEY`.
 - EasyOCR: `EASYOCR_OCR_URL`, `EASYOCR_OCR_API_KEY`.
 - Optional evaluation: `OPTIONAL_OCR_ALL_PAGES=true`.
@@ -50,3 +53,15 @@ request limits and private networking where supported.
 ## Surya model licensing
 
 The current Surya package documentation states that the code is Apache 2.0, while the model weights use a modified Open Rail-M license with commercial-use conditions. Review the current model-weight license and obtain any required commercial rights before using Surya in a commercial Got-pdf offering. This setup note is not legal advice.
+
+
+## Arabic handwriting benchmark note
+
+A five-page paired Muharaf handwriting benchmark (same public images and reference
+transcriptions for every engine) measured mean CER of 47.63% for PP-OCRv5 Arabic,
+57.07% for EasyOCR, and 85.22% for the Tesseract PSM 6 baseline. PaddleOCR was
+best in this small benchmark, but its mean error remains too high for automatic
+acceptance. It is therefore offered as an opt-in remote candidate, with human
+review still required. The worker is not deployed or enabled by this repository
+change; the primary Render service remains unchanged until a separately hosted
+worker is configured and validated.
