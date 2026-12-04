@@ -165,11 +165,11 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     await page.locator("#hybrid-tab-file").click();
     await page.evaluate(() => {
       window.__gotPdfSaveTrace = [];
-      const trace = (name, extra = {}) => window.__gotPdfSaveTrace.push({ name, at: Math.round(performance.now()), ...extra });
+      const trace = (name, extra = {}) => window.__gotPdfSaveTrace.push({ ...extra, name, at: Math.round(performance.now()) });
       trace("save-environment", { userAgent: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints, mobileDetected: /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform)), claudeAvailable: typeof claude !== "undefined" });
       if (typeof buildPdf === "function") { const original = buildPdf; window.buildPdf = async (...args) => { trace("buildPdf:start", { pages: args[0]?.length }); try { const value = await original(...args); trace("buildPdf:done", { bytes: value?.byteLength }); return value; } catch (error) { trace("buildPdf:error", { message: error?.message }); throw error; } }; }
       if (typeof saveFile === "function") { const original = saveFile; window.saveFile = async (...args) => { trace("saveFile:start", { name: args[0], bytes: args[1]?.byteLength }); try { const value = await original(...args); trace("saveFile:done"); return value; } catch (error) { trace("saveFile:error", { message: error?.message }); throw error; } }; }
-      if (typeof showReady === "function") { const original = showReady; window.showReady = (...args) => { trace("showReady", { name: args[0], bytes: args[1]?.byteLength }); return original(...args); }; }
+      if (typeof showReady === "function") { const original = showReady; window.showReady = (...args) => { trace("showReady:start", { filename: args[0], bytes: args[1]?.byteLength }); try { const value = original(...args); trace("showReady:done", { modalClass: document.querySelector("#rdm")?.className ?? null, modalDisplay: document.querySelector("#rdm") ? getComputedStyle(document.querySelector("#rdm")).display : null, modalExists: !!document.querySelector("#rdm") }); return value; } catch (error) { trace("showReady:error", { message: error?.message, stack: error?.stack?.slice(0, 500) }); throw error; } }; }
       if (window.PDFLib?.PDFDocument?.load) { const original = window.PDFLib.PDFDocument.load; window.PDFLib.PDFDocument.load = async (...args) => { trace("PDFDocument.load:start", { bytes: args[0]?.byteLength }); try { const value = await original(...args); trace("PDFDocument.load:done"); return value; } catch (error) { trace("PDFDocument.load:error", { message: error?.message }); throw error; } }; }
     });
     await page.locator("#save").click();
@@ -178,6 +178,8 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     } catch (error) {
       const diagnostics = await page.evaluate(() => ({
         readyClass: document.querySelector("#rdm")?.className ?? null,
+        readyDisplay: document.querySelector("#rdm") ? getComputedStyle(document.querySelector("#rdm")).display : null,
+        readyHtml: document.querySelector("#rdm")?.outerHTML?.slice(0, 1400) ?? null,
         toast: document.querySelector("#toast")?.innerText ?? "",
         pageCount: document.querySelectorAll(".wrap").length,
         toastHistory: window.__gotPdfToastHistory || [], saveTrace: window.__gotPdfSaveTrace || []
