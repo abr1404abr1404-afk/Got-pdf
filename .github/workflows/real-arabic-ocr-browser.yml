@@ -90,6 +90,7 @@ jobs:
           name: real-arabic-ocr-browser-results
           path: |
             browser-ocr-e2e-results.json
+            browser-ocr-failure.png
             infographic-ocr-e2e-results.json
             tests/e2e/artifacts/infographic-before-edit.png
             tests/e2e/artifacts/infographic-after-edit.png
