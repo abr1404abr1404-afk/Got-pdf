@@ -10,6 +10,15 @@ class OptionalOcrWorkerTests(unittest.TestCase):
         self.assertEqual(rows[0]["text"], "المجلس")
         self.assertEqual(rows[0]["bbox"], [0,2,100,50])
         self.assertEqual(rows[0]["engine"], "surya")
+        self.assertEqual(rows[0]["confidence"], 91.0)
+
+    def test_normalizes_fractional_and_percentage_confidence(self):
+        rows = normalize_worker_rows({"lines":[
+            {"text":"أ","confidence":0.7266,"bbox":[0,0,10,10]},
+            {"text":"ب","confidence":72.66,"bbox":[10,0,20,10]},
+            {"text":"ج","confidence":120,"bbox":[20,0,30,10]},
+        ]}, "paddleocr", 40, 20)
+        self.assertEqual([row["confidence"] for row in rows], [72.66,72.66,100.0])
 
     def test_rejects_malformed_payload(self):
         self.assertEqual(normalize_worker_rows({"result":[]}, "easyocr", 20, 20), [])
