@@ -5,7 +5,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
 WORKDIR /app
 RUN python -m pip install --upgrade pip && \
     python -m pip install "paddlepaddle==3.2.2" -i https://www.paddlepaddle.org.cn/packages/stable/cpu/ && \
-    python -m pip install "paddleocr==3.7.0" "fastapi>=0.115,<1" "uvicorn[standard]>=0.30,<1" \
+    python -m pip install "paddleocr==3.7.0" "fastapi==0.115.12" "uvicorn[standard]>=0.30,<1" \
       "python-multipart>=0.0.9" "pillow>=10.3" "numpy>=1.26,<2"
 COPY app.py ./app.py
 EXPOSE 7860
