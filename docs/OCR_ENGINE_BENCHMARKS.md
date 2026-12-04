@@ -184,3 +184,23 @@ PDF-to-Word results from the same run:
 These are measured outcomes on the stated fixtures, not blanket quality
 guarantees. Keep warning labels and human review for low-quality OCR and
 reconstructed DOCX output.
+
+
+## Independent repeat on 2026-12-04 (latest artifacts)
+
+A later set of independent CI jobs reran PP-OCRv5 and EasyOCR against the same five paired Muharaf handwriting pages, the Dubai Government legal PDF page, and the public NOD scan. These reports are separate from the earlier 473472* run and supersede its latency figures for this repeat. CER is comparable only where a paired reference exists.
+
+| Engine | Mean CER, five handwriting pages | Per-page CER | Mean per-page OCR time |
+|---|---:|---|---:|
+| PaddleOCR PP-OCRv5 Arabic | 47.63% | 53.87%, 34.16%, 49.37%, 54.89%, 45.86% | 42.42 s |
+| EasyOCR 1.7.2 | 57.07% | 52.20%, 53.58%, 67.93%, 57.10%, 54.67% | 19.41 s |
+| Tesseract PSM 6 (Paddle run) | 85.22% | 88.92%, 78.54%, 86.08%, 92.11%, 80.45% | 2.33 s |
+| Tesseract PSM 6 (EasyOCR run) | 86.14% | 85.89%, 85.55%, 90.72%, 87.70%, 85.39% | 2.23 s |
+
+On the printed Dubai legal page, CER was 21.78% for PaddleOCR, 19.27% for EasyOCR, and 20.77% for the Tesseract baseline executed in the Paddle run. Thus neither specialist engine showed a decisive printed-page advantage. The NOD scan completed in all engine runs, but has no verified transcription and therefore has no defensible CER ranking.
+
+The repeat strengthens the case for PaddleOCR as an optional handwriting candidate, but its mean handwriting CER remains 47.63% and its mean page latency is about 42 seconds. EasyOCR is faster in this repeat but has higher handwriting error. Keep the fast Tesseract path for printed documents, allow PaddleOCR only as a slower review candidate where configured, and never auto-accept handwriting output. These five pages are still too few to establish general performance.
+
+Latest repeat artifacts: PaddleOCR run `47383463054` (artifact `15867555834`); EasyOCR run `47383462996` (artifact `15866932008`). Browser E2E run `47383435872` passed on the immediately preceding PR commit; the later browser run on head `8556458f` was cancelled and has been queued for a job-only rerun. Do not treat that cancelled run as a failure or a pass.
+
+The PDF-to-Word real-file benchmark in the successful browser run found the 16-page native-hybrid export had 422 paragraphs, 1.39% reading-sequence CER, and preserved reading order. The one-page `pdf2docx` route showed 9.17% CER on the fixture's first page and preserved the source table structure, while a separate scanned OCR-to-DOCX output showed 19.99% reading-sequence CER and failed the reading-order gate. These results are not directly interchangeable because they test different conversion paths and source conditions. Keep native-hybrid opt-in/conservatively gated; do not globally replace `pdf2docx` until table, image, multi-column, and scanned layouts pass a broader round-trip matrix.
