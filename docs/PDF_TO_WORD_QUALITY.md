@@ -84,6 +84,19 @@ The 16-page experiment produced 16 output pages, 5,243 matched words, and 422 pa
 
 The formatted one-page candidate produced 28 RTL paragraphs and no tables or inline images. Its 9.17% reading-sequence CER remains a warning despite full token coverage and precision. The scanned-page OCR route produced 27 RTL paragraphs and 1,245 Arabic characters, but its reading order failed the acceptance check. A successful HTTP conversion or a downloadable DOCX must not be presented as an accuracy pass.
 
+### Same-file comparison: validated candidate versus current default
+
+The latest repeat on the same one-page legal PDF confirms why the earlier successful result is useful, but should not be applied indiscriminately:
+
+| Route on the one-page legal fixture | Engine | Coverage | Precision | Reading-sequence CER | Order similarity | Output structure |
+|---|---|---:|---:|---:|---:|---|
+| Current production default | `pdf2docx` | 98.65% | 99.32% | 39.61% | 73.90% | 6 pages, 2 Word tables |
+| Explicit native-hybrid experiment | `native-hybrid-layout` | 100.00% | 100.00% | 9.17% | 94.93% | 1 page, 28 paragraphs, 0 Word tables |
+
+The native-hybrid route is clearly better for text sequence and page count on this fixture, but it loses the source's table-like structure. The production default was therefore deliberately returned to `pdf2docx` by default; this was a structure-preservation decision, not evidence that the earlier native-hybrid result was invalid. The 16-page, table-free native-hybrid fixture separately achieved 1.39% CER and preserved all 16 pages.
+
+**How to use the earlier success:** keep native-hybrid as a separately measured candidate and select it only when a page-level structure check can prove that no meaningful table, image, or column structure is lost. Keep `pdf2docx` as the safe fallback when structure is present or uncertain. Do not enable `PDF_DOCX_HYBRID_NATIVE_PAGES` globally based on text CER alone.
+
 The synthetic layout matrix also completed:
 - Text-only: one output page; 98.64% of pixels within 24 grayscale levels.
 - Ruled table: one output page and one Word table; 97.73% pixel agreement by the same diagnostic.
