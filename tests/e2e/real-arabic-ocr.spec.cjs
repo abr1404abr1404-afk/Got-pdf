@@ -50,7 +50,8 @@ const failures = [];
     await page.locator("#ocb").waitFor({state: "visible"});
 
     // Path A: real PDF upload -> render page -> browser OCR -> review/edit/save.
-    const pdfPage = await context.newPage();
+    const pdfContext = await browser.newContext({acceptDownloads:true});
+    const pdfPage = await pdfContext.newPage();
     activePage = pdfPage;
     pdfPage.setDefaultTimeout(timeout);
     pdfPage.on("dialog", dialog => dialog.accept());
@@ -78,10 +79,11 @@ const failures = [];
       cer_vs_embedded_pdf_text: pdfCer,
       quality_band: pdfCer<=0.05?"excellent":pdfCer<=0.12?"good":pdfCer<=0.20?"needs_review":"poor",
       edit_persisted: true, extracted_text: originalPdfText.slice(0, 12000)});
-    await pdfPage.close();
+    await pdfContext.close();
 
     // Path B: real page image upload -> image-to-PDF -> browser OCR -> review/edit/save.
-    const imagePage = await context.newPage();
+    const imageContext = await browser.newContext({acceptDownloads:true});
+    const imagePage = await imageContext.newPage();
     activePage = imagePage;
     imagePage.setDefaultTimeout(timeout);
     imagePage.on("dialog", dialog => dialog.accept());
@@ -179,8 +181,11 @@ const failures = [];
       quality_band: imageCer<=0.05?"excellent":imageCer<=0.12?"good":imageCer<=0.20?"needs_review":"poor",
       edit_persisted: true, extracted_text: originalImageText.slice(0, 12000)});
 
+    await imageContext.close();
+
     // Path C: authentic handwritten Arabic manuscript page with paired ground truth.
-    const handwritingPage = await context.newPage();
+    const handwritingContext = await browser.newContext({acceptDownloads:true});
+    const handwritingPage = await handwritingContext.newPage();
     activePage = handwritingPage;
     handwritingPage.setDefaultTimeout(timeout);
     handwritingPage.on("dialog", dialog => dialog.accept());
@@ -229,7 +234,7 @@ const failures = [];
         edit_persisted:true,reference_text:handwritingReference.slice(0,5000),
         extracted_text:handwrittenExtract.slice(0,5000)});
     }
-    await handwritingPage.close();
+    await handwritingContext.close();
     fs.writeFileSync("browser-ocr-e2e-results.json", JSON.stringify({
       engine: "Tesseract.js in browser",
       source: "Public Dubai government legal PDF plus Muharaf handwritten Arabic manuscript dataset",
