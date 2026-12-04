@@ -173,7 +173,7 @@ TABLE_FUNCTIONS = [
 ]
 TABLE_MODULE = ast.Module(body=TABLE_FUNCTIONS, type_ignores=[])
 ast.fix_missing_locations(TABLE_MODULE)
-TABLE_NAMESPACE = {}
+TABLE_NAMESPACE = {"unicodedata": unicodedata}
 exec(compile(TABLE_MODULE, "main.py", "exec"), TABLE_NAMESPACE)
 group_positions = TABLE_NAMESPACE["_group_positions"]
 table_from_grid = TABLE_NAMESPACE["_table_from_grid"]
