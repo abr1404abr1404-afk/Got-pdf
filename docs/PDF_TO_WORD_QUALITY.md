@@ -95,4 +95,4 @@ Pixel agreement is a resized raster diagnostic, not SSIM and not a claim of equi
 
 **Engineering decision:** keep the existing conservative production route for general documents. Keep native-hybrid reconstruction gated/opt-in, and retain an explicit quality warning for scanned OCR-to-Word until reading order and text accuracy improve on a larger ground-truth corpus. Do not describe scanned handwriting or OCR-based DOCX as faithful/accurate solely because conversion completed.
 
-Evidence: workflow runs `47403366223` (PDF/Word API tests) and `47403366208` (real-browser export tests), commit `92b63c4a`.
+Evidence on the current PR head: workflow run `47413307018` (Python/API, responsive UI and PDF/Word checks) and `47413306488` (real-browser OCR and export checks), commit `3f062938`.
