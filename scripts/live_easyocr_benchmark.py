@@ -3,6 +3,7 @@
 from __future__ import annotations
 import hashlib, json, re, tarfile, tempfile, time, unicodedata
 from pathlib import Path
+from io import BytesIO
 import requests
 import numpy as np
 import pymupdf
@@ -13,6 +14,7 @@ import pytesseract
 PDF_URL = "https://dlp.dubai.gov.ae/Legislation%20Ar%20Reference/2025/%D9%82%D8%A7%D9%86%D9%88%D9%86%20%D8%B1%D9%82%D9%85%20(7)%20%D9%84%D8%B3%D9%86%D8%A9%202025%20%D8%A8%D8%B4%D8%A3%D9%86%20%D8%AA%D9%86%D8%B8%D9%8A%D9%85%20%D9%85%D8%B2%D8%A7%D9%88%D9%84%D8%A9%20%D8%A3%D9%86%D8%B4%D8%B7%D8%A9%20%D8%A7%D9%84%D9%85%D9%82%D8%A7%D9%88%D9%84%D8%A7%D8%AA.pdf"
 NOD_URL = "https://zenodo.org/api/records/5068735/files/yarmouk_01_col.tar.lzma/content"
 NOD_MD5 = "a845e80b66fea3507ad39f3c07684ff6"
+MUHARAF_ROWS = "https://datasets-server.huggingface.co/rows?dataset=TheRealOKAI%2Fmuharaf-public-pages&config=default&split=train&offset=0&length=12"
 
 def normalize(s):
     s = unicodedata.normalize("NFC", s or "")
@@ -125,6 +127,38 @@ def main():
             report["tests"].append(result)
         except Exception as exc:
             report["tests"].append({"name":"real_nod_scanned_page","status":"failed","error":f"{type(exc).__name__}: {str(exc)[:500]}"})
+        try:
+            response=requests.get(MUHARAF_ROWS,timeout=(20,120),headers={"User-Agent":"GotPDF-handwriting-benchmark/1.0"})
+            response.raise_for_status()
+            rows=response.json().get("rows") or []
+            handwriting=[]
+            for item in rows:
+                row=item.get("row") or {}
+                image_info=row.get("image") or {}
+                image_url=image_info.get("src") or image_info.get("url")
+                reference=str(row.get("text") or "").strip()
+                if not image_url or len(reference)<8:
+                    continue
+                image_response=requests.get(image_url,timeout=(20,180),headers={"User-Agent":"GotPDF-handwriting-benchmark/1.0"})
+                image_response.raise_for_status()
+                with Image.open(BytesIO(image_response.content)) as source:
+                    sample=prepare(source)
+                handwriting.append((sample,reference))
+                if len(handwriting)>=5:
+                    break
+            if len(handwriting)<5:
+                raise RuntimeError(f"Only {len(handwriting)} paired handwriting samples were available")
+            for index,(sample,reference) in enumerate(handwriting,1):
+                result=run_reader(reader,sample)
+                tess=run_tesseract(sample)
+                result.update({"name":f"muharaf_handwriting_{index}","status":"passed" if result["text"].strip() else "failed",
+                               "source":"Muharaf public paired handwritten Arabic dataset",
+                               "cer_vs_paired_transcription":character_error(reference,result["text"]),
+                               "reference_chars":len(normalize(reference)),
+                               "tesseract_baselines":[{**baseline,"cer_vs_paired_transcription":character_error(reference,baseline["text"])} for baseline in tess]})
+                report["tests"].append(result)
+        except Exception as exc:
+            report["tests"].append({"name":"muharaf_handwriting_benchmark","status":"failed","error":f"{type(exc).__name__}: {str(exc)[:700]}"})
     Path("easyocr-live-results.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
     print(json.dumps(report,ensure_ascii=False,indent=2))
     if any(x.get("status")!="passed" for x in report["tests"]): raise SystemExit("One or more EasyOCR real-file tests failed")
