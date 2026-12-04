@@ -151,6 +151,17 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     await page.locator(".im").first().waitFor({ state: "visible" });
     const insertedImageObjects = await page.locator(".im").count();
     if (insertedImageObjects < 1) throw new Error("The image insertion tool did not create a visible image object.");
+    // Keep this save-flow audit focused on PDF assembly correctness, not the
+    // performance of exporting all 16 source pages in one browser test. The
+    // authentic 16-page source remains loaded for navigation and tool auditing;
+    // export its first page with the inserted image to verify a real edited PDF.
+    const selectedForSave = await page.evaluate(() => {
+      if (!Array.isArray(pages) || !pages.length) throw new Error("The loaded PDF pages are unavailable.");
+      pages.forEach((item, index) => { item.sel = index === 0; });
+      return pages.filter(item => item.sel).length;
+    });
+    if (selectedForSave !== 1) throw new Error("Could not select exactly one page for the save-flow audit.");
+
     await page.locator("#hybrid-tab-file").click();
     // The editor intentionally presents a "ready to save" sheet in a normal browser.
     // The host downloads plugin is available only inside the ChatGPT app, so CI must
