@@ -104,3 +104,32 @@ The existing UI exposes PaddleOCR-VL as an explicit advanced analysis action, wi
 The production hybrid route now evaluates the available Tesseract and optional PaddleOCR candidates plus their deduplicated ensemble. It selects the candidate with the strongest explainable completeness signal, preferring the ensemble when it is within four heuristic points of the strongest individual result so complementary lines are not discarded. Text disagreement between Tesseract and PaddleOCR below 0.55 normalized sequence similarity raises a human-review flag. The API response exposes the selected candidate, per-candidate heuristic signals, agreement, and review recommendation.
 
 These scores are explicitly **not accuracy estimates** and are not substitutes for CER/WER against verified references. Surya and EasyOCR remain benchmark-only and are reported as unavailable in the production OCR route; PaddleOCR-VL remains a separately configured advanced layout-analysis service. This avoids silently claiming an engine is installed or routing documents to an engine that is not actually connected.
+
+
+## Paired handwritten Arabic pages: PP-OCRv5 vs EasyOCR vs Tesseract (2026-12-04)
+
+A live CI benchmark downloaded the same five source pages and paired reference
+transcriptions from the public Muharaf Arabic handwriting dataset. Each engine
+used its own standard image resize and line-order reconstruction; the source
+images and references were the same, but preprocessing was not pixel-identical.
+CER is lower-is-better.
+
+| Engine | Mean CER | Per-page CER | Mean latency per page |
+|---|---:|---|---:|
+| PaddleOCR PP-OCRv5 Arabic | 47.63% | 53.87%, 34.16%, 49.37%, 54.89%, 45.86% | 29.4 s |
+| EasyOCR Arabic | 57.07% | 52.20%, 53.43%, 67.93%, 57.10%, 54.67% | 32.1 s |
+| Tesseract PSM 6 baseline | 85.22% | 88.92%, 78.54%, 86.08%, 92.11%, 80.45% | 1.4 s |
+
+PaddleOCR reduced mean CER by about 44% relative to the Tesseract PSM 6 baseline
+on this small corpus. It is the strongest tested candidate so far for these
+handwritten samples, but a mean CER of 47.63% is still not acceptable for
+unreviewed extraction. EasyOCR also improved on Tesseract but was weaker than
+PaddleOCR. Keep both specialist engines optional; do not automatically accept
+their outputs. The first browser handwriting sample measured 80.42% CER with
+the current multi-pass Tesseract UI path and edit persistence succeeded.
+
+The five-page sample is too small to claim general handwriting performance.
+Expand to more writers, handwriting styles, image quality levels, and verified
+transcriptions before considering automatic routing or a production quality
+claim. Benchmark reports are produced by workflows
+`47342961521` (PaddleOCR) and `47342763311` (EasyOCR).
