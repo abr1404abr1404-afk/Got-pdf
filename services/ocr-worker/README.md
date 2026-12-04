@@ -1,6 +1,6 @@
 # Independent Arabic OCR workers
 
-This directory builds two separate, authenticated OCR services. Deploy each image
+This directory builds three separate, authenticated OCR services. Deploy each image
 as its own container/service; do not add either model to the primary Got-pdf Render API.
 
 ## Build
@@ -22,7 +22,6 @@ docker build -f services/ocr-worker/Dockerfile.surya -t gotpdf-surya .
 - `OCR_GPU`: EasyOCR only; set true only when the worker host has a supported GPU.
 - PaddleOCR uses PP-OCRv5 Arabic on CPU (`paddlepaddle==3.2.2`, `paddleocr==3.7.0`) and loads the model on first request.
 - Surya requires `SURYA_INFERENCE_URL` for a separately running OpenAI-compatible inference backend, `SURYA_INFERENCE_BACKEND` (`vllm` or `llamacpp`), and optionally `SURYA_INFERENCE_API_KEY`. The adapter container does not bundle or launch the model backend.
-- Surya additionally requires `SURYA_INFERENCE_URL` pointing to an OpenAI-compatible Surya inference backend, `SURYA_INFERENCE_BACKEND` (`vllm` or `llamacpp`), and optionally `SURYA_INFERENCE_API_KEY`. The API container is only the HTTP adapter; it does not bundle the large inference backend.
 
 Expose the service through HTTPS. The API provides `GET /api/health` and
 `POST /api/ocr/image` with multipart `file`, `language`, and `engine`. The OCR
