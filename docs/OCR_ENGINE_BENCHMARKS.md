@@ -229,8 +229,10 @@ The independent workflow runs are directional comparisons, not a perfectly contr
 The real browser E2E run also exercised real PDF/image OCR, infographic-region OCR with edit persistence, the Arabic initial-alif regression case, mobile zoom/floating toolbar behavior, and both Word-export paths. All browser steps completed successfully. The real handwritten OCR sample was explicitly classified `poor` (80.42% CER) and the printed legal page was `needs_review` (19.27% CER); edit persistence passing means edits were saved, not that recognition was accurate.
 
 Workflow evidence:
-- Python/API and responsive UI run: `47403366223`
-- Real browser OCR and editing run: `47403366208`
-- PaddleOCR real-document benchmark: `47403366312`
-- EasyOCR real-document benchmark: `47403366214`
+- Python/API and responsive UI rerun on the current PR head: `47413307018`
+- Real browser OCR, editing, mobile zoom and Word-export rerun: `47413306488`
+- PaddleOCR real-document benchmark rerun: `47413307089`
+- EasyOCR real-document benchmark rerun: `47413306567`
+- PaddleOCR worker contract CI: `47413306698`
+- PaddleOCR container smoke test: `47413307080`
 
