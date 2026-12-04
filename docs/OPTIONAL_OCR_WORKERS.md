@@ -38,3 +38,24 @@ heuristic review signals, not calibrated accuracy probabilities.
 This repository adds the API integration contract but does not provision or
 deploy external model hosting. The primary OCR path remains usable if a worker
 is absent, slow, or unavailable.
+
+
+## PP-OCRv5 Arabic worker
+
+A separate CPU worker is available at `services/ocr-worker/Dockerfile.paddleocr`.
+It uses PaddleOCR PP-OCRv5 Arabic and implements the existing authenticated
+`/api/ocr/image` contract. It is intended for difficult Arabic handwriting and
+scan cases, not as an unconditional replacement for the fast Tesseract path.
+
+Build and deploy the worker separately, then configure the Got-pdf API service
+with `PADDLEOCR_REMOTE_URL` and secret `PADDLEOCR_REMOTE_API_KEY`. The existing
+`OCR_MODE=hybrid` route can then use PaddleOCR where its page-routing plan
+selects it. Keep `OPTIONAL_OCR_ALL_PAGES=false` outside controlled evaluation.
+The worker's health response reports whether the model is loaded and whether
+worker authentication is configured.
+
+A five-page paired Muharaf handwritten Arabic benchmark measured mean CER:
+PP-OCRv5 Arabic 47.63%, EasyOCR 57.07%, and Tesseract PSM 6 85.22%. PaddleOCR
+was the strongest of these three on this small sample, but 47.63% CER is still
+not production-grade handwriting accuracy. It must remain review-assisted;
+do not treat confidence scores as accuracy or automatically accept its output.
