@@ -123,8 +123,9 @@ const failures = [];
     // Detection boxes are ordered by page position and may start with a Latin
     // heading or a page number. Advance through detections until an Arabic line
     // is selected; never judge Arabic shaping from a non-Arabic first line.
-    for(let attempt=0;attempt<20&&await detections.count();attempt++){
-      await detections.first().evaluate(el=>el.click());
+    const detectionCount=await detections.count();
+    for(let attempt=0;attempt<Math.min(20,detectionCount);attempt++){
+      await detections.nth(attempt).evaluate(el=>el.click());
       arabicOverlayIndex=await imageOverlays.evaluateAll(els=>els.findIndex(el=>Array.from(el.querySelector(".t")?.textContent||"").some(ch=>{const cp=ch.codePointAt(0);return (cp>=0x0600&&cp<=0x06ff)||(cp>=0x0750&&cp<=0x077f)||(cp>=0x08a0&&cp<=0x08ff)})));
       if(arabicOverlayIndex>=0)break;
     }
