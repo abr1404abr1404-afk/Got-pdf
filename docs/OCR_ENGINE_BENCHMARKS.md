@@ -204,3 +204,33 @@ The repeat strengthens the case for PaddleOCR as an optional handwriting candida
 Latest repeat artifacts: PaddleOCR run `47383463054` (artifact `15867555834`); EasyOCR run `47383462996` (artifact `15866932008`). Browser E2E run `47383435872` passed on the immediately preceding PR commit; the later browser run on head `8556458f` was cancelled and has been queued for a job-only rerun. Do not treat that cancelled run as a failure or a pass.
 
 The PDF-to-Word real-file benchmark in the successful browser run found the 16-page native-hybrid export had 422 paragraphs, 1.39% reading-sequence CER, and preserved reading order. The one-page `pdf2docx` route showed 9.17% CER on the fixture's first page and preserved the source table structure, while a separate scanned OCR-to-DOCX output showed 19.99% reading-sequence CER and failed the reading-order gate. These results are not directly interchangeable because they test different conversion paths and source conditions. Keep native-hybrid opt-in/conservatively gated; do not globally replace `pdf2docx` until table, image, multi-column, and scanned layouts pass a broader round-trip matrix.
+
+## Live rerun — 4 December 2026
+
+Workflow runs on commit `92b63c4a` used the same five paired Muharaf handwritten Arabic samples for PaddleOCR PP-OCRv5 Arabic and EasyOCR. Each engine completed all five samples; completion is not an accuracy pass.
+
+| Engine | Mean CER (5 handwritten samples) | Mean runtime/sample |
+|---|---:|---:|
+| PaddleOCR PP-OCRv5 Arabic | 47.63% | 31.28 s |
+| EasyOCR 1.7.2 | 57.10% | 20.80 s |
+| Tesseract PSM 6, Paddle benchmark run | 85.22% | 1.39 s average |
+| Tesseract PSM 6, Easy benchmark run | 87.05% | 2.02 s average |
+
+PaddleOCR had the lower mean CER on this five-sample handwriting set, but 47.63% CER is still far too high for unattended transcription. EasyOCR was faster but less accurate on these samples. The Tesseract handwriting baselines were substantially worse. These results justify keeping PaddleOCR as an optional review candidate for handwriting, not presenting it as reliable handwriting recognition.
+
+On the embedded-text Dubai legal PDF page in the same rerun:
+- PaddleOCR PP-OCRv5 Arabic: 21.78% CER, 35.18 s.
+- Tesseract baseline in the Paddle run: 20.77% CER, 1.39 s.
+- EasyOCR: 19.27% CER, 29.78 s.
+- Tesseract PSM 11 and PSM 6 in the EasyOCR run: 19.13% and 19.41% CER respectively.
+
+The independent workflow runs are directional comparisons, not a perfectly controlled same-process race. The small CER differences on printed text do not justify routing every printed page through a 20–35 second model. Keep Tesseract as the fast printed-text default; allow optional engines only when configured and make uncertain output reviewable.
+
+The real browser E2E run also exercised real PDF/image OCR, infographic-region OCR with edit persistence, the Arabic initial-alif regression case, mobile zoom/floating toolbar behavior, and both Word-export paths. All browser steps completed successfully. The real handwritten OCR sample was explicitly classified `poor` (80.42% CER) and the printed legal page was `needs_review` (19.27% CER); edit persistence passing means edits were saved, not that recognition was accurate.
+
+Workflow evidence:
+- Python/API and responsive UI run: `47403366223`
+- Real browser OCR and editing run: `47403366208`
+- PaddleOCR real-document benchmark: `47403366312`
+- EasyOCR real-document benchmark: `47403366214`
+
