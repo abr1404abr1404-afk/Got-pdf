@@ -64,3 +64,21 @@ acceptance. It is therefore offered as an opt-in remote candidate, with human
 review still required. The worker is not deployed or enabled by this repository
 change; the primary Render service remains unchanged until a separately hosted
 worker is configured and validated.
+
+
+## Render deployment wiring (manual approval required)
+
+Create a separate Render web service from this repository using Docker and set
+its Dockerfile path to `services/ocr-worker/Dockerfile.paddleocr`. Configure
+`OCR_WORKER_API_KEY` as a secret on that worker (plus optional upload limits).
+After the worker is deployed, configure the existing Got-pdf API service with:
+
+- `PADDLEOCR_REMOTE_URL`: the worker's HTTPS origin (no path suffix).
+- `PADDLEOCR_REMOTE_API_KEY`: the exact same secret value as the worker's
+  `OCR_WORKER_API_KEY`.
+- Keep `OCR_MODE=hybrid`; the existing backend can then call the remote
+  candidate when its page-routing plan requests PaddleOCR.
+
+Do not set `OPTIONAL_OCR_ALL_PAGES=true` for normal use. The worker is not
+automatically deployed by this repository change, and no Render environment
+variables are changed by CI.
