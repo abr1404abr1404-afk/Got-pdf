@@ -148,6 +148,14 @@ const failures = [];
       editable=await overlayText.evaluate(el=>el.contentEditable==="true");
     }
     if(!editable)throw new Error("Arabic OCR overlay did not enter edit mode through its edit control");
+    await overlayText.fill("المجلس");
+    const exactArabicWord=await overlayText.evaluate(el=>({
+      text:el.textContent,
+      direction:getComputedStyle(el).direction,
+      textAlign:getComputedStyle(el).textAlign
+    }));
+    if(exactArabicWord.text!=="المجلس"||exactArabicWord.direction!=="rtl")
+      throw new Error("Arabic initial-alif regression: expected exact المجلس with RTL shaping, got "+JSON.stringify(exactArabicWord));
     await overlayText.fill("اختبار استبدال النص العربي مع الحفاظ على اتجاه الكتابة والتنسيق");
     const after=await imageOverlay.evaluate(el=>({
       width:el.getBoundingClientRect().width,
@@ -161,6 +169,7 @@ const failures = [];
       throw new Error("Editing Arabic text unexpectedly changed the original line box width");
     results.push({case:"arabic_image_text_replacement_shaping_and_width",status:"passed",
       original_box_width:beforeBox.width,edited_box_width:after.width,
+      arabic_initial_alif_regression:"passed",
       original_font_size:beforeFont,edited_font_size:after.fontSize,shaping});
     await imageOverlay.locator(".t").evaluate(el=>{el.blur();});
     await imageCard.getByRole("button", {name: "مراجعة النص"}).click();
