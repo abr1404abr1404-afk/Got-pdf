@@ -24,8 +24,16 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     // Keep optional local version history disabled in this browser audit. This avoids
     // coupling the save-flow test to IndexedDB persistence and respects the opt-in default.
     page.on("dialog", async dialog => {
-      browserDialogs.push({ type: dialog.type(), message: dialog.message().slice(0, 180) });
-      await dialog.dismiss();
+      const message = dialog.message();
+      browserDialogs.push({ type: dialog.type(), message: message.slice(0, 180) });
+      // This is an isolated CI browser profile with no real user data. Accept the
+      // app's explicit local-only version-history prompt so the save flow can be
+      // tested through its IndexedDB branch; reject every other dialog by default.
+      if (dialog.type() === "confirm" && message.includes("تفعيل سجل نسخ PDF")) {
+        await dialog.accept();
+      } else {
+        await dialog.dismiss();
+      }
     });
 
     // Observe listeners installed by the application without changing their behavior.
