@@ -102,9 +102,11 @@ const failures = [];
         tesseractLoaded:!!window.Tesseract,
         workerCached:!!window.__alfalqiTessWorker,
         workerKey:window.__alfalqiTessWorker?.key||null,
+        ocrDiagnostics:window.__alfalqiLastOcrDiagnostics||null,
         bodyTail:(document.body?.innerText||"").slice(-3500),
         scripts:[...document.scripts].map(s=>s.src).filter(Boolean).filter(src=>/tesseract|traineddata|naptha|jsdelivr/i.test(src))
       })).catch(e=>({snapshotError:e.message}));
+      await imagePage.screenshot({path:"browser-ocr-failure.png",fullPage:true}).catch(()=>{});
       throw new Error("Image OCR review action timed out; OCR state="+JSON.stringify(state)+"; browser events="+JSON.stringify(imageDiagnostics.slice(-40))+"; "+error.message);
     }
     // Validate the visual replacement layer before opening the review modal,
