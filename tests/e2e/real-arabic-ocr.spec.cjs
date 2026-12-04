@@ -93,9 +93,12 @@ const failures = [];
     await imagePage.goto(base, {waitUntil: "domcontentloaded", timeout: 60000});
     await imagePage.locator("#hybrid-tab-smart").click();
     await imagePage.locator("#ocb").click();
+    const pagesBeforeImage=await imagePage.locator(".card").count();
     await imagePage.locator("#focr").setInputFiles(path.join(fixture, "real-dubai-law-page1.png"));
+    await imagePage.waitForFunction(before=>document.querySelectorAll("#main .card").length>before,pagesBeforeImage,{timeout});
+    const imageCard=imagePage.locator("#main .card").last();
     try {
-      await imagePage.getByRole("button", {name: "مراجعة النص"}).first().waitFor({state: "visible", timeout});
+      await imageCard.getByRole("button", {name: "مراجعة النص"}).waitFor({state: "visible", timeout});
     } catch (error) {
       const state=await imagePage.evaluate(()=>({
         ocrBusy:window.ocrBusy,
@@ -111,9 +114,9 @@ const failures = [];
     }
     // Validate the visual replacement layer before opening the review modal,
     // which intentionally covers the page and intercepts pointer events.
-    const detections=imagePage.locator(".det");
+    const detections=imageCard.locator(".det");
     await detections.first().waitFor({state:"visible",timeout});
-    const imageOverlays=imagePage.locator(".ov.ocr-line");
+    const imageOverlays=imageCard.locator(".ov.ocr-line");
     let arabicOverlayIndex=-1;
     // Detection boxes are ordered by page position and may start with a Latin
     // heading or a page number. Advance through detections until an Arabic line
@@ -158,7 +161,7 @@ const failures = [];
       original_box_width:beforeBox.width,edited_box_width:after.width,
       original_font_size:beforeFont,edited_font_size:after.fontSize,shaping});
     await imageOverlay.locator(".t").evaluate(el=>{el.blur();});
-    await imagePage.getByRole("button", {name: "مراجعة النص"}).first().click();
+    await imageCard.getByRole("button", {name: "مراجعة النص"}).click();
     const imageText = imagePage.locator("#ocrReviewText");
     await imageText.waitFor({state: "visible"});
     const originalImageText = await imageText.inputValue();
