@@ -93,11 +93,19 @@ const failures = [];
     await imagePage.getByRole("button", {name: "مراجعة النص"}).first().waitFor({state: "visible", timeout});
     // Validate the visual replacement layer before opening the review modal,
     // which intentionally covers the page and intercepts pointer events.
-    await imagePage.locator(".det").first().waitFor({state:"visible",timeout});
-    await imagePage.locator(".det").first().click();
+    const detections=imagePage.locator(".det");
+    await detections.first().waitFor({state:"visible",timeout});
     const imageOverlays=imagePage.locator(".ov.ocr-line");
-    const arabicOverlayIndex=await imageOverlays.evaluateAll(els=>els.findIndex(el=>/[\\u0600-\\u06ff\\u0750-\\u077f\\u08a0-\\u08ff]/.test(el.querySelector(".t")?.textContent||"")));
-    if(arabicOverlayIndex<0)throw new Error("Image OCR produced no Arabic replacement line to validate");
+    let arabicOverlayIndex=-1;
+    // Detection boxes are ordered by page position and may start with a Latin
+    // heading or a page number. Advance through detections until an Arabic line
+    // is selected; never judge Arabic shaping from a non-Arabic first line.
+    for(let attempt=0;attempt<20&&await detections.count();attempt++){
+      await detections.first().click();
+      arabicOverlayIndex=await imageOverlays.evaluateAll(els=>els.findIndex(el=>/[\\u0600-\\u06ff\\u0750-\\u077f\\u08a0-\\u08ff]/.test(el.querySelector(".t")?.textContent||"")));
+      if(arabicOverlayIndex>=0)break;
+    }
+    if(arabicOverlayIndex<0)throw new Error("Image OCR produced no Arabic replacement line after inspecting up to 20 detected regions");
     const imageOverlay=imageOverlays.nth(arabicOverlayIndex);
     await imageOverlay.waitFor({state:"visible",timeout});
     const overlayText=imageOverlay.locator(".t");
