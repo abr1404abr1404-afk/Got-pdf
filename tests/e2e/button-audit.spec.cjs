@@ -147,7 +147,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
 
     // Add a real page image and verify that it survives a complete PDF download.
     await page.locator("#hybrid-tab-edit").click();
-    await page.locator("#img").setInputFiles(path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-page1.png"));
+    await page.locator("#img").setInputFiles(path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-page1-save-test.png"));
     await page.locator(".im").first().waitFor({ state: "visible" });
     const insertedImageObjects = await page.locator(".im").count();
     if (insertedImageObjects < 1) throw new Error("The image insertion tool did not create a visible image object.");
