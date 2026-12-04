@@ -170,7 +170,7 @@ const failures = [];
     const editedImageText = originalImageText.replace(/\S/, "$& [IMAGE-EDIT-VERIFIED]");
     await imageText.fill(editedImageText);
     await imagePage.locator("#ocrReviewSave").click();
-    await imagePage.getByRole("button", {name: "مراجعة النص"}).first().click();
+    await imageCard.getByRole("button", {name: "مراجعة النص"}).click();
     const persistedImageText = await imagePage.locator("#ocrReviewText").inputValue();
     if (!persistedImageText.includes("[IMAGE-EDIT-VERIFIED]")) throw new Error("Image OCR review edit did not persist");
     results.push({case: "real_image_upload_browser_ocr_review_edit", status: "passed",
@@ -188,8 +188,11 @@ const failures = [];
     await handwritingPage.goto(base, {waitUntil:"domcontentloaded",timeout:60000});
     await handwritingPage.locator("#hybrid-tab-smart").click();
     await handwritingPage.locator("#ocb").click();
+    const pagesBeforeHandwriting=await handwritingPage.locator(".card").count();
     await handwritingPage.locator("#focr").setInputFiles(path.join(fixture,"real-muharaf-handwriting.png"));
-    const handwritingReviewButton=handwritingPage.getByRole("button",{name:"مراجعة النص"}).first();
+    await handwritingPage.waitForFunction(before=>document.querySelectorAll("#main .card").length>before,pagesBeforeHandwriting,{timeout});
+    const handwritingCard=handwritingPage.locator("#main .card").last();
+    const handwritingReviewButton=handwritingCard.getByRole("button",{name:"مراجعة النص"});
     let handwritingReady=false;
     try{
       await handwritingReviewButton.waitFor({state:"visible",timeout});
