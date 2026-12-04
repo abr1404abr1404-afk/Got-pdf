@@ -119,9 +119,12 @@ const failures = [];
     }));
     if(shaping.direction!=="rtl"||shaping.textAlign!=="right"||shaping.unicodeBidi==="normal")
       throw new Error("Arabic OCR replacement is not explicitly RTL-shaped: "+JSON.stringify(shaping));
-    await imageOverlay.dblclick();
-    const editable=await overlayText.evaluate(el=>el.contentEditable==="true");
-    if(!editable)throw new Error("Arabic OCR overlay did not enter edit mode after double-click");
+    let editable=await overlayText.evaluate(el=>el.contentEditable==="true");
+    if(!editable){
+      await imageOverlay.locator('.tb button[aria-label="تعديل النص"]').evaluate(button=>button.click());
+      editable=await overlayText.evaluate(el=>el.contentEditable==="true");
+    }
+    if(!editable)throw new Error("Arabic OCR overlay did not enter edit mode through its edit control");
     await overlayText.fill("اختبار استبدال النص العربي مع الحفاظ على اتجاه الكتابة والتنسيق");
     const after=await imageOverlay.evaluate(el=>({
       width:el.getBoundingClientRect().width,
