@@ -454,5 +454,26 @@ class PdfToDocxTests(unittest.TestCase):
             convert_pdf_to_docx(source)
 
 
+    def test_guarded_native_hybrid_route_is_default_for_searchable_simple_pdf(self):
+        import os
+        import main
+
+        source_doc = pymupdf.open()
+        page = source_doc.new_page(width=595, height=842)
+        page.insert_text((72, 100), "Guarded hybrid default route quality check", fontsize=12)
+        source = source_doc.tobytes()
+        source_doc.close()
+
+        # Verify the production default rather than relying on a CI-only opt-in.
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("PDF_DOCX_HYBRID_NATIVE_PAGES", None)
+            output, engine = main._convert_pdf_to_docx_adaptive(source)
+
+        self.assertEqual(engine, "native-hybrid-layout")
+        converted = Document(io.BytesIO(output))
+        text = "\\n".join(paragraph.text for paragraph in converted.paragraphs)
+        self.assertIn("Guarded hybrid default route quality check", text)
+
+
 if __name__ == "__main__":
     unittest.main()
