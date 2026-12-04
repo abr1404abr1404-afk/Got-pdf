@@ -45,6 +45,14 @@ class OcrQualityAssessmentTests(unittest.TestCase):
         result = assess_ocr_quality(rows, 600, 800, expected_arabic=True)
         self.assertIn("arabic_script_not_detected", result["warnings"])
 
+    def test_arabic_extended_and_presentation_letters_count_as_arabic(self):
+        text = chr(0x08A0) + chr(0x08A1) + chr(0xFEFB) + " " + "نص عربي"
+        result = assess_ocr_quality([{
+            "text": text, "confidence": 90, "bbox": [10, 10, 500, 100],
+        }], 600, 800, expected_arabic=True)
+        self.assertGreater(result["metrics"]["arabic_character_ratio"], 0.5)
+        self.assertNotIn("arabic_script_not_detected", result["warnings"])
+
     def test_english_document_does_not_get_arabic_script_warning(self):
         rows = [{
             "text": "This is an English paragraph for testing OCR output",
