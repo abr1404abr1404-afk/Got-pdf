@@ -3059,8 +3059,10 @@ async function textPng(txt,o){
   const blob=await new Promise(r=>c.toBlob(r,"image/png"));
   return {data:new Uint8Array(await blob.arrayBuffer()),w:c.width/K,h:c.height/K};
 }
+function tracePdfSave(stage,details={}){try{if(Array.isArray(window.__gotPdfSaveTrace))window.__gotPdfSaveTrace.push({...details,name:stage,at:Math.round(performance.now())})}catch(e){}}
 let rdUrl=null;
 function showReady(name,bytes,mime){
+  tracePdfSave("showReady:entered",{filename:name,bytes:bytes?.byteLength});
   mime=mime||"application/pdf";
   const blob=new Blob([bytes],{type:mime});
   if(rdUrl)URL.revokeObjectURL(rdUrl);rdUrl=URL.createObjectURL(blob);
@@ -3074,9 +3076,20 @@ function showReady(name,bytes,mime){
   const file=new File([blob],name,{type:mime}),can=!!(navigator.canShare&&navigator.canShare({files:[file]})),sh=$("rds");
   sh.style.display=can?"":"none";
   sh.onclick=async()=>{try{await navigator.share({files:[file],title:name})}catch(e){if(!e||e.name!=="AbortError")toast("تعذّرت المشاركة، استخدم «تنزيل الملف».")}};
+  tracePdfSave("showReady:before-modal",{modalFound:!!$("rdm"),modalClass:$("rdm")?.className});
   $("rdm").classList.add("on");
+  tracePdfSave("showReady:after-modal",{modalClass:$("rdm")?.className,modalDisplay:getComputedStyle($("rdm")).display});
 }
-async function saveFile(name,bytes,mime){mime=mime||"application/pdf";if(mime==="application/pdf"&&await requestPdfHistoryConsent()){recordPdfVersion(name,bytes).catch(e=>console.warn("PDF history:",e))}const mob=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/i.test(navigator.platform));if(!mob){try{dl??=await claude.use("downloads");if(dl){await dl.save({filename:name,data:bytes});return}}catch(e){}}showReady(name,bytes,mime)}
+async function saveFile(name,bytes,mime){
+  mime=mime||"application/pdf";
+  if(mime==="application/pdf"&&await requestPdfHistoryConsent()){recordPdfVersion(name,bytes).catch(e=>console.warn("PDF history:",e))}
+  const mob=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/i.test(navigator.platform));
+  tracePdfSave("saveFile:decision",{mobile:mob,downloadsAvailable:!!dl,mime});
+  if(!mob){try{dl??=await claude.use("downloads");if(dl){tracePdfSave("saveFile:downloads-bridge");await dl.save({filename:name,data:bytes});return}}catch(e){tracePdfSave("saveFile:downloads-error",{message:e?.message})}}
+  tracePdfSave("saveFile:before-showReady");
+  showReady(name,bytes,mime);
+  tracePdfSave("saveFile:after-showReady",{modalClass:$("rdm")?.className});
+}
 $("rdx").onclick=()=>$("rdm").classList.remove("on");
 const WM={t:"",op:.18},META={title:"",author:""};
 let pdfHistorySessionChoice=null;
