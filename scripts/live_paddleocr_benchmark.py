@@ -2,6 +2,7 @@
 """Benchmark PaddleOCR PP-OCRv5 Arabic on two public, authentic document images."""
 from __future__ import annotations
 import hashlib, json, re, tarfile, tempfile, time, unicodedata
+from io import BytesIO
 from pathlib import Path
 import requests
 import pymupdf
@@ -12,6 +13,7 @@ from paddleocr import PaddleOCR
 PDF_URL = "https://dlp.dubai.gov.ae/Legislation%20Ar%20Reference/2025/%D9%82%D8%A7%D9%86%D9%88%D9%86%20%D8%B1%D9%82%D9%85%20(7)%20%D9%84%D8%B3%D9%86%D8%A9%202025%20%D8%A8%D8%B4%D8%A3%D9%86%20%D8%AA%D9%86%D8%B8%D9%8A%D9%85%20%D9%85%D8%B2%D8%A7%D9%88%D9%84%D8%A9%20%D8%A3%D9%86%D8%B4%D8%B7%D8%A9%20%D8%A7%D9%84%D9%85%D9%82%D8%A7%D9%88%D9%84%D8%A7%D8%AA.pdf"
 NOD_URL = "https://zenodo.org/api/records/5068735/files/yarmouk_01_col.tar.lzma/content"
 NOD_MD5 = "a845e80b66fea3507ad39f3c07684ff6"
+MUHARAF_ROWS = "https://datasets-server.huggingface.co/rows?dataset=TheRealOKAI%2Fmuharaf-public-pages&config=default&split=train&offset=0&length=12"
 
 def normalize(value):
     value = unicodedata.normalize("NFC", value or "")
@@ -141,6 +143,39 @@ def main():
         except Exception as exc:
             report["tests"].append({"name": "real_nod_scanned_page", "status": "failed",
                                     "error": f"{type(exc).__name__}: {str(exc)[:500]}"})
+        try:
+            response = requests.get(MUHARAF_ROWS, timeout=(20, 120),
+                                    headers={"User-Agent": "GotPDF-handwriting-benchmark/1.0"})
+            response.raise_for_status()
+            rows = response.json().get("rows") or []
+            handwriting = []
+            for item in rows:
+                row = item.get("row") or {}
+                image_info = row.get("image") or {}
+                image_url = image_info.get("src") or image_info.get("url")
+                reference = str(row.get("text") or "").strip()
+                if not image_url or len(reference) < 8:
+                    continue
+                image_response = requests.get(image_url, timeout=(20, 180),
+                                              headers={"User-Agent": "GotPDF-handwriting-benchmark/1.0"})
+                image_response.raise_for_status()
+                with Image.open(BytesIO(image_response.content)) as source:
+                    sample = prepare(source)
+                handwriting.append((sample, reference))
+                if len(handwriting) >= 5:
+                    break
+            if len(handwriting) < 5:
+                raise RuntimeError(f"Only {len(handwriting)} paired handwriting samples were available")
+            for index, (sample, reference) in enumerate(handwriting, 1):
+                image_path = inputs / f"muharaf_handwriting_{index}.png"
+                sample.save(image_path)
+                cases[f"muharaf_handwriting_{index}"] = {
+                    "path": image_path, "reference": reference, "reference_kind": "paired_handwriting",
+                    "source": "Muharaf public paired handwritten Arabic dataset"
+                }
+        except Exception as exc:
+            report["tests"].append({"name": "muharaf_handwriting_benchmark", "status": "failed",
+                                    "error": f"{type(exc).__name__}: {str(exc)[:700]}"})
         if cases:
             started = time.perf_counter()
             try:
@@ -172,9 +207,12 @@ def main():
                                    "mean_recognition_confidence": round(confidence, 4) if confidence is not None else None,
                                    "text": paddle_text[:12000]}
                     if "reference" in meta:
-                        paddle_item["cer_vs_embedded_pdf_text"] = cer(meta["reference"], paddle_text)
+                        metric_key = "cer_vs_paired_transcription" if meta.get("reference_kind") == "paired_handwriting" else "cer_vs_embedded_pdf_text"
+                        paddle_item[metric_key] = cer(meta["reference"], paddle_text)
                     if "source_member" in meta:
                         paddle_item["source_member"] = meta["source_member"]
+                    if meta.get("source"):
+                        paddle_item["source"] = meta["source"]
                     report["tests"].append(paddle_item)
 
                     tess_started = time.perf_counter()
@@ -188,9 +226,12 @@ def main():
                                  "seconds": round(time.perf_counter() - tess_started, 2),
                                  "text": tess_text[:12000]}
                     if "reference" in meta:
-                        tess_item["cer_vs_embedded_pdf_text"] = cer(meta["reference"], tess_text)
+                        metric_key = "cer_vs_paired_transcription" if meta.get("reference_kind") == "paired_handwriting" else "cer_vs_embedded_pdf_text"
+                        tess_item[metric_key] = cer(meta["reference"], tess_text)
                     if "source_member" in meta:
                         tess_item["source_member"] = meta["source_member"]
+                    if meta.get("source"):
+                        tess_item["source"] = meta["source"]
                     report["tests"].append(tess_item)
                 report["model_initialization_seconds"] = round(init_seconds, 2)
                 report["runtime_seconds"] = round(time.perf_counter() - started, 2)
