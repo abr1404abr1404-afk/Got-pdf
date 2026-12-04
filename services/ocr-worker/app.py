@@ -46,7 +46,7 @@ def _load_model():
             manager = SuryaInferenceManager()
             _model = (manager, RecognitionPredictor(manager))
         else:
-            raise RuntimeError("OCR_ENGINE must be easyocr or surya")
+            raise RuntimeError("OCR_ENGINE must be paddleocr, easyocr, or surya")
         return _model
 
 def _bbox(points, width: int, height: int) -> list[int] | None:
