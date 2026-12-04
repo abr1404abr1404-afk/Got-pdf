@@ -20,7 +20,7 @@ docker build -f services/ocr-worker/Dockerfile.surya -t gotpdf-surya .
 - `OCR_WORKER_MAX_PIXELS`: optional pixel limit, default 18 MP.
 - `OCR_WORKER_CONCURRENCY`: optional bounded concurrency, default 1.
 - `OCR_GPU`: EasyOCR only; set true only when the worker host has a supported GPU.
-- PaddleOCR uses PP-OCRv5 Arabic on CPU (`paddlepaddle==3.2.2`, `paddleocr==3.7.0`) and loads the model on first request.
+- PaddleOCR uses PP-OCRv5 Arabic on CPU (`paddlepaddle==3.2.2`, `paddleocr==3.7.0`). The container starts without downloading model weights; the first authenticated OCR request downloads/initializes the model and can take substantially longer than later requests. Health reports `model_loaded=false` until that first request succeeds.
 - Surya requires `SURYA_INFERENCE_URL` for a separately running OpenAI-compatible inference backend, `SURYA_INFERENCE_BACKEND` (`vllm` or `llamacpp`), and optionally `SURYA_INFERENCE_API_KEY`. The adapter container does not bundle or launch the model backend.
 
 Expose the service through HTTPS. The API provides `GET /api/health` and
@@ -82,3 +82,9 @@ After the worker is deployed, configure the existing Got-pdf API service with:
 Do not set `OPTIONAL_OCR_ALL_PAGES=true` for normal use. The worker is not
 automatically deployed by this repository change, and no Render environment
 variables are changed by CI.
+
+
+The CI workflow `.github/workflows/paddle-worker-container.yml` builds the actual
+Docker image and smoke-tests the health contract plus rejection of unauthenticated
+OCR requests. It intentionally does not trigger model-weight downloads during
+container startup checks.
