@@ -95,7 +95,10 @@ const failures = [];
     // which intentionally covers the page and intercepts pointer events.
     await imagePage.locator(".det").first().waitFor({state:"visible",timeout});
     await imagePage.locator(".det").first().click();
-    const imageOverlay=imagePage.locator(".ov.ocr-line").first();
+    const imageOverlays=imagePage.locator(".ov.ocr-line");
+    const arabicOverlayIndex=await imageOverlays.evaluateAll(els=>els.findIndex(el=>/[\\u0600-\\u06ff\\u0750-\\u077f\\u08a0-\\u08ff]/.test(el.querySelector(".t")?.textContent||"")));
+    if(arabicOverlayIndex<0)throw new Error("Image OCR produced no Arabic replacement line to validate");
+    const imageOverlay=imageOverlays.nth(arabicOverlayIndex);
     await imageOverlay.waitFor({state:"visible",timeout});
     const overlayText=imageOverlay.locator(".t");
     const beforeBox=await imageOverlay.boundingBox();
