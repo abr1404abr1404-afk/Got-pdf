@@ -454,7 +454,7 @@ class PdfToDocxTests(unittest.TestCase):
             convert_pdf_to_docx(source)
 
 
-    def test_guarded_native_hybrid_route_is_default_for_searchable_simple_pdf(self):
+    def test_native_hybrid_route_remains_opt_in_and_preserves_pdf2docx_default(self):
         import os
         import main
 
@@ -464,15 +464,22 @@ class PdfToDocxTests(unittest.TestCase):
         source = source_doc.tobytes()
         source_doc.close()
 
-        # Verify the production default rather than relying on a CI-only opt-in.
+        # Preserve the previously validated production path unless explicitly opted in.
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("PDF_DOCX_HYBRID_NATIVE_PAGES", None)
-            output, engine = main._convert_pdf_to_docx_adaptive(source)
+            default_output, default_engine = main._convert_pdf_to_docx_adaptive(source)
+        self.assertEqual(default_engine, "pdf2docx")
+        default_doc = Document(io.BytesIO(default_output))
+        default_text = "\\n".join(paragraph.text for paragraph in default_doc.paragraphs)
+        self.assertIn("Guarded hybrid default route quality check", default_text)
 
-        self.assertEqual(engine, "native-hybrid-layout")
-        converted = Document(io.BytesIO(output))
-        text = "\\n".join(paragraph.text for paragraph in converted.paragraphs)
-        self.assertIn("Guarded hybrid default route quality check", text)
+        # Keep the experimental native route available for controlled evaluation.
+        with patch.dict(os.environ, {"PDF_DOCX_HYBRID_NATIVE_PAGES": "true"}, clear=False):
+            experimental_output, experimental_engine = main._convert_pdf_to_docx_adaptive(source)
+        self.assertEqual(experimental_engine, "native-hybrid-layout")
+        experimental_doc = Document(io.BytesIO(experimental_output))
+        experimental_text = "\\n".join(paragraph.text for paragraph in experimental_doc.paragraphs)
+        self.assertIn("Guarded hybrid default route quality check", experimental_text)
 
 
 if __name__ == "__main__":
