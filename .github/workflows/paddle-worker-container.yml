@@ -1,0 +1,59 @@
+name: PaddleOCR worker container smoke test
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "services/ocr-worker/**"
+      - ".github/workflows/paddle-worker-container.yml"
+  push:
+    branches: [main, "work/**"]
+    paths:
+      - "services/ocr-worker/**"
+      - ".github/workflows/paddle-worker-container.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-auth-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build isolated PP-OCRv5 worker image
+        run: docker build --pull -f services/ocr-worker/Dockerfile.paddleocr -t gotpdf-paddleocr-worker:ci .
+      - name: Verify health and reject unauthenticated OCR requests
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --rm --name gotpdf-paddleocr-ci \
+            -e OCR_WORKER_API_KEY=ci-test-secret \
+            -p 127.0.0.1:18080:8000 gotpdf-paddleocr-worker:ci
+          cleanup() { docker logs gotpdf-paddleocr-ci || true; docker stop gotpdf-paddleocr-ci || true; }
+          trap cleanup EXIT
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://127.0.0.1:18080/api/health > health.json; then break; fi
+            sleep 2
+          done
+          python - <<'PY'
+          import json
+          with open("health.json", encoding="utf-8") as stream:
+              health = json.load(stream)
+          assert health["ok"] is True, health
+          assert health["engine"] == "paddleocr", health
+          assert health["authenticated"] is True, health
+          # Model loading is lazy by design; container smoke tests must not
+          # download multi-hundred-megabyte weights just to check startup.
+          assert health["model_loaded"] is False, health
+          print("PaddleOCR worker health contract passed")
+          PY
+          python - <<'PY'
+          from PIL import Image
+          Image.new("RGB", (24, 24), "white").save("auth-smoke.png")
+          PY
+          code=$(curl --silent --output unauthorized.json --write-out "%{http_code}" \
+            -F "file=@auth-smoke.png" http://127.0.0.1:18080/api/ocr/image)
+          test "$code" = "401"
+          echo "Unauthenticated OCR request correctly rejected (HTTP 401)"
