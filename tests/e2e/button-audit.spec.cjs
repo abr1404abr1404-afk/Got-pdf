@@ -19,6 +19,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     page.setDefaultTimeout(60000);
     const pageErrors = [];
     const browserDialogs = [];
+    const toastHistory = [];
     page.on("pageerror", error => pageErrors.push(error.message));
     // Keep optional local version history disabled in this browser audit. This avoids
     // coupling the save-flow test to IndexedDB persistence and respects the opt-in default.
@@ -30,6 +31,22 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     // Observe listeners installed by the application without changing their behavior.
     await page.addInitScript(() => {
       const registry = new WeakMap();
+      const toastObserver = new MutationObserver(() => {
+        const toast = document.querySelector("#toast");
+        const value = (toast?.innerText || "").trim();
+        if (value) {
+          window.__gotPdfToastHistory ||= [];
+          if (window.__gotPdfToastHistory.at(-1) !== value) window.__gotPdfToastHistory.push(value);
+        }
+      });
+      const startToastObserver = () => {
+        if (document.body && !window.__gotPdfToastObserverStarted) {
+          window.__gotPdfToastObserverStarted = true;
+          toastObserver.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+        }
+      };
+      document.addEventListener("DOMContentLoaded", startToastObserver, { once: true });
+      if (document.body) startToastObserver();
       Object.defineProperty(window, "__gotPdfClickRegistry", { value: registry });
       const original = EventTarget.prototype.addEventListener;
       EventTarget.prototype.addEventListener = function(type, listener, options) {
@@ -153,7 +170,9 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
         saveDisabled: document.querySelector("#save")?.disabled ?? null,
         readyClass: document.querySelector("#rdm")?.className ?? null,
         toast: document.querySelector("#toast")?.innerText ?? "",
-        pageCount: document.querySelectorAll(".wrap").length
+        pageCount: document.querySelectorAll(".wrap").length,
+        userAgent: navigator.userAgent,
+        toastHistory: window.__gotPdfToastHistory || []
       }));
       throw new Error("Save-ready sheet did not appear. Diagnostics: " +
         JSON.stringify({ diagnostics, pageErrors, browserDialogs }) + ". " + error.message);
