@@ -120,7 +120,7 @@ const failures = [];
     // is selected; never judge Arabic shaping from a non-Arabic first line.
     for(let attempt=0;attempt<20&&await detections.count();attempt++){
       await detections.first().evaluate(el=>el.click());
-      arabicOverlayIndex=await imageOverlays.evaluateAll(els=>els.findIndex(el=>/[\\u0600-\\u06ff\\u0750-\\u077f\\u08a0-\\u08ff]/.test(el.querySelector(".t")?.textContent||"")));
+      arabicOverlayIndex=await imageOverlays.evaluateAll(els=>els.findIndex(el=>Array.from(el.querySelector(".t")?.textContent||"").some(ch=>{const cp=ch.codePointAt(0);return (cp>=0x0600&&cp<=0x06ff)||(cp>=0x0750&&cp<=0x077f)||(cp>=0x08a0&&cp<=0x08ff)})));
       if(arabicOverlayIndex>=0)break;
     }
     if(arabicOverlayIndex<0)throw new Error("Image OCR produced no Arabic replacement line after inspecting up to 20 detected regions");
