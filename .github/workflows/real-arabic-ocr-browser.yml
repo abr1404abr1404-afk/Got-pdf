@@ -4,6 +4,7 @@ on:
     branches: [main, "feature/**", "work/**"]
     paths:
       - "index.html"
+      - "viewer-upgrade.js"
       - "main.py"
       - "paddle-worker/**"
       - "paddle_vl_client.py"
