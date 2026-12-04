@@ -162,6 +162,14 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     });
     if (baselineSelected !== 1) throw new Error("Could not select one page for the baseline export.");
     await page.locator("#hybrid-tab-file").click();
+    await page.evaluate(() => {
+      window.__gotPdfSaveTrace = [];
+      const trace = (name, extra = {}) => window.__gotPdfSaveTrace.push({ name, at: Math.round(performance.now()), ...extra });
+      if (typeof buildPdf === "function") { const original = buildPdf; window.buildPdf = async (...args) => { trace("buildPdf:start", { pages: args[0]?.length }); try { const value = await original(...args); trace("buildPdf:done", { bytes: value?.byteLength }); return value; } catch (error) { trace("buildPdf:error", { message: error?.message }); throw error; } }; }
+      if (typeof saveFile === "function") { const original = saveFile; window.saveFile = async (...args) => { trace("saveFile:start", { name: args[0], bytes: args[1]?.byteLength }); try { const value = await original(...args); trace("saveFile:done"); return value; } catch (error) { trace("saveFile:error", { message: error?.message }); throw error; } }; }
+      if (typeof showReady === "function") { const original = showReady; window.showReady = (...args) => { trace("showReady", { name: args[0], bytes: args[1]?.byteLength }); return original(...args); }; }
+      if (window.PDFLib?.PDFDocument?.load) { const original = window.PDFLib.PDFDocument.load; window.PDFLib.PDFDocument.load = async (...args) => { trace("PDFDocument.load:start", { bytes: args[0]?.byteLength }); try { const value = await original(...args); trace("PDFDocument.load:done"); return value; } catch (error) { trace("PDFDocument.load:error", { message: error?.message }); throw error; } }; }
+    });
     await page.locator("#save").click();
     try {
       await page.locator("#rdm.on").waitFor({ state: "visible", timeout: 90000 });
@@ -170,7 +178,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
         readyClass: document.querySelector("#rdm")?.className ?? null,
         toast: document.querySelector("#toast")?.innerText ?? "",
         pageCount: document.querySelectorAll(".wrap").length,
-        toastHistory: window.__gotPdfToastHistory || []
+        toastHistory: window.__gotPdfToastHistory || [], saveTrace: window.__gotPdfSaveTrace || []
       }));
       throw new Error("Baseline PDF export (without image overlays) stalled. Diagnostics: " +
         JSON.stringify({ diagnostics, pageErrors, browserDialogs }) + ". " + error.message);
