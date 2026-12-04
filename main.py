@@ -405,7 +405,7 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
             # from native PDF text, while recovering detected table geometry from a
             # bounded page render. Reject the whole route if any page has another
             # structural feature or table detection cannot be reproduced.
-            native_hybrid_enabled = os.getenv("PDF_DOCX_HYBRID_NATIVE_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
+            native_hybrid_enabled = os.getenv("PDF_DOCX_HYBRID_NATIVE_PAGES", "true").strip().lower() in {"1", "true", "yes", "on"}
             if native_hybrid_enabled:
                 hybrid_pages = []
                 hybrid_ok = True
