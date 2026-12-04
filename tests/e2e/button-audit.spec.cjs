@@ -10,6 +10,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
   try {
     const context = await browser.newContext({
       viewport: { width: 1440, height: 900 },
+      isMobile: true,
       // Force the mobile save sheet instead of the ChatGPT-only desktop downloads bridge.
       userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
       hasTouch: true,
@@ -165,6 +166,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     await page.evaluate(() => {
       window.__gotPdfSaveTrace = [];
       const trace = (name, extra = {}) => window.__gotPdfSaveTrace.push({ name, at: Math.round(performance.now()), ...extra });
+      trace("save-environment", { userAgent: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints, mobileDetected: /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform)), claudeAvailable: typeof claude !== "undefined" });
       if (typeof buildPdf === "function") { const original = buildPdf; window.buildPdf = async (...args) => { trace("buildPdf:start", { pages: args[0]?.length }); try { const value = await original(...args); trace("buildPdf:done", { bytes: value?.byteLength }); return value; } catch (error) { trace("buildPdf:error", { message: error?.message }); throw error; } }; }
       if (typeof saveFile === "function") { const original = saveFile; window.saveFile = async (...args) => { trace("saveFile:start", { name: args[0], bytes: args[1]?.byteLength }); try { const value = await original(...args); trace("saveFile:done"); return value; } catch (error) { trace("saveFile:error", { message: error?.message }); throw error; } }; }
       if (typeof showReady === "function") { const original = showReady; window.showReady = (...args) => { trace("showReady", { name: args[0], bytes: args[1]?.byteLength }); return original(...args); }; }
@@ -231,6 +233,9 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
         toast: document.querySelector("#toast")?.innerText ?? "",
         pageCount: document.querySelectorAll(".wrap").length,
         userAgent: navigator.userAgent,
+        platform: navigator.platform,
+        maxTouchPoints: navigator.maxTouchPoints,
+        mobileDetected: /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform)),
         toastHistory: window.__gotPdfToastHistory || []
       }));
       throw new Error("Save-ready sheet did not appear. Diagnostics: " +
