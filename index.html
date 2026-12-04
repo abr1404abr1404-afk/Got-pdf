@@ -3087,9 +3087,12 @@ async function saveFile(name,bytes,mime){
   tracePdfSave("saveFile:decision",{mobile:mob,downloadsAvailable:!!dl,mime});
   if(!mob){try{dl??=await claude.use("downloads");if(dl){tracePdfSave("saveFile:downloads-bridge");await dl.save({filename:name,data:bytes});return}}catch(e){tracePdfSave("saveFile:downloads-error",{message:e?.message})}}
   tracePdfSave("saveFile:before-showReady");
-  showReady(name,bytes,mime);
+  if(typeof window.showReady!=="function")throw new Error("نافذة الحفظ غير متاحة");
+  window.showReady(name,bytes,mime);
   tracePdfSave("saveFile:after-showReady",{modalClass:$("rdm")?.className});
 }
+window.showReady=showReady;
+window.saveFile=saveFile;
 $("rdx").onclick=()=>$("rdm").classList.remove("on");
 const WM={t:"",op:.18},META={title:"",author:""};
 let pdfHistorySessionChoice=null;
@@ -3619,7 +3622,7 @@ $("cpBatchGo").onclick=async()=>{
 const safeName=()=>(($("fn").value.trim().replace(/[\\/:*?"<>|]+/g,"-").replace(/\.pdf$/i,""))||"document");
 $("save").onclick=async()=>{
   const sel=pages.filter(p=>p.sel),list=sel.length?sel:pages;
-  try{toast("جارٍ تجهيز الملف…");const bytes=await buildPdf(list);await saveFile(safeName()+".pdf",bytes);$("toast").style.display="none"}
+  try{toast("جارٍ تجهيز الملف…");const bytes=await buildPdf(list);await window.saveFile(safeName()+".pdf",bytes);$("toast").style.display="none"}
   catch(e){if(e&&e.code==="declined")return;console.error(e);toast("تعذّر إنشاء الملف: "+((e&&e.message)||e))}
 };
 $("searchablePdf").onclick=async()=>{
