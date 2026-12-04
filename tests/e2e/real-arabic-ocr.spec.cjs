@@ -85,12 +85,28 @@ const failures = [];
     activePage = imagePage;
     imagePage.setDefaultTimeout(timeout);
     imagePage.on("dialog", dialog => dialog.accept());
-    imagePage.on("pageerror", error => failures.push("image pageerror: " + error.message));
+    const imageDiagnostics=[];
+    imagePage.on("pageerror", error => { failures.push("image pageerror: " + error.message); imageDiagnostics.push({type:"pageerror",message:error.message}); });
+    imagePage.on("console", message => { if(message.type()==="error"||message.type()==="warning") imageDiagnostics.push({type:"console-"+message.type(),message:message.text().slice(0,1000)}); });
+    imagePage.on("requestfailed", request => imageDiagnostics.push({type:"requestfailed",url:request.url().slice(0,500),error:request.failure()?.errorText||"unknown"}));
+    imagePage.on("response", response => { if(response.status()>=400) imageDiagnostics.push({type:"http-error",status:response.status(),url:response.url().slice(0,500)}); });
     await imagePage.goto(base, {waitUntil: "domcontentloaded", timeout: 60000});
     await imagePage.locator("#hybrid-tab-smart").click();
     await imagePage.locator("#ocb").click();
     await imagePage.locator("#focr").setInputFiles(path.join(fixture, "real-dubai-law-page1.png"));
-    await imagePage.getByRole("button", {name: "مراجعة النص"}).first().waitFor({state: "visible", timeout});
+    try {
+      await imagePage.getByRole("button", {name: "مراجعة النص"}).first().waitFor({state: "visible", timeout});
+    } catch (error) {
+      const state=await imagePage.evaluate(()=>({
+        ocrBusy:window.ocrBusy,
+        tesseractLoaded:!!window.Tesseract,
+        workerCached:!!window.__alfalqiTessWorker,
+        workerKey:window.__alfalqiTessWorker?.key||null,
+        bodyTail:(document.body?.innerText||"").slice(-3500),
+        scripts:[...document.scripts].map(s=>s.src).filter(Boolean).filter(src=>/tesseract|traineddata|naptha|jsdelivr/i.test(src))
+      })).catch(e=>({snapshotError:e.message}));
+      throw new Error("Image OCR review action timed out; OCR state="+JSON.stringify(state)+"; browser events="+JSON.stringify(imageDiagnostics.slice(-40))+"; "+error.message);
+    }
     // Validate the visual replacement layer before opening the review modal,
     // which intentionally covers the page and intercepts pointer events.
     const detections=imagePage.locator(".det");
