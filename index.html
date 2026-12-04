@@ -675,6 +675,7 @@ window.imgOcr=async function(pg,lang,auto){
     }
     const {ox=0,oy=0,dw,dh}=pg.src;
     let raw=[], backendUsed=false, backendQuality=null;
+    window.__alfalqiLastOcrDiagnostics={stage:"started",language:lang||"ara",sourceWidth:dw,sourceHeight:dh,blobBytes:pg.src.blob?.size||0,fromPdf:!!pg.src.fromPdf};
     // OCR runs on the user device by default: the Render Free API repeatedly times out on real Arabic scans.
     // A dedicated OCR service can be opted into without changing the API used by other PDF features.
     const configuredOcrBase=window.ALFALQI_OCR_API_BASE;
@@ -800,7 +801,10 @@ window.imgOcr=async function(pg,lang,auto){
     const maxLineHeight=Math.max(110,pageHeight*.22);
     // Do not discard large poster headlines or lower-confidence decorative Arabic.
     // Keep plausible candidates for human correction instead of silently returning no text.
+    const rawBeforeFilter=raw.length;
+    const rawSample=raw.slice(0,18).map(o=>({text:(o.t||"").slice(0,100),confidence:o.c,width:o.x1-o.x0,height:o.y1-o.y0}));
     raw=raw.filter(o=>o.t.length>=2&&o.c>=10&&(o.t.match(/[\p{L}\p{N}]/gu)||[]).length>=2&&(o.y1-o.y0)<=maxLineHeight&&(o.x1-o.x0)>5);
+    window.__alfalqiLastOcrDiagnostics={...(window.__alfalqiLastOcrDiagnostics||{}),stage:"filtered",rawBeforeFilter,rawAfterFilter:raw.length,maxLineHeight,rawSample,filterSample:raw.slice(0,12).map(o=>({text:(o.t||"").slice(0,100),confidence:o.c,width:o.x1-o.x0,height:o.y1-o.y0}))};
     raw.sort((a,b)=>b.c-a.c);const keep=[];
     for(const o of raw){const ov=keep.some(k=>{const w=Math.min(o.x1,k.x1)-Math.max(o.x0,k.x0),h=Math.min(o.y1,k.y1)-Math.max(o.y0,k.y0);if(w<=0||h<=0)return false;const a=Math.min((o.x1-o.x0)*(o.y1-o.y0),(k.x1-k.x0)*(k.y1-k.y0));return w*h>.4*a});if(!ov)keep.push(o)}
     // Confidence order is only for choosing which overlapping box to keep.
@@ -815,6 +819,7 @@ window.imgOcr=async function(pg,lang,auto){
       return arA?(Number(b.x1||0)-Number(a.x1||0)):(Number(a.x0||0)-Number(b.x0||0));
     });
     pg.ocr=keep;
+    window.__alfalqiLastOcrDiagnostics={...(window.__alfalqiLastOcrDiagnostics||{}),stage:"complete",keptLines:keep.length,tableCount:(pg.tables||[]).length};
     const qualityConfidence=keep.length?keep.reduce((sum,line)=>sum+(Number(line.c)||0),0)/keep.length:0;
     const qualityText=keep.map(line=>line.t||"").join(" ");
     const qualityArabic=(qualityText.match(/[\u0600-\u06FF]/g)||[]).length;
