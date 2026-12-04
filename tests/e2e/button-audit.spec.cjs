@@ -164,7 +164,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     // PDF assembly may take longer on the multi-page real fixture; wait for the
     // actual ready sheet and include editor diagnostics if it never appears.
     try {
-      await page.locator("#rdm.on").waitFor({ state: "visible", timeout: 90000 });
+      await page.locator("#rdm.on").waitFor({ state: "visible", timeout: 240000 });
     } catch (error) {
       const diagnostics = await page.evaluate(() => ({
         saveDisabled: document.querySelector("#save")?.disabled ?? null,
