@@ -88,3 +88,20 @@ The CI workflow `.github/workflows/paddle-worker-container.yml` builds the actua
 Docker image and smoke-tests the health contract plus rejection of unauthenticated
 OCR requests. It intentionally does not trigger model-weight downloads during
 container startup checks.
+
+
+## Experimental Muharaf handwriting worker
+
+A separate prototype is available at `services/muharaf-worker/Dockerfile`.
+It uses the Muharaf line recognizer with an experimental OpenCV horizontal-
+projection line segmenter. It is not part of the PaddleOCR image and must be
+deployed as a separate HTTPS service. Configure `OCR_WORKER_API_KEY` on the
+worker and `MUHARAF_OCR_URL` plus `MUHARAF_OCR_API_KEY` on Got-pdf only after
+independent validation.
+
+The worker downloads the model on first use and runs the published backbone's
+greedy recognizer, not the full 13.31% CER reranking pipeline. The line detector
+currently has synthetic unit tests only; do not infer real handwriting line
+detection quality from them. It reports confidence 0 because the helper does
+not expose calibrated confidence. Keep the route experimental and review-
+assisted. This repository change does not deploy the worker or change Render.
