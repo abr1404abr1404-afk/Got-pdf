@@ -148,3 +148,38 @@ HTTP 401 for an unauthenticated OCR request only. It deliberately confirms that
 the model is still lazy-loaded; it does not prove model inference or real-page
 line segmentation. Do not configure its URL in production until annotated
 real-page line-box precision/recall and recognition CER/WER have been measured.
+
+### Detailed paired benchmark from the latest CI run
+
+The 2026-12-05 real-document jobs completed successfully and published these
+per-sample handwritten Arabic CER values against the paired transcriptions:
+
+- PaddleOCR: 53.87%, 34.16%, 49.37%, 54.89%, 45.86% (mean 47.63%).
+- EasyOCR: 52.20%, 53.43%, 67.93%, 57.10%, 54.67% (mean 57.07%).
+
+This is a small five-image set, not a representative production benchmark. On
+this set PaddleOCR has the lower mean CER, but individual samples vary and its
+mean error remains too high for automatic unreviewed text replacement. Keep
+both engines in the hybrid candidate pool and expose conflicting alternatives
+for user review.
+
+The latest end-to-end run also measured 16.83% CER on the tested real PDF flow,
+19.27% on the tested printed-image flow, and 80.42% on the authentic handwritten
+manuscript. The 80.42% case remains a clear failure for automatic handwriting
+recognition even though the browser flow itself completed.
+
+For the tested legal PDF-to-DOCX case, the native-hybrid candidate reported
+9.17% text CER and 1.40% reading-sequence CER, while the formatted pdf2docx
+candidate reported 35.89% text CER and 39.61% reading-sequence CER. A scanned
+PDF OCR-to-DOCX case reported 19.99% reading-sequence CER. These are per-case
+measurements, not universal engine rankings; native reconstruction can lose
+layout features or tables, so do not globally switch the default converter from
+this single comparison. Use these values as regression targets and expand the
+corpus to cover tables, images, multi-column pages, and scans.
+
+The preprocessing comparison evaluated five configurations on 15 samples.
+For Tesseract, production preprocessing had 39.57% mean CER, source-only
+40.47%, CLAHE 42.70%, Otsu 44.93%, and sharpening 49.30%. Production remains the
+best of these tested Tesseract variants on this set; sharpening is harmful and
+should not be forced into the pipeline. These are set-specific results and do
+not imply that preprocessing will help every document.
