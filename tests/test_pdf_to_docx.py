@@ -82,7 +82,9 @@ class PdfToDocxTests(unittest.TestCase):
 
         self.assertEqual(report["text_coverage_percent"], 100.0)
         self.assertEqual(report["text_precision_percent"], 100.0)
-        self.assertLess(report["text_order_similarity_percent"], 100.0)
+        self.assertLess(report["text_order_similarity_percent"], 90.0)
+        self.assertEqual(report["quality_status"], "needs_review")
+        self.assertIn("ترتيب النص", report["quality_warning"])
 
     def test_quality_report_does_not_double_count_merged_table_cells(self):
         source_doc = pymupdf.open()
@@ -122,6 +124,8 @@ class PdfToDocxTests(unittest.TestCase):
         self.assertEqual(report["analysis_status"], "no_extractable_source_text")
         self.assertIsNone(report["text_coverage_percent"])
         self.assertFalse(report["source_extractable"])
+        self.assertEqual(report["quality_status"], "needs_review")
+        self.assertIn("ممسوحًا ضوئيًا", report["quality_warning"])
 
 
     def test_quality_report_uses_ocr_source_text_for_scanned_pdf(self):
