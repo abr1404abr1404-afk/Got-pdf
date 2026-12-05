@@ -49,7 +49,8 @@ from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
 from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter
 from ocr_quality import assess_ocr_quality, should_retry_ocr_quality
 from ocr_engine_selection import select_ocr_candidate, engine_capability_report
-from optional_ocr_workers import run_optional_ocr_worker\nfrom ocr_region_fusion import fuse_ocr_regions
+from optional_ocr_workers import run_optional_ocr_worker
+from ocr_region_fusion import fuse_ocr_regions
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
@@ -2020,7 +2021,8 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
             "easyocr": {"available": bool(optional_engine_rows.get("easyocr")), "configured": bool(EASYOCR_OCR_URL), "error": optional_engine_errors.get("easyocr", "not_run"), "role": "optional_remote_candidate"},
             "paddleocr_vl": {"available": bool(PADDLEOCR_VL_URL), "role": "advanced_layout_analysis"},
         }),
-        "engine_selection": engine_selection,\n        "region_fusion": region_fusion,
+        "engine_selection": engine_selection,
+        "region_fusion": region_fusion,
         "document_focus_crop": bool(focus_offset),
         "routing": routing,
     }
