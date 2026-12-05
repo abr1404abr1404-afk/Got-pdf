@@ -116,3 +116,35 @@ review-assisted and disabled until independent real-page tests quantify line
 detection precision/recall, line-level CER/WER on identical crops, and end-to-end
 page CER/WER. This worker is separate from the main Render API and is not
 deployed or enabled by this repository change.
+
+## Latest CI quality audit (2026-12-05)
+
+The current PR validation completed successfully at the workflow level. This is
+not equivalent to production-grade recognition quality. The real-browser OCR
+suite reported:
+
+- Real PDF review/edit flow: CER 16.83%, quality band `needs_review`.
+- Real image review/edit flow: CER 19.27%, quality band `needs_review`.
+- Authentic handwritten Arabic manuscript: CER 80.42%, quality band `poor`.
+- The Arabic initial-alif regression check passed, and the zoom interaction
+  check passed. These validate those specific flows, not general OCR accuracy.
+
+The latest preprocessing/retry comparison also does not justify unconditional
+retry replacement: on the paired handwritten set, baseline mean CER was
+48.75% and retry mean CER was 49.53% (retry worsened mean CER by 0.78 percentage
+points; two samples improved and one worsened). Keep retry candidates as
+reviewable alternatives rather than silently replacing the baseline result.
+
+PDF-to-DOCX live conversion tests returned successful HTTP responses, but the
+quality report still contains `quality_warning` cases. Observed reading-sequence
+CER included 1.40% on a good case and 39.61% / 19.99% on weaker cases. Therefore
+conversion success must not be presented as layout fidelity: retain the
+quality report, warn on weak reading order, and keep the native/PDF2DOCX routing
+under evaluation until table, reading-order, and visual-layout tests pass on a
+broader independent corpus.
+
+The Muharaf worker container check verifies image build, health response, and
+HTTP 401 for an unauthenticated OCR request only. It deliberately confirms that
+the model is still lazy-loaded; it does not prove model inference or real-page
+line segmentation. Do not configure its URL in production until annotated
+real-page line-box precision/recall and recognition CER/WER have been measured.
