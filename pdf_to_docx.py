@@ -654,28 +654,25 @@ def _docx_paragraph_count(document) -> int:
     return count
 
 
-def _bounded_sequence_similarity(source_tokens: list[str], output_tokens: list[str], max_tokens: int = 3000) -> tuple[float | None, str]:
-    """Compare reading order with a deterministic, evenly spaced sample for long documents."""
+def _bounded_sequence_similarity(source_tokens: list[str], output_tokens: list[str], max_tokens: int = 10000) -> tuple[float | None, str]:
+    """Compare reading order exactly up to a safe token budget; avoid sparse-sample drift."""
     import difflib
 
     if not source_tokens or not output_tokens:
         return None, "unavailable"
     limit = max(100, int(max_tokens))
-
-    def sample(tokens: list[str]) -> list[str]:
-        if len(tokens) <= limit:
-            return tokens
-        last = len(tokens) - 1
-        return [tokens[(index * last) // (limit - 1)] for index in range(limit)]
-
-    sampled_source = sample(source_tokens)
-    sampled_output = sample(output_tokens)
-    method = "full" if len(source_tokens) <= limit and len(output_tokens) <= limit else "bounded_sample"
-    similarity = difflib.SequenceMatcher(
-        a=sampled_source, b=sampled_output, autojunk=False
-    ).ratio()
+    method = "full"
+    left, right = source_tokens, output_tokens
+    if len(left) > limit or len(right) > limit:
+        # Keep a hard upper bound for unusually large files. Sampling is only
+        # a last-resort diagnostic and must be identified as approximate.
+        def sample(tokens: list[str]) -> list[str]:
+            last = len(tokens) - 1
+            return [tokens[(index * last) // (limit - 1)] for index in range(limit)]
+        left, right = sample(left), sample(right)
+        method = "bounded_sample"
+    similarity = difflib.SequenceMatcher(a=left, b=right, autojunk=False).ratio()
     return round(100 * similarity, 2), method
-
 
 def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_override: str | None = None) -> dict:
     """Return bounded, approximate text and structure indicators for a PDF/DOCX pair."""
