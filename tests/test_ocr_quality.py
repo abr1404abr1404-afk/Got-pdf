@@ -75,10 +75,6 @@ class OcrQualityAssessmentTests(unittest.TestCase):
         self.assertFalse(should_retry_ocr_quality(weak, timed_out=True))
         self.assertFalse(should_retry_ocr_quality(strong))
 
-
-if __name__ == "__main__":
-    unittest.main()
-
     def test_corrupt_unicode_characters_are_flagged_without_penalizing_valid_arabic(self):
         clean = assess_ocr_quality([{
             "text": "هذا نص عربي سليم للاختبار والتأكد من القراءة",
@@ -103,3 +99,7 @@ if __name__ == "__main__":
         }], 600, 800)
         self.assertEqual(result["metrics"]["mean_confidence"], 0.0)
         self.assertEqual(result["metrics"]["bbox_coverage_ratio"], 0.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
