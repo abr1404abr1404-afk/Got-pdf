@@ -2403,6 +2403,8 @@ async def pdf_to_docx(request: Request, file: UploadFile = File(...), password: 
         "X-Conversion-Advanced-Fallback": "true" if advanced_fallback else "false",
         "X-Conversion-Document-Engine": advanced_docx_engine or conversion_engine,
         "X-Conversion-Analysis": str(quality.get("analysis_status", "analysis_unavailable")),
+        "X-Conversion-Quality": str(quality.get("quality_status", "needs_review")),
+        "X-Conversion-Warning": str(quality.get("quality_warning", "راجع ملف Word قبل الاعتماد."))[:500],
         "X-Conversion-Text-Basis": str(quality.get("source_text_basis", "native-pdf")),
         "X-Conversion-Source-Words": str(quality.get("source_word_count", 0)),
         "X-Conversion-Output-Words": str(quality.get("output_word_count", 0)),
