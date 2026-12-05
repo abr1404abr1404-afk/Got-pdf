@@ -86,7 +86,7 @@ def should_try_paddle_fallback(
     mode: str,
     paddle_available: bool,
     paddle_already_attempted: bool,
-    tesseract_rows: list[dict[str, Any]],
+    tesseract_rows: list[dict],
     mean_confidence: float,
     threshold: float = 50.0,
 ) -> bool:
