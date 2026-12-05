@@ -558,5 +558,74 @@ class PdfToDocxTests(unittest.TestCase):
         self.assertIn("Guarded hybrid default route quality check", experimental_text)
 
 
+    def test_multi_page_ocr_docx_preserves_mixed_page_geometry_and_content(self):
+        from PIL import Image
+        from docx.enum.section import WD_SECTION
+        from pdf_to_docx import create_ocr_docx
+
+        image_buffer = io.BytesIO()
+        Image.new("RGB", (48, 24), "white").save(image_buffer, format="PNG")
+        image_bytes = image_buffer.getvalue()
+
+        converted = Document(io.BytesIO(create_ocr_docx([
+            {
+                "page": 1,
+                "direction": "rtl",
+                "dpi": 180,
+                "page_width_pt": 842,
+                "page_height_pt": 595,
+                "image_width": 2105,
+                "image_height": 1488,
+                "lines": [
+                    {"text": "الصفحة الأولى", "bbox": [100, 100, 500, 150], "reading_order": 1},
+                    {"text": "عنوان الجدول الأول", "bbox": [100, 260, 500, 310], "reading_order": 2},
+                ],
+                "tables": [{
+                    "bbox": [100, 350, 900, 620],
+                    "direction": "rtl",
+                    "rows": [["الاسم", "القيمة"], ["علي", "١٢"]],
+                }],
+                "images": [{"data": image_bytes, "bbox": [100, 700, 300, 820]}],
+            },
+            {
+                "page": 2,
+                "direction": "rtl",
+                "dpi": 180,
+                "page_width_pt": 612,
+                "page_height_pt": 1008,
+                "image_width": 1530,
+                "image_height": 2520,
+                "lines": [
+                    {"text": "الصفحة الثانية", "bbox": [100, 100, 500, 150], "reading_order": 1},
+                    {"text": "محتوى الصفحة الثانية", "bbox": [100, 220, 700, 270], "reading_order": 2},
+                ],
+                "tables": [{
+                    "bbox": [100, 350, 900, 620],
+                    "direction": "rtl",
+                    "rows": [["البند", "الحالة"], ["مكتمل", "نعم"]],
+                }],
+                "images": [{"data": image_bytes, "bbox": [100, 700, 300, 820]}],
+            },
+        ])))
+
+        self.assertEqual(len(converted.sections), 2)
+        self.assertAlmostEqual(converted.sections[0].page_width.pt, 842, delta=0.1)
+        self.assertAlmostEqual(converted.sections[0].page_height.pt, 595, delta=0.1)
+        self.assertAlmostEqual(converted.sections[1].page_width.pt, 612, delta=0.1)
+        self.assertAlmostEqual(converted.sections[1].page_height.pt, 1008, delta=0.1)
+        self.assertEqual(converted.sections[1].start_type, WD_SECTION.NEW_PAGE)
+        self.assertEqual(len(converted.tables), 2)
+        self.assertEqual(len(converted.inline_shapes), 2)
+
+        retained_text = " ".join(_docx_text_parts(converted))
+        for expected in ("الصفحة الأولى", "الصفحة الثانية", "علي", "مكتمل"):
+            self.assertIn(expected, retained_text)
+
+        from docx.oxml.ns import qn
+        for paragraph in converted.paragraphs:
+            if any("\\u0600" <= char <= "\\u06ff" for char in paragraph.text):
+                self.assertIsNotNone(paragraph._p.pPr.find(qn("w:bidi")))
+
+
 if __name__ == "__main__":
     unittest.main()
