@@ -44,7 +44,26 @@ class PdfToDocxTests(unittest.TestCase):
         self.assertEqual(report["output_table_count"], 1)
         self.assertEqual(report["output_paragraph_count"], 1)
         self.assertGreater(report["source_word_count"], 0)
+        self.assertEqual(report["quality_status"], "good")
+        self.assertEqual(report["quality_warning"], "")
 
+
+    def test_quality_report_flags_missing_text_and_low_retention(self):
+        source_doc = pymupdf.open()
+        page = source_doc.new_page()
+        page.insert_text((72, 100), "alpha beta gamma delta epsilon", fontsize=12)
+        source = source_doc.tobytes()
+        source_doc.close()
+
+        output_doc = Document()
+        output_doc.add_paragraph("alpha beta")
+        buffer = io.BytesIO()
+        output_doc.save(buffer)
+
+        report = analyze_pdf_docx_quality(source, buffer.getvalue())
+        self.assertEqual(report["quality_status"], "needs_review")
+        self.assertIn("تغطية النص", report["quality_warning"])
+        self.assertLess(report["text_coverage_percent"], 95)
 
 
     def test_quality_report_detects_word_order_changes(self):
