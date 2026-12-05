@@ -1886,11 +1886,13 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     optional_engine_rows: dict[str, list[dict]] = {}
     optional_engine_errors: dict[str, str | None] = {}
     # Run specialist workers only for difficult page profiles; failures are isolated.
-    if mode in {"hybrid", "tesseract"} and optional_route:
-        specialist_workers = [
-            ("surya", globals().get("SURYA_OCR_URL", ""), globals().get("SURYA_OCR_API_KEY", "")),
-            ("easyocr", globals().get("EASYOCR_OCR_URL", ""), globals().get("EASYOCR_OCR_API_KEY", "")),
-        ]
+    if mode in {"hybrid", "tesseract"} and (optional_route or muharaf_route):
+        specialist_workers = []
+        if optional_route:
+            specialist_workers.extend([
+                ("surya", globals().get("SURYA_OCR_URL", ""), globals().get("SURYA_OCR_API_KEY", "")),
+                ("easyocr", globals().get("EASYOCR_OCR_URL", ""), globals().get("EASYOCR_OCR_API_KEY", "")),
+            ])
         if muharaf_route:
             specialist_workers.append(("muharaf", MUHARAF_OCR_URL, MUHARAF_OCR_API_KEY))
         for worker_name, worker_url, worker_key in specialist_workers:
