@@ -142,6 +142,40 @@ class HybridOcrSelectionTests(unittest.TestCase):
             "paddleocr", "surya", "tesseract", "tesseract_retry",
         ])
 
+    def test_weak_dense_print_automatically_retries_with_paddle(self):
+        tess_row = {
+            "text": "المجلس", "confidence": 38.0,
+            "bbox": [10, 20, 150, 55], "engine": "tesseract",
+        }
+        paddle_row = {
+            "text": "المجلس", "confidence": 86.0,
+            "bbox": [10, 20, 150, 55], "engine": "paddleocr",
+        }
+        with (
+            patch.object(main, "_document_focus_crop", return_value=(self.image, None)),
+            patch.object(main, "_preprocess", side_effect=lambda image: image),
+            patch.object(main, "_ocr_page_routing", return_value={
+                "strategy": "standard_block", "engine_plan": {"candidates": ["tesseract"]},
+                "preserve_strokes": False, "tesseract_psm": 6,
+            }),
+            patch.object(main, "OCR_MODE", "hybrid"),
+            patch.object(main, "PADDLEOCR_REMOTE_URL", ""),
+            patch.object(main, "_paddle_runtime_available", return_value=True),
+            patch.object(main, "_tesseract", return_value=([tess_row], None)),
+            patch.object(main, "_paddle", return_value=([paddle_row], None)) as paddle,
+            patch.object(main, "analyze_layout", side_effect=lambda rows, width, height: {
+                "lines": rows, "direction": "rtl",
+            }),
+            patch.object(main, "analyze_text_style", return_value=None),
+            patch.object(main, "should_retry_ocr_quality", return_value=False),
+        ):
+            result = main._hybrid(self.image, "ara")
+
+        paddle.assert_called_once()
+        self.assertTrue(result["routing"]["paddle_fallback_triggered"])
+        self.assertEqual(result["routing"]["paddle_fallback_result"], "text_returned")
+        self.assertEqual(result["engine"], "hybrid")
+
     def test_hybrid_without_paddle_uses_tesseract_fallback(self):
         tess_row = dict(self.row, engine="tesseract")
         with (
