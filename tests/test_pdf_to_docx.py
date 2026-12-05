@@ -51,6 +51,30 @@ class PdfToDocxTests(unittest.TestCase):
         self.assertIn("مطابقة النص", report["quality_warning"])
 
 
+    def test_quality_report_flags_source_images_missing_from_docx(self):
+        from PIL import Image
+
+        image_buffer = io.BytesIO()
+        Image.new("RGB", (32, 32), "white").save(image_buffer, format="PNG")
+        source_doc = pymupdf.open()
+        page = source_doc.new_page()
+        page.insert_text((72, 100), "image preservation check", fontsize=12)
+        page.insert_image(pymupdf.Rect(72, 120, 104, 152), stream=image_buffer.getvalue())
+        source = source_doc.tobytes()
+        source_doc.close()
+
+        output_doc = Document()
+        output_doc.add_paragraph("image preservation check")
+        buffer = io.BytesIO()
+        output_doc.save(buffer)
+
+        report = analyze_pdf_docx_quality(source, buffer.getvalue())
+        self.assertEqual(report["source_image_count"], 1)
+        self.assertEqual(report["output_image_count"], 0)
+        self.assertEqual(report["quality_status"], "needs_review")
+        self.assertIn("صور المصدر", report["quality_warning"])
+
+
     def test_quality_report_flags_missing_text_and_low_retention(self):
         source_doc = pymupdf.open()
         page = source_doc.new_page()
