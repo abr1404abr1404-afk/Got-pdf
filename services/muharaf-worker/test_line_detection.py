@@ -29,6 +29,24 @@ class MuharafLineDetectionTests(unittest.TestCase):
         self.assertEqual(len(boxes), 3)
         self.assertTrue(all(y1 - y0 > 25 for _, y0, _, y1 in boxes))
 
+    def test_splits_widely_separated_columns_on_the_same_baseline(self):
+        image = Image.new("RGB", (900, 220), "white")
+        draw = ImageDraw.Draw(image)
+        draw.line((90, 100, 330, 100), fill="black", width=7)
+        draw.line((570, 100, 810, 100), fill="black", width=7)
+        boxes = detect_handwritten_lines(image)
+        self.assertEqual(len(boxes), 2)
+        self.assertLess(boxes[0][2], boxes[1][0])
+        self.assertTrue(all(y0 <= 100 <= y1 for _, y0, _, y1 in boxes))
+
+    def test_does_not_split_a_normal_inter_word_gap(self):
+        image = Image.new("RGB", (900, 220), "white")
+        draw = ImageDraw.Draw(image)
+        draw.line((90, 100, 300, 100), fill="black", width=7)
+        draw.line((340, 100, 560, 100), fill="black", width=7)
+        boxes = detect_handwritten_lines(image)
+        self.assertEqual(len(boxes), 1)
+
     def test_blank_page_returns_no_lines(self):
         self.assertEqual(detect_handwritten_lines(Image.new("RGB", (500, 300), "white")), [])
 
