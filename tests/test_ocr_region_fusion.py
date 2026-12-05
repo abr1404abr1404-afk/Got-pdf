@@ -55,6 +55,14 @@ class OcrRegionFusionTests(unittest.TestCase):
         })
         self.assertEqual(len(fused), 2)
 
+    def test_candidates_without_geometry_are_preserved(self):
+        fused, info = fuse_ocr_regions({
+            "tesseract": [{"text": "نص بلا إحداثيات", "confidence": 80}],
+            "paddleocr": [row("نص محدد", "paddleocr")],
+        })
+        self.assertEqual({item["text"] for item in fused}, {"نص بلا إحداثيات", "نص محدد"})
+        self.assertEqual(info["unlocated_candidates_preserved"], 1)
+
     def test_same_text_in_separate_columns_is_not_merged(self):
         fused, _ = fuse_ocr_regions({
             "tesseract": [row("رقم", "tesseract", bbox=(10, 10, 60, 35))],
