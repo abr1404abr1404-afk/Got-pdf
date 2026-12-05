@@ -92,3 +92,25 @@ The model expects reasonably segmented lines and is trained for Muharaf-style
 handwriting; it is not a general full-page OCR solution. Benchmark line
 detection separately from line recognition, and evaluate on independent
 documents before considering production use.
+
+
+## Experimental Muharaf worker implementation
+
+An isolated CPU worker prototype now lives in `services/muharaf-worker/`. Build it
+as a separate Docker service with `services/muharaf-worker/Dockerfile`, then expose
+it through HTTPS and configure `MUHARAF_OCR_URL` plus secret
+`MUHARAF_OCR_API_KEY` on the Got-pdf API service. The worker requires
+`OCR_WORKER_API_KEY` on its own service. It downloads the published backbone
+lazily on the first OCR request; the full published 13.31% CER reranking pipeline
+is not included, so this prototype uses the documented greedy recognizer.
+
+Important limitations: the page-to-line detector is an experimental OpenCV
+horizontal-projection segmenter, not a trained handwriting layout detector.
+Its current tests use synthetic line bands and verify basic separation only;
+they do not establish line-detection recall or accuracy on real handwriting.
+The backbone helper does not expose calibrated line confidence, so the worker
+returns confidence 0 rather than inventing a score. The Muharaf route must remain
+review-assisted and disabled until independent real-page tests quantify line
+detection precision/recall, line-level CER/WER on identical crops, and end-to-end
+page CER/WER. This worker is separate from the main Render API and is not
+deployed or enabled by this repository change.
