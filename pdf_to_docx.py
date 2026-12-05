@@ -655,24 +655,44 @@ def _docx_paragraph_count(document) -> int:
 
 
 def _bounded_sequence_similarity(source_tokens: list[str], output_tokens: list[str], max_tokens: int = 10000) -> tuple[float | None, str]:
-    """Compare reading order exactly up to a safe token budget; avoid sparse-sample drift."""
+    """Compare reading order in aligned local windows to avoid sparse-sample drift."""
     import difflib
+    import math
 
     if not source_tokens or not output_tokens:
         return None, "unavailable"
     limit = max(100, int(max_tokens))
-    method = "full"
-    left, right = source_tokens, output_tokens
-    if len(left) > limit or len(right) > limit:
-        # Keep a hard upper bound for unusually large files. Sampling is only
-        # a last-resort diagnostic and must be identified as approximate.
-        def sample(tokens: list[str]) -> list[str]:
-            last = len(tokens) - 1
-            return [tokens[(index * last) // (limit - 1)] for index in range(limit)]
-        left, right = sample(left), sample(right)
-        method = "bounded_sample"
-    similarity = difflib.SequenceMatcher(a=left, b=right, autojunk=False).ratio()
-    return round(100 * similarity, 2), method
+    block_size = 256
+    source_length, output_length = len(source_tokens), len(output_tokens)
+    sampled = source_length > limit or output_length > limit
+    if sampled:
+        block_count = max(1, limit // block_size)
+        # Select contiguous windows at evenly spaced positions. Unlike taking
+        # every Nth token, local edits cannot shift all later sample positions.
+    else:
+        block_count = max(1, math.ceil(max(source_length, output_length) / block_size))
+    matched = 0.0
+    compared = 0
+    for index in range(block_count):
+        if sampled:
+            source_start = round(index * max(0, source_length - block_size) / max(1, block_count - 1))
+            output_start = round(index * max(0, output_length - block_size) / max(1, block_count - 1))
+            source_end = min(source_length, source_start + block_size)
+            output_end = min(output_length, output_start + block_size)
+        else:
+            source_start = round(index * source_length / block_count)
+            source_end = round((index + 1) * source_length / block_count)
+            output_start = round(index * output_length / block_count)
+            output_end = round((index + 1) * output_length / block_count)
+        left = source_tokens[source_start:source_end]
+        right = output_tokens[output_start:output_end]
+        if not left and not right:
+            continue
+        ratio = difflib.SequenceMatcher(a=left, b=right, autojunk=False).ratio()
+        matched += ratio * max(len(left), len(right))
+        compared += max(len(left), len(right))
+    method = "bounded_chunks" if sampled else "chunked"
+    return (round(100 * matched / compared, 2) if compared else None), method
 
 def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_override: str | None = None) -> dict:
     """Return bounded, approximate text and structure indicators for a PDF/DOCX pair."""
