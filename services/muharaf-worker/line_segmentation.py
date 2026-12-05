@@ -70,10 +70,30 @@ def detect_handwritten_lines(image: Image.Image, max_lines: int = 120) -> list[t
         columns = np.flatnonzero(np.count_nonzero(region, axis=0) > 0)
         if columns.size == 0:
             continue
-        x0 = max(0, int(columns[0]) - margin_x)
-        x1 = min(width, int(columns[-1]) + 1 + margin_x)
+        # Split only page-scale whitespace gaps that strongly suggest separate
+        # columns. Ordinary inter-word spaces are much smaller and stay intact.
+        runs = []
+        run_start = int(columns[0])
+        previous = int(columns[0])
+        column_gap = max(40, int(round(width * 0.08)))
+        minimum_column_width = max(24, int(round(width * 0.12)))
+        for column in columns[1:]:
+            column = int(column)
+            if column - previous - 1 >= column_gap:
+                if previous + 1 - run_start >= minimum_column_width:
+                    runs.append((run_start, previous + 1))
+                run_start = column
+            previous = column
+        if previous + 1 - run_start >= minimum_column_width:
+            runs.append((run_start, previous + 1))
+        # If the split would create tiny fragments, keep the original full line.
+        if len(runs) < 2:
+            runs = [(int(columns[0]), int(columns[-1]) + 1)]
         top = max(0, y0 - margin_y)
         bottom = min(height, y1 + margin_y)
-        if x1 - x0 >= 8 and bottom - top >= 8:
-            boxes.append((x0, top, x1, bottom))
+        for segment_x0, segment_x1 in runs:
+            x0 = max(0, segment_x0 - margin_x)
+            x1 = min(width, segment_x1 + margin_x)
+            if x1 - x0 >= 8 and bottom - top >= 8:
+                boxes.append((x0, top, x1, bottom))
     return boxes[:max(1, min(250, int(max_lines)))]
