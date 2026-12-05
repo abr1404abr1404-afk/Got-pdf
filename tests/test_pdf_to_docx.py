@@ -113,7 +113,7 @@ class PdfToDocxTests(unittest.TestCase):
         self.assertEqual(report["quality_status"], "needs_review")
         self.assertIn("ترتيب النص", report["quality_warning"])
 
-    def test_long_document_order_similarity_uses_bounded_sample(self):
+    def test_long_document_order_similarity_avoids_sparse_sample_drift(self):
         from pdf_to_docx import _bounded_sequence_similarity
 
         source = [
@@ -121,18 +121,28 @@ class PdfToDocxTests(unittest.TestCase):
             for index in range(5200)
             for token in ("المادة", str(index), "تنظيم", "المقاولات")
         ]
-        score, method = _bounded_sequence_similarity(source, list(source), max_tokens=3000)
-
+        score, method = _bounded_sequence_similarity(source, list(source), max_tokens=10000)
         self.assertEqual(score, 100.0)
-        self.assertEqual(method, "bounded_sample")
+        self.assertEqual(method, "full")
+
+        slightly_edited = list(source)
+        slightly_edited[2400] = "تعديل"
+        edited_score, edited_method = _bounded_sequence_similarity(source, slightly_edited, max_tokens=10000)
+        self.assertEqual(edited_method, "full")
+        self.assertGreater(edited_score, 99.0)
 
         reordered = list(reversed(source))
-        reordered_score, reordered_method = _bounded_sequence_similarity(
-            source, reordered, max_tokens=3000
-        )
-        self.assertEqual(reordered_method, "bounded_sample")
+        reordered_score, reordered_method = _bounded_sequence_similarity(source, reordered, max_tokens=10000)
+        self.assertEqual(reordered_method, "full")
         self.assertLess(reordered_score, 90.0)
 
+    def test_very_long_document_order_metric_is_explicitly_approximate(self):
+        from pdf_to_docx import _bounded_sequence_similarity
+
+        source = ["word-" + str(index) for index in range(12050)]
+        score, method = _bounded_sequence_similarity(source, list(source), max_tokens=10000)
+        self.assertEqual(score, 100.0)
+        self.assertEqual(method, "bounded_sample")
 
     def test_quality_report_does_not_double_count_merged_table_cells(self):
         source_doc = pymupdf.open()
