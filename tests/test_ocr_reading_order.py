@@ -268,7 +268,9 @@ class OcrModeTests(unittest.TestCase):
         hybrid = next(node for node in main_tree.body if isinstance(node, ast.FunctionDef) and node.name == "_hybrid")
         paddle_helper = next(node for node in main_tree.body if isinstance(node, ast.FunctionDef) and node.name == "_paddle_runtime_available")
         focus_crop = next(node for node in main_tree.body if isinstance(node, ast.FunctionDef) and node.name == "_document_focus_crop")
-        module = ast.Module(body=[paddle_helper, focus_crop, hybrid], type_ignores=[])
+        routing_tree = ast.parse(pathlib.Path("ocr_routing.py").read_text(encoding="utf-8"))
+        paddle_fallback_helper = next(node for node in routing_tree.body if isinstance(node, ast.FunctionDef) and node.name == "should_try_paddle_fallback")
+        module = ast.Module(body=[paddle_helper, focus_crop, paddle_fallback_helper, hybrid], type_ignores=[])
         ast.fix_missing_locations(module)
         calls = []
         namespace = {
