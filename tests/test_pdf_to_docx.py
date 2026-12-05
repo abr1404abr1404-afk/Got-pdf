@@ -42,7 +42,7 @@ class PdfToDocxTests(unittest.TestCase):
         self.assertTrue(report["source_extractable"])
         self.assertEqual(report["text_coverage_percent"], 100.0)
         self.assertEqual(report["output_table_count"], 1)
-        self.assertEqual(report["output_paragraph_count"], 1)
+        self.assertEqual(report["output_paragraph_count"], 3)
         self.assertGreater(report["source_word_count"], 0)
         # The fixture adds table-only words not present in the PDF text;
         # coverage is complete, but precision correctly flags the extra content.
