@@ -100,7 +100,7 @@ async def ocr_image(file: UploadFile = File(...), authorization: str | None = He
     if not _semaphore.acquire(blocking=False):
         raise HTTPException(429, "OCR worker is busy; retry later")
     try:
-        boxes = detect_handwritten_lines(image)
+        boxes = detect_handwritten_lines(image, max_lines=MAX_LINES)
         if not boxes:
             return {"engine": "muharaf", "lines": [], "diagnostics": {"line_count": 0, "detector": "opencv_horizontal_projection_experimental"}}
         model, charset = _load_model()
