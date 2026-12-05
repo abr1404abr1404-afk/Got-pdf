@@ -61,3 +61,34 @@ PP-OCRv5 Arabic 47.63%, EasyOCR 57.07%, and Tesseract PSM 6 85.22%. PaddleOCR
 was the strongest of these three on this small sample, but 47.63% CER is still
 not production-grade handwriting accuracy. It must remain review-assisted;
 do not treat confidence scores as accuracy or automatically accept its output.
+
+## Muharaf Arabic handwriting recognizer
+
+Muharaf is a **line-level recognizer**, not a full-page OCR/layout detector. The
+Got-pdf integration therefore treats it as a specialist candidate only. Its
+separately hosted worker receives the full page image, performs line detection
+and cropping, runs the recognizer on each crop, and returns each recognised
+line with a page-coordinate bounding box using the same JSON response contract
+above. A worker that returns text without valid line boxes is rejected by the
+normalizer and cannot be fused safely with the other engines.
+
+Configure these API-service variables only after deploying and testing a
+compatible HTTPS worker:
+
+- MUHARAF_OCR_URL: HTTPS origin for the page-segmentation + Muharaf recognition worker.
+- MUHARAF_OCR_API_KEY: optional bearer token (store as a secret).
+
+The candidate is considered on pages routed through the handwriting-preserving
+or specialist path. The current page heuristics are not a reliable handwriting
+classifier, so this is a conservative trigger, not a guarantee that every
+handwritten page will be sent to Muharaf. It remains one candidate in the
+multi-engine region fusion; it does not replace Tesseract, PaddleOCR, Surya, or
+EasyOCR. Conflicting line readings remain flagged for review.
+
+The published Muharaf headline CER of 13.31% is reported for its full decoding
+and reranking pipeline on 1,334 test lines. The backbone with greedy decoding
+is reported around 17.0% CER. Neither number is a Got-pdf benchmark result.
+The model expects reasonably segmented lines and is trained for Muharaf-style
+handwriting; it is not a general full-page OCR solution. Benchmark line
+detection separately from line recognition, and evaluate on independent
+documents before considering production use.
