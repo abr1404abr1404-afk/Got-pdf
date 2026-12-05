@@ -46,7 +46,7 @@ from document_layout import analyze_layout, attach_table_regions
 from text_style import analyze_text_style
 from image_cleanup import preview_text_removal
 from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
-from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter
+from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, should_try_paddle_fallback
 from ocr_quality import assess_ocr_quality, should_retry_ocr_quality
 from ocr_engine_selection import select_ocr_candidate, engine_capability_report
 from optional_ocr_workers import run_optional_ocr_worker
@@ -1886,6 +1886,36 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         tess_error = "; ".join(tess_errors) if tess_errors else None
     else:
         tess_rows, tess_error = [], "disabled by explicit PaddleOCR-only mode"
+
+    # Dense printed pages normally start with the lighter Tesseract route.
+    # If that pass is empty or weak, try Paddle once rather than returning a
+    # low-quality result solely because the initial page profile looked simple.
+    tess_mean_confidence = (
+        sum(float(row.get("confidence", 0) or 0) for row in tess_rows) / len(tess_rows)
+        if tess_rows else 0.0
+    )
+    paddle_fallback = should_try_paddle_fallback(
+        mode,
+        bool(paddle_ready or remote_paddle_url),
+        bool(use_paddle_candidate),
+        tess_rows,
+        tess_mean_confidence,
+    )
+    routing["paddle_fallback_triggered"] = paddle_fallback
+    if paddle_fallback:
+        if remote_paddle_url:
+            paddle_rows, paddle_error = _paddle_remote(prepared, language)
+            if not paddle_rows and paddle_ready and PADDLE_LOCAL_FALLBACK:
+                remote_error = paddle_error
+                local_rows, local_error = _paddle(prepared, language)
+                if local_rows:
+                    paddle_rows, paddle_error = local_rows, None
+                else:
+                    paddle_error = f"{remote_error}; local PaddleOCR fallback: {local_error or 'no text'}"
+        elif paddle_ready:
+            paddle_rows, paddle_error = _paddle(prepared, language)
+        routing["paddle_fallback_result"] = "text_returned" if paddle_rows else "no_text"
+
     optional_engine_rows: dict[str, list[dict]] = {}
     optional_engine_errors: dict[str, str | None] = {}
     # Run specialist workers only for difficult page profiles; failures are isolated.
