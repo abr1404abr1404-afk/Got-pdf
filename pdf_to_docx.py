@@ -588,19 +588,70 @@ def convert_pdf_to_docx(data: bytes, password: str = "") -> bytes:
             source.close()
 
 
+def _docx_tables(document) -> list:
+    """Return top-level and nested Word tables once, including tables inside cells."""
+    tables = []
+    seen_tables = set()
+
+    def visit(container):
+        for table in getattr(container, "tables", []):
+            table_xml = table._tbl
+            if table_xml in seen_tables:
+                continue
+            seen_tables.add(table_xml)
+            tables.append(table)
+            seen_cells = set()
+            for row in table.rows:
+                for cell in row.cells:
+                    cell_xml = cell._tc
+                    if cell_xml in seen_cells:
+                        continue
+                    seen_cells.add(cell_xml)
+                    visit(cell)
+
+    visit(document)
+    return tables
+
+
 def _docx_text_parts(document) -> list[str]:
-    """Collect paragraph/table text without counting merged grid cells repeatedly."""
+    """Collect text recursively without double-counting merged cells or nested tables."""
     parts = [paragraph.text for paragraph in document.paragraphs]
     seen_cells = set()
-    for table in document.tables:
-        for row in table.rows:
-            for cell in row.cells:
-                cell_xml = cell._tc
-                if cell_xml in seen_cells:
-                    continue
-                seen_cells.add(cell_xml)
-                parts.append(cell.text)
+
+    def visit(container):
+        for table in getattr(container, "tables", []):
+            for row in table.rows:
+                for cell in row.cells:
+                    cell_xml = cell._tc
+                    if cell_xml in seen_cells:
+                        continue
+                    seen_cells.add(cell_xml)
+                    parts.extend(paragraph.text for paragraph in cell.paragraphs)
+                    visit(cell)
+
+    visit(document)
     return parts
+
+
+def _docx_paragraph_count(document) -> int:
+    """Count paragraphs in the body and recursively inside all table cells."""
+    count = len(document.paragraphs)
+    seen_cells = set()
+
+    def visit(container):
+        nonlocal count
+        for table in getattr(container, "tables", []):
+            for row in table.rows:
+                for cell in row.cells:
+                    cell_xml = cell._tc
+                    if cell_xml in seen_cells:
+                        continue
+                    seen_cells.add(cell_xml)
+                    count += len(cell.paragraphs)
+                    visit(cell)
+
+    visit(document)
+    return count
 
 
 def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_override: str | None = None) -> dict:
@@ -655,8 +706,8 @@ def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_ov
 
         converted = Document(io.BytesIO(docx_bytes))
         output_parts = _docx_text_parts(converted)
-        report["output_paragraph_count"] = len(converted.paragraphs)
-        report["output_table_count"] = len(converted.tables)
+        report["output_paragraph_count"] = _docx_paragraph_count(converted)
+        report["output_table_count"] = len(_docx_tables(converted))
         report["output_image_count"] = len(converted.inline_shapes)
 
         def tokens(value):
