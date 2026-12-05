@@ -82,7 +82,7 @@ class OcrQualityAssessmentTests(unittest.TestCase):
             "bbox": [10, 10, 450, 60],
         }], 600, 800)
         corrupt = assess_ocr_quality([{
-            "text": "هذا نص عربي \\ufffd\\ufffd للاختبار والتأكد من القراءة",
+            "text": "هذا نص عربي " + chr(0xfffd) + chr(0xfffd) + " للاختبار والتأكد من القراءة",
             "confidence": 92,
             "bbox": [10, 10, 450, 60],
         }], 600, 800)
