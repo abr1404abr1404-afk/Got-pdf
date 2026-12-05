@@ -623,7 +623,7 @@ class PdfToDocxTests(unittest.TestCase):
 
         from docx.oxml.ns import qn
         for paragraph in converted.paragraphs:
-            if any("\\u0600" <= char <= "\\u06ff" for char in paragraph.text):
+            if any(0x0600 <= ord(char) <= 0x06ff for char in paragraph.text):
                 self.assertIsNotNone(paragraph._p.pPr.find(qn("w:bidi")))
 
 
