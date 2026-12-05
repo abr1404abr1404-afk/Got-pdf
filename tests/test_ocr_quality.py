@@ -78,3 +78,28 @@ class OcrQualityAssessmentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_corrupt_unicode_characters_are_flagged_without_penalizing_valid_arabic(self):
+        clean = assess_ocr_quality([{
+            "text": "هذا نص عربي سليم للاختبار والتأكد من القراءة",
+            "confidence": 92,
+            "bbox": [10, 10, 450, 60],
+        }], 600, 800)
+        corrupt = assess_ocr_quality([{
+            "text": "هذا نص عربي \\ufffd\\ufffd للاختبار والتأكد من القراءة",
+            "confidence": 92,
+            "bbox": [10, 10, 450, 60],
+        }], 600, 800)
+        self.assertNotIn("suspicious_characters_detected", clean["warnings"])
+        self.assertIn("suspicious_characters_detected", corrupt["warnings"])
+        self.assertEqual(corrupt["metrics"]["suspicious_character_count"], 2)
+        self.assertLess(corrupt["score"], clean["score"])
+
+    def test_non_finite_confidence_and_geometry_are_ignored_safely(self):
+        result = assess_ocr_quality([{
+            "text": "نص عربي صالح للاختبار",
+            "confidence": float("nan"),
+            "bbox": [0, 0, float("inf"), 20],
+        }], 600, 800)
+        self.assertEqual(result["metrics"]["mean_confidence"], 0.0)
+        self.assertEqual(result["metrics"]["bbox_coverage_ratio"], 0.0)
