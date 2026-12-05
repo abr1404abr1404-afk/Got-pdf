@@ -626,15 +626,19 @@ def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_ov
         "output_table_count": 0,
         "output_image_count": 0,
         "source_image_count": 0,
+        "quality_status": "needs_review",
+        "quality_warning": "لم تُثبت مؤشرات الجودة أن النص والتسلسل نُقلا بالكامل؛ راجع ملف Word قبل الاعتماد.",
     }
     try:
         source = pymupdf.open(stream=pdf_bytes, filetype="pdf")
         try:
             if source.needs_pass:
                 report["analysis_status"] = "encrypted_source"
+                report["quality_warning"] = "تعذر تحليل الملف المحمي؛ راجع النص والتنسيق يدويًا بعد فتحه."
                 return report
             if not 1 <= source.page_count <= MAX_CONVERT_PAGES:
                 report["analysis_status"] = "page_limit_exceeded"
+                report["quality_warning"] = "تعذر قياس الجودة لأن عدد الصفحات خارج حد التحليل."
                 return report
             source_parts = []
             source_chars = 0
@@ -673,6 +677,7 @@ def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_ov
         report["output_word_count"] = len(output_tokens)
         if not source_tokens:
             report["analysis_status"] = "no_extractable_source_text"
+            report["quality_warning"] = "لم يُعثر على نص قابل للمقارنة في PDF؛ قد يكون ممسوحًا ضوئيًا. لا تعتبر التحويل مكتمل الجودة قبل مراجعة النص والصور يدويًا."
             return report
         report["source_extractable"] = True
         overlap = sum((Counter(source_tokens) & Counter(output_tokens)).values())
@@ -688,7 +693,29 @@ def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_ov
                 ).ratio(),
                 2,
             )
+        coverage = report["text_coverage_percent"]
+        precision = report["text_precision_percent"]
+        order = report["text_order_similarity_percent"]
+        if coverage is not None and precision is not None and order is not None:
+            if coverage >= 95 and precision >= 95 and order >= 90:
+                report["quality_status"] = "good"
+                report["quality_warning"] = ""
+            else:
+                report["quality_status"] = "needs_review"
+                reasons = []
+                if coverage < 95:
+                    reasons.append(f"تغطية النص {coverage}% أقل من 95%")
+                if precision < 95:
+                    reasons.append(f"مطابقة النص {precision}% أقل من 95%")
+                if order < 90:
+                    reasons.append(f"تشابه ترتيب النص {order}% أقل من 90%")
+                report["quality_warning"] = "التحويل يحتاج مراجعة: " + "؛ ".join(reasons) + "."
+        else:
+            report["quality_status"] = "needs_review"
+            report["quality_warning"] = "تعذر قياس أحد مؤشرات النص؛ راجع ترتيب الفقرات ومحتوى Word يدويًا."
         return report
     except Exception:
         report["analysis_status"] = "analysis_unavailable"
+        report["quality_status"] = "needs_review"
+        report["quality_warning"] = "تعذر تحليل جودة التحويل آليًا؛ راجع النص والتنسيق يدويًا."
         return report
