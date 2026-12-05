@@ -70,6 +70,21 @@ class OcrRegionFusionTests(unittest.TestCase):
         })
         self.assertEqual(len(fused), 2)
 
+    def test_quality_retry_keeps_all_specialist_candidates(self):
+        fused, info = fuse_ocr_regions({
+            "tesseract": [row("العنوان", "tesseract", bbox=(10, 10, 150, 35))],
+            "paddleocr": [row("سطر من بادل", "paddleocr", bbox=(10, 55, 160, 80))],
+            "surya": [row("سطر من سوريا", "surya", bbox=(10, 100, 170, 125))],
+            "tesseract_retry": [row("العنوان", "tesseract_retry", bbox=(11, 10, 151, 35))],
+        })
+        self.assertEqual(len(fused), 3)
+        self.assertEqual(
+            {item["text"] for item in fused},
+            {"العنوان", "سطر من بادل", "سطر من سوريا"},
+        )
+        self.assertEqual(info["input_lines"], 4)
+        self.assertEqual(info["output_regions"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()
