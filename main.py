@@ -99,6 +99,8 @@ SURYA_OCR_URL = os.getenv("SURYA_OCR_URL", "").strip().rstrip("/")
 SURYA_OCR_API_KEY = os.getenv("SURYA_OCR_API_KEY", "").strip()
 EASYOCR_OCR_URL = os.getenv("EASYOCR_OCR_URL", "").strip().rstrip("/")
 EASYOCR_OCR_API_KEY = os.getenv("EASYOCR_OCR_API_KEY", "").strip()
+MUHARAF_OCR_URL = os.getenv("MUHARAF_OCR_URL", "").strip().rstrip("/")
+MUHARAF_OCR_API_KEY = os.getenv("MUHARAF_OCR_API_KEY", "").strip()
 OPTIONAL_OCR_WORKER_TIMEOUT = min(90, max(8, int(os.getenv("OPTIONAL_OCR_WORKER_TIMEOUT", "45"))))
 OPTIONAL_OCR_ALL_PAGES = os.getenv("OPTIONAL_OCR_ALL_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
 PADDLE_OCR_OPT_IN = os.getenv("ENABLE_PADDLE_OCR", "false").strip().lower() in {"1", "true", "yes", "on"}
@@ -1791,9 +1793,12 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     optional_route = routing.get("strategy") in {"enhanced_sparse", "sparse_text", "layout_aware"}
     optional_all_pages = bool(globals().get("OPTIONAL_OCR_ALL_PAGES", False))
     optional_route = optional_route or optional_all_pages
+    # Muharaf recognises segmented lines; the worker must detect page lines and return their boxes.
+    muharaf_route = bool(preserve_strokes or optional_route)
     routing["optional_workers_all_pages"] = optional_all_pages
     optional_urls = (("surya", globals().get("SURYA_OCR_URL", "")), ("easyocr", globals().get("EASYOCR_OCR_URL", "")))
     routing["optional_engine_candidates"] = ([name for name, url in optional_urls if url] if optional_route else [])
+    routing["muharaf_candidate"] = bool(muharaf_route and MUHARAF_OCR_URL)
     if mode == "paddleocr" and not (paddle_ready or PADDLEOCR_REMOTE_URL):
         raise ValueError("PaddleOCR غير مفعّل أو غير مثبت على الخادم.")
     use_paddle_candidate = (
@@ -1882,10 +1887,13 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     optional_engine_errors: dict[str, str | None] = {}
     # Run specialist workers only for difficult page profiles; failures are isolated.
     if mode in {"hybrid", "tesseract"} and optional_route:
-        for worker_name, worker_url, worker_key in (
+        specialist_workers = [
             ("surya", globals().get("SURYA_OCR_URL", ""), globals().get("SURYA_OCR_API_KEY", "")),
             ("easyocr", globals().get("EASYOCR_OCR_URL", ""), globals().get("EASYOCR_OCR_API_KEY", "")),
-        ):
+        ]
+        if muharaf_route:
+            specialist_workers.append(("muharaf", MUHARAF_OCR_URL, MUHARAF_OCR_API_KEY))
+        for worker_name, worker_url, worker_key in specialist_workers:
             if not worker_url:
                 optional_engine_errors[worker_name] = "not_configured"
                 continue
@@ -2054,6 +2062,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
             "paddleocr": {"available": bool(paddle_rows) or paddle_error is None, "error": paddle_error},
             "surya": {"available": bool(optional_engine_rows.get("surya")), "configured": bool(SURYA_OCR_URL), "error": optional_engine_errors.get("surya", "not_run"), "role": "optional_remote_candidate"},
             "easyocr": {"available": bool(optional_engine_rows.get("easyocr")), "configured": bool(EASYOCR_OCR_URL), "error": optional_engine_errors.get("easyocr", "not_run"), "role": "optional_remote_candidate"},
+            "muharaf": {"available": bool(optional_engine_rows.get("muharaf")), "configured": bool(MUHARAF_OCR_URL), "error": optional_engine_errors.get("muharaf", "not_run"), "role": "handwriting_line_recognizer_requires_page_segmentation"},
             "paddleocr_vl": {"available": bool(PADDLEOCR_VL_URL), "role": "advanced_layout_analysis"},
         }),
         "engine_selection": engine_selection,
