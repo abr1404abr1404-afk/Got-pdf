@@ -1,6 +1,6 @@
-# Optional Surya and EasyOCR workers
+# Optional OCR specialist workers
 
-PaddleOCR, Surya, and EasyOCR are independent, opt-in HTTPS services. They are not installed
+PaddleOCR, Surya, EasyOCR, and Muharaf are independent, opt-in HTTPS services. They are not installed
 inside the Render web process. They are called only for difficult page profiles:
 enhanced scans, sparse/decorative text, and complex layouts.
 
