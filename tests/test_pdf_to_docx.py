@@ -113,6 +113,27 @@ class PdfToDocxTests(unittest.TestCase):
         self.assertEqual(report["quality_status"], "needs_review")
         self.assertIn("ترتيب النص", report["quality_warning"])
 
+    def test_long_document_order_similarity_uses_bounded_sample(self):
+        from pdf_to_docx import _bounded_sequence_similarity
+
+        source = [
+            token
+            for index in range(5200)
+            for token in ("المادة", str(index), "تنظيم", "المقاولات")
+        ]
+        score, method = _bounded_sequence_similarity(source, list(source), max_tokens=3000)
+
+        self.assertEqual(score, 100.0)
+        self.assertEqual(method, "bounded_sample")
+
+        reordered = list(reversed(source))
+        reordered_score, reordered_method = _bounded_sequence_similarity(
+            source, reordered, max_tokens=3000
+        )
+        self.assertEqual(reordered_method, "bounded_sample")
+        self.assertLess(reordered_score, 90.0)
+
+
     def test_quality_report_does_not_double_count_merged_table_cells(self):
         source_doc = pymupdf.open()
         page = source_doc.new_page()
