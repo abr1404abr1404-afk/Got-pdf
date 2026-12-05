@@ -49,7 +49,7 @@ from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
 from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter
 from ocr_quality import assess_ocr_quality, should_retry_ocr_quality
 from ocr_engine_selection import select_ocr_candidate, engine_capability_report
-from optional_ocr_workers import run_optional_ocr_worker
+from optional_ocr_workers import run_optional_ocr_worker\nfrom ocr_region_fusion import fuse_ocr_regions
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
@@ -1906,15 +1906,35 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         if worker_rows:
             candidate_rows[worker_name] = worker_rows
     all_rows = [row for rows in candidate_rows.values() for row in rows]
+    region_fusion = {
+        "input_lines": len(all_rows), "output_regions": len(all_rows),
+        "duplicate_candidates_removed": 0, "conflicting_regions": 0,
+        "unique_lines_preserved": len(all_rows),
+        "score_type": "geometry_and_heuristic_review_signal",
+    }
     if len(candidate_rows) > 1:
-        candidate_rows["ensemble"] = _reading_order(_dedupe(all_rows))
+        fused_rows, region_fusion = fuse_ocr_regions(candidate_rows)
+        candidate_rows["ensemble"] = _reading_order(fused_rows)
     elif candidate_rows:
         only_name = next(iter(candidate_rows))
         candidate_rows[only_name] = _reading_order(candidate_rows[only_name])
     merged, engine_selection = select_ocr_candidate(
         candidate_rows, w, h, expected_arabic=expected_arabic
     )
-    used = "hybrid" if engine_selection["selected"] == "ensemble" else engine_selection["selected"]
+    if len(candidate_rows) > 1 and candidate_rows.get("ensemble"):
+        # In hybrid mode the spatially fused ensemble is the integrated result:
+        # it preserves unique lines from each specialist and flags unresolved
+        # same-region disagreements for review instead of choosing one page-wide engine.
+        merged = candidate_rows["ensemble"]
+        engine_selection["selected"] = "region_fusion"
+        engine_selection["reason"] = "geometry_aware_multi_engine_fusion"
+        engine_selection["contributing_engines"] = sorted(
+            name for name in candidate_rows if name != "ensemble"
+        )
+        engine_selection["region_fusion_used"] = True
+    else:
+        engine_selection["region_fusion_used"] = False
+    used = "hybrid" if engine_selection["selected"] in {"ensemble", "region_fusion"} else engine_selection["selected"]
     quality_assessment = assess_ocr_quality(merged, w, h, expected_arabic=expected_arabic)
     quality_retry = {"attempted": False, "accepted": False, "reason": "not_needed"}
     # One bounded alternate-threshold pass only when the first result is weak.
@@ -2000,7 +2020,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
             "easyocr": {"available": bool(optional_engine_rows.get("easyocr")), "configured": bool(EASYOCR_OCR_URL), "error": optional_engine_errors.get("easyocr", "not_run"), "role": "optional_remote_candidate"},
             "paddleocr_vl": {"available": bool(PADDLEOCR_VL_URL), "role": "advanced_layout_analysis"},
         }),
-        "engine_selection": engine_selection,
+        "engine_selection": engine_selection,\n        "region_fusion": region_fusion,
         "document_focus_crop": bool(focus_offset),
         "routing": routing,
     }
