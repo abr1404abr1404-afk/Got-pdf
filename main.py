@@ -1915,7 +1915,9 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     }
     if len(candidate_rows) > 1:
         fused_rows, region_fusion = fuse_ocr_regions(candidate_rows)
-        candidate_rows["ensemble"] = _reading_order(fused_rows)
+        located_rows = [row for row in fused_rows if isinstance(row.get("bbox"), (list, tuple)) and len(row["bbox"]) == 4]
+        unlocated_rows = [row for row in fused_rows if row not in located_rows]
+        candidate_rows["ensemble"] = _reading_order(located_rows) + unlocated_rows
     elif candidate_rows:
         only_name = next(iter(candidate_rows))
         candidate_rows[only_name] = _reading_order(candidate_rows[only_name])
