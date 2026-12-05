@@ -57,10 +57,12 @@ The worker's health response reports whether the model is loaded and whether
 worker authentication is configured.
 
 A five-page paired Muharaf handwritten Arabic benchmark measured mean CER:
-PP-OCRv5 Arabic 47.63%, EasyOCR 57.07%, and Tesseract PSM 6 85.22%. PaddleOCR
-was the strongest of these three on this small sample, but 47.63% CER is still
-not production-grade handwriting accuracy. It must remain review-assisted;
-do not treat confidence scores as accuracy or automatically accept its output.
+PP-OCRv5 Arabic 47.63%, EasyOCR 57.10%, and Tesseract PSM 6 85.22%. The latest
+EasyOCR run reported per-page CERs of 52.20%, 53.58%, 67.93%, 57.10%, and 54.67%
+(mean 57.096%). PaddleOCR was strongest of these three on this small paired
+sample, but 47.63% CER is still not production-grade handwriting accuracy.
+All engines remain review-assisted; do not treat confidence scores as accuracy
+or automatically accept their output.
 
 ## Muharaf Arabic handwriting recognizer
 
