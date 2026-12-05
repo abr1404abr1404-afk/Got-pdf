@@ -91,6 +91,7 @@ def fuse_ocr_regions(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Fuse candidate rows by spatial region, preserving alternatives and unique lines."""
     entries: list[dict[str, Any]] = []
+    unlocated: list[dict[str, Any]] = []
     for engine, rows in candidates.items():
         if not isinstance(rows, list):
             continue
@@ -100,6 +101,9 @@ def fuse_ocr_regions(
             row = dict(source)
             row.setdefault("engine", engine)
             if _box(row) is None:
+                # Some adapters provide text before geometry; retain it as an
+                # unlocated candidate rather than silently discarding content.
+                unlocated.append(row)
                 continue
             entries.append(row)
 
@@ -168,9 +172,11 @@ def fuse_ocr_regions(
         (_box(row) or (0, 0, 0, 0))[1],
         (_box(row) or (0, 0, 0, 0))[0],
     ))
+    fused.extend(unlocated)
     return fused, {
-        "input_lines": len(entries),
+        "input_lines": len(entries) + len(unlocated),
         "output_regions": len(fused),
+        "unlocated_candidates_preserved": len(unlocated),
         "duplicate_candidates_removed": duplicate_count,
         "conflicting_regions": conflict_count,
         "unique_lines_preserved": sum(1 for row in fused if len(row.get("ocr_engines", [])) == 1),
