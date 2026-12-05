@@ -3758,6 +3758,8 @@ async function pdfToDocxLayout(){
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر تحويل PDF إلى Word.");}
     const quality={
       status:response.headers.get("X-Conversion-Analysis")||"analysis_unavailable",
+      qualityStatus:response.headers.get("X-Conversion-Quality")||"needs_review",
+      warning:response.headers.get("X-Conversion-Warning")||"راجع ملف Word قبل الاعتماد.",
       basis:response.headers.get("X-Conversion-Text-Basis")||"native-pdf",
       coverage:response.headers.get("X-Conversion-Text-Coverage"),
       precision:response.headers.get("X-Conversion-Text-Precision"),
@@ -3769,8 +3771,11 @@ async function pdfToDocxLayout(){
     };
     const output=new Uint8Array(await response.arrayBuffer());
     await saveFile(safeName()+"-formatted.docx",output,"application/vnd.openxmlformats-officedocument.wordprocessingml.document");
-    if(quality.status==="no_extractable_source_text"){
-      toast("تم إنشاء Word، لكن الملف الأصلي يبدو ممسوحًا ضوئيًا؛ لا يمكن قياس تغطية النص. راجع النص والصور يدويًا.");
+    if(quality.qualityStatus!=="good"){
+      const metrics=quality.coverage!==null&&quality.coverage!==undefined
+        ?" مؤشرات القياس: تغطية "+quality.coverage+"%"+(quality.precision!==null&&quality.precision!==undefined?"، مطابقة "+quality.precision+"%":"")+"."
+        :"";
+      toast("تم إنشاء Word، لكن الجودة تحتاج مراجعة. "+quality.warning+metrics);
     }else if(quality.coverage!==null&&quality.coverage!==undefined){
       const coverage=Number(quality.coverage),precision=quality.precision===null?null:Number(quality.precision);
       const qualityText="تغطية النص "+coverage+"%"+(precision===null?"":"، دقة المطابقة "+precision+"%")+
