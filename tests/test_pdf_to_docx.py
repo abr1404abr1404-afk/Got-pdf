@@ -116,33 +116,29 @@ class PdfToDocxTests(unittest.TestCase):
     def test_long_document_order_similarity_avoids_sparse_sample_drift(self):
         from pdf_to_docx import _bounded_sequence_similarity
 
-        source = [
-            token
-            for index in range(5200)
-            for token in ("المادة", str(index), "تنظيم", "المقاولات")
-        ]
+        source = ["المادة-" + str(index) for index in range(5200)]
         score, method = _bounded_sequence_similarity(source, list(source), max_tokens=10000)
         self.assertEqual(score, 100.0)
-        self.assertEqual(method, "full")
+        self.assertEqual(method, "chunked")
 
         slightly_edited = list(source)
         slightly_edited[2400] = "تعديل"
         edited_score, edited_method = _bounded_sequence_similarity(source, slightly_edited, max_tokens=10000)
-        self.assertEqual(edited_method, "full")
+        self.assertEqual(edited_method, "chunked")
         self.assertGreater(edited_score, 99.0)
 
         reordered = list(reversed(source))
         reordered_score, reordered_method = _bounded_sequence_similarity(source, reordered, max_tokens=10000)
-        self.assertEqual(reordered_method, "full")
+        self.assertEqual(reordered_method, "chunked")
         self.assertLess(reordered_score, 90.0)
 
-    def test_very_long_document_order_metric_is_explicitly_approximate(self):
+    def test_very_long_document_order_metric_uses_contiguous_bounded_windows(self):
         from pdf_to_docx import _bounded_sequence_similarity
 
         source = ["word-" + str(index) for index in range(12050)]
         score, method = _bounded_sequence_similarity(source, list(source), max_tokens=10000)
         self.assertEqual(score, 100.0)
-        self.assertEqual(method, "bounded_sample")
+        self.assertEqual(method, "bounded_chunks")
 
     def test_quality_report_does_not_double_count_merged_table_cells(self):
         source_doc = pymupdf.open()
