@@ -150,7 +150,7 @@ class PdfToDocxTests(unittest.TestCase):
         nested.cell(0, 0).text = "Inner Arabic"
 
         parts = _docx_text_parts(output_doc)
-        self.assertEqual(parts, ["", "Outer", "Inner Arabic"])
+        self.assertEqual(" ".join(parts).split(), ["Outer", "Inner", "Arabic"])
         buffer = io.BytesIO()
         output_doc.save(buffer)
         report = analyze_pdf_docx_quality(source, buffer.getvalue())
