@@ -1795,10 +1795,13 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     optional_route = optional_route or optional_all_pages
     # Muharaf recognises segmented lines; the worker must detect page lines and return their boxes.
     muharaf_route = bool(preserve_strokes or optional_route)
+    # Optional settings may be absent in extracted test harnesses or partial deployments.
+    muharaf_url = str(globals().get("MUHARAF_OCR_URL", "") or "").strip().rstrip("/")
+    muharaf_api_key = str(globals().get("MUHARAF_OCR_API_KEY", "") or "").strip()
     routing["optional_workers_all_pages"] = optional_all_pages
     optional_urls = (("surya", globals().get("SURYA_OCR_URL", "")), ("easyocr", globals().get("EASYOCR_OCR_URL", "")))
     routing["optional_engine_candidates"] = ([name for name, url in optional_urls if url] if optional_route else [])
-    routing["muharaf_candidate"] = bool(muharaf_route and MUHARAF_OCR_URL)
+    routing["muharaf_candidate"] = bool(muharaf_route and muharaf_url)
     if mode == "paddleocr" and not (paddle_ready or PADDLEOCR_REMOTE_URL):
         raise ValueError("PaddleOCR غير مفعّل أو غير مثبت على الخادم.")
     use_paddle_candidate = (
@@ -1894,7 +1897,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
                 ("easyocr", globals().get("EASYOCR_OCR_URL", ""), globals().get("EASYOCR_OCR_API_KEY", "")),
             ])
         if muharaf_route:
-            specialist_workers.append(("muharaf", MUHARAF_OCR_URL, MUHARAF_OCR_API_KEY))
+            specialist_workers.append(("muharaf", muharaf_url, muharaf_api_key))
         for worker_name, worker_url, worker_key in specialist_workers:
             if not worker_url:
                 optional_engine_errors[worker_name] = "not_configured"
@@ -2064,7 +2067,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
             "paddleocr": {"available": bool(paddle_rows) or paddle_error is None, "error": paddle_error},
             "surya": {"available": bool(optional_engine_rows.get("surya")), "configured": bool(SURYA_OCR_URL), "error": optional_engine_errors.get("surya", "not_run"), "role": "optional_remote_candidate"},
             "easyocr": {"available": bool(optional_engine_rows.get("easyocr")), "configured": bool(EASYOCR_OCR_URL), "error": optional_engine_errors.get("easyocr", "not_run"), "role": "optional_remote_candidate"},
-            "muharaf": {"available": bool(optional_engine_rows.get("muharaf")), "configured": bool(MUHARAF_OCR_URL), "error": optional_engine_errors.get("muharaf", "not_run"), "role": "handwriting_line_recognizer_requires_page_segmentation"},
+            "muharaf": {"available": bool(optional_engine_rows.get("muharaf")), "configured": bool(muharaf_url), "error": optional_engine_errors.get("muharaf", "not_run"), "role": "handwriting_line_recognizer_requires_page_segmentation"},
             "paddleocr_vl": {"available": bool(PADDLEOCR_VL_URL), "role": "advanced_layout_analysis"},
         }),
         "engine_selection": engine_selection,
