@@ -35,6 +35,30 @@ def detect_handwritten_lines(image: Image.Image, max_lines: int = 120) -> list[t
     if start is not None and last is not None:
         bands.append([start, last + 1])
 
+    # Arabic dots and detached letter components can form short bands above/below
+    # the main body. Merge nearby bands only when their horizontal ink overlaps.
+    merge_gap = max(8, min(36, int(round(height * 0.025))))
+    merged_bands: list[list[int]] = []
+    for y0, y1 in bands:
+        columns = np.flatnonzero(np.count_nonzero(joined[y0:y1, :], axis=0) > 0)
+        if columns.size == 0:
+            continue
+        x0, x1 = int(columns[0]), int(columns[-1]) + 1
+        if merged_bands:
+            previous = merged_bands[-1]
+            previous_columns = np.flatnonzero(
+                np.count_nonzero(joined[previous[0]:previous[1], :], axis=0) > 0
+            )
+            if previous_columns.size:
+                px0, px1 = int(previous_columns[0]), int(previous_columns[-1]) + 1
+                overlap = max(0, min(x1, px1) - max(x0, px0))
+                overlap_ratio = overlap / max(1, min(x1 - x0, px1 - px0))
+                if y0 - previous[1] <= merge_gap and overlap_ratio >= 0.12:
+                    previous[1] = y1
+                    continue
+        merged_bands.append([y0, y1])
+    bands = merged_bands
+
     boxes = []
     min_band_height = max(7, int(round(height * 0.004)))
     margin_y = max(2, int(round(height * 0.004)))
