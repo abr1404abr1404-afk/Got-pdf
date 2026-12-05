@@ -697,19 +697,25 @@ def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_ov
         precision = report["text_precision_percent"]
         order = report["text_order_similarity_percent"]
         if coverage is not None and precision is not None and order is not None:
-            if coverage >= 95 and precision >= 95 and order >= 90:
+            reasons = []
+            if coverage < 95:
+                reasons.append(f"تغطية النص {coverage}% أقل من 95%")
+            if precision < 95:
+                reasons.append(f"مطابقة النص {precision}% أقل من 95%")
+            if order < 90:
+                reasons.append(f"تشابه ترتيب النص {order}% أقل من 90%")
+            source_images = report["source_image_count"]
+            output_images = report["output_image_count"]
+            if source_images > output_images:
+                reasons.append(
+                    f"عدد صور المصدر {source_images} أكبر من الصور المنقولة إلى Word {output_images}"
+                )
+            if reasons:
+                report["quality_status"] = "needs_review"
+                report["quality_warning"] = "التحويل يحتاج مراجعة: " + "؛ ".join(reasons) + "."
+            else:
                 report["quality_status"] = "good"
                 report["quality_warning"] = ""
-            else:
-                report["quality_status"] = "needs_review"
-                reasons = []
-                if coverage < 95:
-                    reasons.append(f"تغطية النص {coverage}% أقل من 95%")
-                if precision < 95:
-                    reasons.append(f"مطابقة النص {precision}% أقل من 95%")
-                if order < 90:
-                    reasons.append(f"تشابه ترتيب النص {order}% أقل من 90%")
-                report["quality_warning"] = "التحويل يحتاج مراجعة: " + "؛ ".join(reasons) + "."
         else:
             report["quality_status"] = "needs_review"
             report["quality_warning"] = "تعذر قياس أحد مؤشرات النص؛ راجع ترتيب الفقرات ومحتوى Word يدويًا."
