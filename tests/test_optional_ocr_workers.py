@@ -20,6 +20,15 @@ class OptionalOcrWorkerTests(unittest.TestCase):
         ]}, "paddleocr", 40, 20)
         self.assertEqual([row["confidence"] for row in rows], [72.66,72.66,100.0])
 
+    def test_normalizes_muharaf_line_worker_response(self):
+        rows = normalize_worker_rows({"lines":[
+            {"text":"هذا سطر بخط اليد","confidence":0.84,"bbox":[12,8,188,42]},
+        ]}, "muharaf", 200, 60)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["engine"], "muharaf")
+        self.assertEqual(rows[0]["confidence"], 84.0)
+        self.assertEqual(rows[0]["bbox"], [12,8,188,42])
+
     def test_rejects_malformed_payload(self):
         self.assertEqual(normalize_worker_rows({"result":[]}, "easyocr", 20, 20), [])
 
