@@ -115,6 +115,7 @@ class HybridOcrSelectionTests(unittest.TestCase):
                 "strategy": "layout_aware", "engine_plan": {"candidates": ["paddleocr"]},
                 "preserve_strokes": False, "tesseract_psm": 11,
             }),
+            patch.object(main, "OCR_MODE", "hybrid"),
             patch.object(main, "_paddle_runtime_available", return_value=True),
             patch.object(main, "_paddle", return_value=([paddle_row], None)),
             patch.object(main, "_tesseract", side_effect=[([tess_first], None), ([tess_retry], None)]),
