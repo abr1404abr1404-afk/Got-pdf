@@ -1963,16 +1963,42 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
                 language, 6, timeout_override=8
             )
             if retry_rows:
-                retry_merged = _reading_order(_dedupe((paddle_rows or []) + retry_rows))
+                # Keep every specialist candidate in the retry path. The previous
+                # implementation rebuilt a Tesseract/Paddle-only list here, silently
+                # dropping Surya/EasyOCR and bypassing geometry-aware fusion.
+                retry_candidates = {
+                    name: rows for name, rows in candidate_rows.items()
+                    if name != "ensemble" and rows
+                }
+                retry_candidates["tesseract_retry"] = retry_rows
+                if len(retry_candidates) > 1:
+                    retry_fused, retry_fusion_info = fuse_ocr_regions(retry_candidates)
+                    retry_located = [
+                        row for row in retry_fused
+                        if isinstance(row.get("bbox"), (list, tuple))
+                        and len(row["bbox"]) == 4
+                        and all(isinstance(value, (int, float)) for value in row["bbox"])
+                        and row["bbox"][2] > row["bbox"][0]
+                        and row["bbox"][3] > row["bbox"][1]
+                    ]
+                    retry_unlocated = [row for row in retry_fused if row not in retry_located]
+                    retry_merged = _reading_order(retry_located) + retry_unlocated
+                    quality_retry["fusion"] = retry_fusion_info
+                else:
+                    retry_merged = _reading_order(retry_rows)
                 retry_quality = assess_ocr_quality(
                     retry_merged, w, h, expected_arabic=expected_arabic
                 )
                 if retry_quality["score"] > quality_assessment["score"]:
                     merged = retry_merged
                     quality_assessment = retry_quality
-                    used = "hybrid+quality-retry" if paddle_rows else "tesseract+quality-retry"
+                    used = "hybrid+quality-retry" if len(retry_candidates) > 1 else "tesseract+quality-retry"
                     quality_retry["accepted"] = True
                     quality_retry["reason"] = "higher_heuristic_score"
+                    if len(retry_candidates) > 1:
+                        engine_selection["selected"] = "region_fusion+quality_retry"
+                        engine_selection["reason"] = "quality_retry_improved_fused_candidate"
+                        engine_selection["contributing_engines"] = sorted(retry_candidates)
                 else:
                     quality_retry["reason"] = "candidate_not_better"
             elif retry_error:
