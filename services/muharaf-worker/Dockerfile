@@ -19,5 +19,6 @@ RUN python -m pip install --upgrade pip && \
       'pillow>=10.3' 'numpy>=1.26,<2' 'opencv-python-headless>=4.10,<5' 'huggingface_hub>=0.26,<1'
 
 COPY services/muharaf-worker/app.py ./app.py
+COPY services/muharaf-worker/line_segmentation.py ./line_segmentation.py
 EXPOSE 8000
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
