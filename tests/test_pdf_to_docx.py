@@ -135,6 +135,32 @@ class PdfToDocxTests(unittest.TestCase):
         self.assertEqual(report["matched_word_count"], 2)
         self.assertEqual(report["text_precision_percent"], 100.0)
 
+
+    def test_quality_report_counts_nested_tables_and_text(self):
+        source_doc = pymupdf.open()
+        page = source_doc.new_page()
+        page.insert_text((72, 100), "Outer Inner Arabic", fontsize=12)
+        source = source_doc.tobytes()
+        source_doc.close()
+
+        output_doc = Document()
+        outer = output_doc.add_table(rows=1, cols=1)
+        outer.cell(0, 0).text = "Outer"
+        nested = outer.cell(0, 0).add_table(rows=1, cols=1)
+        nested.cell(0, 0).text = "Inner Arabic"
+
+        parts = _docx_text_parts(output_doc)
+        self.assertEqual(parts, ["", "Outer", "Inner Arabic"])
+        buffer = io.BytesIO()
+        output_doc.save(buffer)
+        report = analyze_pdf_docx_quality(source, buffer.getvalue())
+
+        self.assertEqual(report["output_table_count"], 2)
+        self.assertEqual(report["output_paragraph_count"], 3)
+        self.assertEqual(report["output_word_count"], 3)
+        self.assertEqual(report["text_coverage_percent"], 100.0)
+        self.assertEqual(report["text_precision_percent"], 100.0)
+
     def test_quality_report_marks_scanned_pdf_without_extractable_text(self):
         source_doc = pymupdf.open()
         source_doc.new_page()
