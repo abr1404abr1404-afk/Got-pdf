@@ -161,6 +161,9 @@ const failures = [];
     const after=await imageOverlay.evaluate(el=>({
       width:el.getBoundingClientRect().width,
       textWidth:el.querySelector(".t").getBoundingClientRect().width,
+      textClientWidth:el.querySelector(".t").clientWidth,
+      textScrollWidth:el.querySelector(".t").scrollWidth,
+      textOverflowPx:Math.max(0,el.querySelector(".t").scrollWidth-el.querySelector(".t").clientWidth),
       fontSize:getComputedStyle(el).fontSize,
       direction:getComputedStyle(el.querySelector(".t")).direction
     }));
