@@ -1,7 +1,7 @@
 import unittest
 from PIL import Image, ImageDraw
 
-from app import detect_handwritten_lines
+from line_segmentation import detect_handwritten_lines
 
 
 class MuharafLineDetectionTests(unittest.TestCase):
