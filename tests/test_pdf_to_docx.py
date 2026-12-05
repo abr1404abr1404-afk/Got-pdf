@@ -44,8 +44,11 @@ class PdfToDocxTests(unittest.TestCase):
         self.assertEqual(report["output_table_count"], 1)
         self.assertEqual(report["output_paragraph_count"], 1)
         self.assertGreater(report["source_word_count"], 0)
-        self.assertEqual(report["quality_status"], "good")
-        self.assertEqual(report["quality_warning"], "")
+        # The fixture adds table-only words not present in the PDF text;
+        # coverage is complete, but precision correctly flags the extra content.
+        self.assertEqual(report["quality_status"], "needs_review")
+        self.assertLess(report["text_precision_percent"], 95)
+        self.assertIn("مطابقة النص", report["quality_warning"])
 
 
     def test_quality_report_flags_missing_text_and_low_retention(self):
