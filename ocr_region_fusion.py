@@ -146,7 +146,7 @@ def fuse_ocr_regions(
         distinct = []
         for item in compact:
             text = str(item.get("text", "")).strip()
-            if text and all(_similarity(text, prior) < 0.82 for prior in distinct):
+            if text and all(_similarity(text, prior) < 0.96 for prior in distinct):
                 distinct.append(text)
         if len(distinct) > 1:
             conflict_count += 1
