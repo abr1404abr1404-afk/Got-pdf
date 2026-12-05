@@ -82,6 +82,29 @@ def classify_page_features(features: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def should_try_paddle_fallback(
+    mode: str,
+    paddle_available: bool,
+    paddle_already_attempted: bool,
+    tesseract_rows: list[dict],
+    mean_confidence: float,
+    threshold: float = 50.0,
+) -> bool:
+    """Run Paddle once when hybrid Tesseract output is absent or notably weak."""
+    if str(mode or "").strip().lower() != "hybrid":
+        return False
+    if not paddle_available or paddle_already_attempted:
+        return False
+    if not tesseract_rows:
+        return True
+    try:
+        confidence = float(mean_confidence)
+        cutoff = max(0.0, min(100.0, float(threshold)))
+    except (TypeError, ValueError, OverflowError):
+        return True
+    return confidence < cutoff
+
+
 def strategy_preserves_strokes(strategy: str) -> bool:
     """Avoid destructive thresholding on sparse/decorative or poor-quality pages."""
     return str(strategy or "").strip().lower() in {"sparse_text", "enhanced_sparse"}

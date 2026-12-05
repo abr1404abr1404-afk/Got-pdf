@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any
 
 
@@ -16,7 +17,11 @@ def assess_ocr_quality(
     text = " ".join(str(row.get("text", "")) for row in rows).strip()
     compact = re.sub(r"\s+", "", text)
     char_count = len(compact)
-    arabic_count = sum("\u0600" <= char <= "\u06ff" for char in compact)
+    arabic_count = sum(
+        unicodedata.category(char).startswith("L")
+        and "ARABIC" in unicodedata.name(char, "")
+        for char in compact
+    )
     arabic_ratio = arabic_count / max(1, char_count)
 
     word_confidences = [

@@ -29,6 +29,13 @@ for page_index in range(min(5, doc.page_count)):
     image_name = "real-dubai-law-page" + str(page_index + 1) + ".png"
     text_name = "real-dubai-law-page" + str(page_index + 1) + ".txt"
     pix.save(OUT / image_name)
+    if page_index == 0:
+        # The OCR fixture stays full-resolution; use a bounded-size copy only
+        # for the browser save-flow image-overlay test to avoid embedding a
+        # multi-megapixel PNG in the exported PDF.
+        with Image.open(OUT / image_name) as source_image:
+            source_image.thumbnail((640, 900))
+            source_image.save(OUT / "real-dubai-law-page1-save-test.png", format="PNG", optimize=True)
     reference = page.get_text("text")
     (OUT / text_name).write_text(reference, encoding="utf-8")
     samples.append({

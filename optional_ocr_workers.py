@@ -5,6 +5,13 @@ import cv2
 import httpx
 import numpy as np
 
+def _normalize_confidence(value: Any) -> float:
+    """Normalize common OCR confidence conventions (0..1 or 0..100) to percent."""
+    confidence = float(value)
+    if 0.0 <= confidence <= 1.0:
+        confidence *= 100.0
+    return max(0.0, min(100.0, confidence))
+
 def normalize_worker_rows(payload: Any, engine: str, width: int, height: int) -> list[dict]:
     if not isinstance(payload, dict) or not isinstance(payload.get("lines"), list):
         return []
@@ -14,18 +21,18 @@ def normalize_worker_rows(payload: Any, engine: str, width: int, height: int) ->
             continue
         text = str(item.get("text") or "").strip()
         box = item.get("bbox")
-        if not text or not isinstance(box, (list, tuple)) or len(box) != 4:
-            continue
         try:
+            if not text or not isinstance(box, (list, tuple)) or len(box) != 4:
+                continue
             x0, y0, x1, y1 = (int(round(float(v))) for v in box)
-            confidence = float(item.get("confidence", 0))
+            confidence = _normalize_confidence(item.get("confidence", 0))
         except (TypeError, ValueError, OverflowError):
             continue
         x0, x1 = max(0, min(width, x0)), max(0, min(width, x1))
         y0, y1 = max(0, min(height, y0)), max(0, min(height, y1))
         if x1 <= x0 or y1 <= y0:
             continue
-        rows.append({"text": text, "confidence": max(0.0, min(100.0, confidence)), "bbox": [x0, y0, x1, y1], "engine": engine})
+        rows.append({"text": text, "confidence": confidence, "bbox": [x0, y0, x1, y1], "engine": engine})
     return rows
 
 def run_optional_ocr_worker(image: np.ndarray, language: str, base_url: str, api_key: str = "", engine: str = "optional", timeout_seconds: int = 45) -> tuple[list[dict], str | None]:

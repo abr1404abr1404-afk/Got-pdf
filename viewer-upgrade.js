@@ -1,51 +1,7 @@
 (() => {
   "use strict";
   const $ = id => document.getElementById(id);
-  const toast = message => {
-    const el = $("toast");
-    if (el) { el.textContent = message; el.style.display = "block"; }
-  };
-
-  // Save files to a user-chosen location where the browser supports it.
-  // Other browsers use the standard download flow; sharing remains a separate action.
-  window.saveFile = async function(name, bytes, mime) {
-    mime = mime || "application/pdf";
-    if (mime === "application/pdf" && typeof window.requestPdfHistoryConsent === "function") {
-      try {
-        if (await window.requestPdfHistoryConsent() && typeof window.recordPdfVersion === "function") {
-          await window.recordPdfVersion(name, bytes);
-        }
-      } catch (error) { console.warn("PDF history:", error); }
-    }
-    const blob = new Blob([bytes], { type: mime });
-    try {
-      if (typeof window.showSaveFilePicker === "function" && window.isSecureContext) {
-        const handle = await window.showSaveFilePicker({
-          suggestedName: name,
-          types: [{ description: mime === "application/pdf" ? "ملف PDF" : "ملف",
-            accept: { [mime]: [mime === "application/pdf" ? ".pdf" : ".bin"] } }]
-        });
-        const writable = await handle.createWritable();
-        await writable.write(blob);
-        await writable.close();
-        toast("تم حفظ الملف في المكان الذي اخترته.");
-        return;
-      }
-    } catch (error) {
-      if (error && error.name === "AbortError") return;
-      console.warn("Save picker unavailable; using browser download:", error);
-    }
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = name;
-    link.style.display = "none";
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
-    toast("بدأ تنزيل الملف. يمكنك تغيير مجلد التنزيلات من إعدادات المتصفح.");
-  };
+  // Keep the canonical save flow from index.html; do not override window.saveFile here.
 
   const main = $("main");
   if (!main) return;

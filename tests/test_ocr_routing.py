@@ -1,6 +1,6 @@
 import unittest
 
-from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, strategy_preserves_strokes
+from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, should_try_paddle_fallback, strategy_preserves_strokes
 
 
 class PageRoutingTests(unittest.TestCase):
@@ -75,6 +75,23 @@ class PageRoutingTests(unittest.TestCase):
         plan = choose_available_engines(profile, ["tesseract", "paddleocr"])
         self.assertEqual(plan["primary"], "paddleocr")
         self.assertTrue(plan["ensemble"])
+
+    def test_hybrid_uses_paddle_fallback_when_tesseract_returns_no_text(self):
+        self.assertTrue(should_try_paddle_fallback("hybrid", True, False, [], 0))
+
+    def test_hybrid_uses_paddle_fallback_when_tesseract_confidence_is_weak(self):
+        self.assertTrue(should_try_paddle_fallback("hybrid", True, False, [{"text": "نص"}], 42.0))
+
+    def test_hybrid_skips_paddle_fallback_when_tesseract_is_strong(self):
+        self.assertFalse(should_try_paddle_fallback("hybrid", True, False, [{"text": "نص"}], 76.0))
+
+    def test_paddle_fallback_never_runs_twice_or_without_availability(self):
+        rows = [{"text": "نص"}]
+        self.assertFalse(should_try_paddle_fallback("hybrid", True, True, rows, 20.0))
+        self.assertFalse(should_try_paddle_fallback("hybrid", False, False, rows, 20.0))
+
+    def test_explicit_tesseract_mode_does_not_start_paddle_fallback(self):
+        self.assertFalse(should_try_paddle_fallback("tesseract", True, False, [], 0))
 
     def test_handwriting_is_not_claimed_from_heuristics(self):
         profile = classify_page_features({

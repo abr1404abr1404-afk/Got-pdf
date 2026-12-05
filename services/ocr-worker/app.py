@@ -29,6 +29,15 @@ def _load_model():
         if ENGINE == "easyocr":
             import easyocr
             _model = easyocr.Reader(["ar", "en"], gpu=os.getenv("OCR_GPU", "false").lower() == "true")
+        elif ENGINE == "paddleocr":
+            from paddleocr import PaddleOCR
+            _model = PaddleOCR(
+                ocr_version="PP-OCRv5", lang="ar", device="cpu",
+                enable_mkldnn=False, cpu_threads=2,
+                use_doc_orientation_classify=False,
+                use_doc_unwarping=False,
+                use_textline_orientation=False,
+            )
         elif ENGINE == "surya":
             # Surya 2.x delegates inference to a separately hosted vLLM/llama.cpp backend.
             if not os.getenv("SURYA_INFERENCE_URL", "").strip():
@@ -37,7 +46,7 @@ def _load_model():
             manager = SuryaInferenceManager()
             _model = (manager, RecognitionPredictor(manager))
         else:
-            raise RuntimeError("OCR_ENGINE must be easyocr or surya")
+            raise RuntimeError("OCR_ENGINE must be paddleocr, easyocr, or surya")
         return _model
 
 def _bbox(points, width: int, height: int) -> list[int] | None:
@@ -84,6 +93,51 @@ def _plain_text(value: str) -> str:
         return html.unescape(value)
 
 
+def _paddleocr(image: Image.Image, model) -> list[dict]:
+    """Convert PaddleOCR PP-OCRv5 prediction objects to the worker line contract."""
+    predictions = model.predict(np.asarray(image.convert("RGB")))
+    rows = []
+    for prediction in predictions or []:
+        payload = getattr(prediction, "json", None)
+        if callable(payload):
+            payload = payload()
+        if not isinstance(payload, dict):
+            continue
+        data = payload.get("res", payload)
+        if not isinstance(data, dict):
+            continue
+        texts = data.get("rec_texts") or []
+        boxes = data.get("rec_boxes") or data.get("rec_polys") or []
+        scores = data.get("rec_scores") or []
+        for index, raw_text in enumerate(texts):
+            text = str(raw_text or "").strip()
+            if not text:
+                continue
+            raw_box = boxes[index] if index < len(boxes) else []
+            try:
+                coords = np.asarray(raw_box, dtype=float).reshape(-1).tolist()
+                if len(coords) >= 8:
+                    points = [[coords[i], coords[i + 1]] for i in range(0, 8, 2)]
+                    box = _bbox(points, image.width, image.height)
+                elif len(coords) >= 4:
+                    x0, y0, x1, y1 = coords[:4]
+                    box = _bbox([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], image.width, image.height)
+                else:
+                    box = None
+                confidence = float(scores[index]) if index < len(scores) else 0.0
+                if confidence <= 1.0:
+                    confidence *= 100.0
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if box:
+                rows.append({
+                    "text": text,
+                    "confidence": round(max(0.0, min(100.0, confidence)), 2),
+                    "bbox": box,
+                })
+    return rows
+
+
 def _surya(image: Image.Image, model) -> list[dict]:
     _, recognition_predictor = model
     predictions = recognition_predictor([image.convert("RGB")])
@@ -116,7 +170,8 @@ def _surya(image: Image.Image, model) -> list[dict]:
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "engine": ENGINE, "model_loaded": _model is not None}
+    return {"ok": True, "engine": ENGINE, "model_loaded": _model is not None,
+            "authenticated": bool(API_KEY)}
 
 @app.post("/api/ocr/image")
 async def ocr_image(file: UploadFile = File(...), language: str = Form("ara+eng"), engine: str | None = Form(default=None), authorization: str | None = Header(default=None)):
@@ -142,7 +197,12 @@ async def ocr_image(file: UploadFile = File(...), language: str = Form("ara+eng"
         raise HTTPException(429, "OCR worker is busy; retry later")
     try:
         model = _load_model()
-        rows = _easyocr(image, model) if ENGINE == "easyocr" else _surya(image, model)
+        if ENGINE == "easyocr":
+            rows = _easyocr(image, model)
+        elif ENGINE == "paddleocr":
+            rows = _paddleocr(image, model)
+        else:
+            rows = _surya(image, model)
         return {"engine": ENGINE, "lines": rows}
     except Exception as exc:
         raise HTTPException(503, f"OCR model unavailable: {type(exc).__name__}")
