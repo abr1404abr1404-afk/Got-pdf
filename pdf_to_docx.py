@@ -654,6 +654,29 @@ def _docx_paragraph_count(document) -> int:
     return count
 
 
+def _bounded_sequence_similarity(source_tokens: list[str], output_tokens: list[str], max_tokens: int = 3000) -> tuple[float | None, str]:
+    """Compare reading order with a deterministic, evenly spaced sample for long documents."""
+    import difflib
+
+    if not source_tokens or not output_tokens:
+        return None, "unavailable"
+    limit = max(100, int(max_tokens))
+
+    def sample(tokens: list[str]) -> list[str]:
+        if len(tokens) <= limit:
+            return tokens
+        last = len(tokens) - 1
+        return [tokens[(index * last) // (limit - 1)] for index in range(limit)]
+
+    sampled_source = sample(source_tokens)
+    sampled_output = sample(output_tokens)
+    method = "full" if len(source_tokens) <= limit and len(output_tokens) <= limit else "bounded_sample"
+    similarity = difflib.SequenceMatcher(
+        a=sampled_source, b=sampled_output, autojunk=False
+    ).ratio()
+    return round(100 * similarity, 2), method
+
+
 def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_override: str | None = None) -> dict:
     """Return bounded, approximate text and structure indicators for a PDF/DOCX pair."""
     import difflib
@@ -671,6 +694,7 @@ def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_ov
         "text_coverage_percent": None,
         "text_precision_percent": None,
         "text_order_similarity_percent": None,
+        "text_order_analysis": "unavailable",
         "source_extractable": False,
         "source_text_basis": "native-pdf",
         "output_paragraph_count": 0,
@@ -736,14 +760,12 @@ def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_ov
         report["text_coverage_percent"] = round(100 * overlap / len(source_tokens), 2)
         if output_tokens:
             report["text_precision_percent"] = round(100 * overlap / len(output_tokens), 2)
-        # Keep sequence analysis bounded for large documents.
-        if len(source_tokens) <= 3000 and len(output_tokens) <= 3000:
-            report["text_order_similarity_percent"] = round(
-                100 * difflib.SequenceMatcher(
-                    a=source_tokens, b=output_tokens, autojunk=False
-                ).ratio(),
-                2,
-            )
+        # Keep sequence analysis bounded while still evaluating long documents.
+        order_similarity, order_method = _bounded_sequence_similarity(
+            source_tokens, output_tokens, max_tokens=3000
+        )
+        report["text_order_similarity_percent"] = order_similarity
+        report["text_order_analysis"] = order_method
         coverage = report["text_coverage_percent"]
         precision = report["text_precision_percent"]
         order = report["text_order_similarity_percent"]
