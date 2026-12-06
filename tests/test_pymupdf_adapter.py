@@ -79,6 +79,11 @@ class PyMuPDFAdapterTests(unittest.TestCase):
         self.assertEqual(snapshot.pages[0].width, 360)
         self.assertEqual(snapshot.pages[0].height, 480)
         self.assertTrue(all(not item.editable for item in snapshot.objects))
+        link = next(item for item in snapshot.objects if item.kind == "link")
+        self.assertEqual(
+            (link.bounds.x0, link.bounds.y0, link.bounds.x1, link.bounds.y1),
+            (20.0, 150.0, 160.0, 175.0),
+        )
 
     def test_rejects_non_pdf_empty_and_invalid_page_limits(self):
         for payload in (b"", b"not a PDF"):
