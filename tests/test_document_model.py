@@ -22,6 +22,22 @@ class DocumentModelTests(unittest.TestCase):
             fingerprint="a" * 64,
         )
 
+    def test_rejects_boolean_integer_fields(self):
+        ref = EngineObjectRef("pdfjs", "text:0", "b" * 64)
+        with self.assertRaisesRegex(ValueError, "Page index"):
+            DocumentPage(PAGE, True, 600, 800)
+        with self.assertRaisesRegex(ValueError, "revision"):
+            DocumentSnapshot(DOC, True, (DocumentPage(PAGE, 0, 600, 800),))
+        with self.assertRaisesRegex(ValueError, "z_order"):
+            DocumentObject(
+                stable_object_id(DOC, PAGE, ref), PAGE, "text",
+                Rect(0, 0, 10, 10), (ref,), z_order=True,
+            )
+
+    def test_engine_reference_requires_string_source_id(self):
+        with self.assertRaisesRegex(ValueError, "source_id must be a string"):
+            EngineObjectRef("pdfjs", ["mutable", "list"], "b" * 64)
+
     def test_canonical_geometry_and_intersection(self):
         a = Rect(10, 20, 100, 80)
         b = Rect(90, 70, 120, 110)

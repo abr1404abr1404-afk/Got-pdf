@@ -115,8 +115,8 @@ class EngineObjectRef:
     def __post_init__(self) -> None:
         if self.engine not in ENGINE_NAMES:
             raise ValueError(f"Unsupported engine identifier: {self.engine}")
-        if not self.source_id or len(self.source_id) > 512:
-            raise ValueError("source_id must contain 1..512 characters.")
+        if not isinstance(self.source_id, str) or not self.source_id or len(self.source_id) > 512:
+            raise ValueError("source_id must be a string containing 1..512 characters.")
         if not re.fullmatch(r"[a-f0-9]{16,128}", self.fingerprint):
             raise ValueError("fingerprint must be 16..128 lowercase hexadecimal characters.")
 
@@ -158,7 +158,7 @@ class DocumentObject:
             raise ValueError(f"Unsupported object kind: {self.kind}")
         if not isinstance(self.bounds, Rect):
             raise ValueError("bounds must be a Rect.")
-        if not isinstance(self.z_order, int):
+        if not isinstance(self.z_order, int) or isinstance(self.z_order, bool):
             raise ValueError("z_order must be an integer.")
         if self.confidence is not None:
             confidence = _finite_number(self.confidence, "confidence")
@@ -184,7 +184,7 @@ class DocumentPage:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "page_id", _uuid(self.page_id, "page_id"))
-        if not isinstance(self.index, int) or self.index < 0:
+        if not isinstance(self.index, int) or isinstance(self.index, bool) or self.index < 0:
             raise ValueError("Page index must be a non-negative integer.")
         width = _finite_number(self.width, "width")
         height = _finite_number(self.height, "height")
@@ -213,7 +213,7 @@ class DocumentSnapshot:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "document_id", _uuid(self.document_id, "document_id"))
-        if not isinstance(self.revision, int) or self.revision < 0:
+        if not isinstance(self.revision, int) or isinstance(self.revision, bool) or self.revision < 0:
             raise ValueError("revision must be a non-negative integer.")
         if self.schema_version != SCHEMA_VERSION:
             raise ValueError(f"Unsupported document schema version: {self.schema_version}")
