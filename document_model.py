@@ -9,10 +9,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from hashlib import sha256
-import json
 import math
 import re
-from typing import Any, Iterable, Literal
+from typing import Any, Mapping
+from types import MappingProxyType
 from uuid import UUID, uuid4
 
 
@@ -21,6 +21,24 @@ OBJECT_KINDS = {
     "text", "image", "path", "annotation", "form_field", "link",
     "widget", "group", "unknown",
 }
+def _freeze(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return MappingProxyType({str(key): _freeze(item) for key, item in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze(item) for item in value)
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    raise ValueError("metadata must contain only JSON-compatible values.")
+
+
+def _thaw(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {str(key): _thaw(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [_thaw(item) for item in value]
+    return value
+
+
 ENGINE_NAMES = {
     "pdfjs", "pdf_lib", "pymupdf", "pdfium", "qpdf", "mupdf",
     "tesseract", "paddleocr", "easyocr", "surya", "paddleocr_vl",
@@ -129,7 +147,7 @@ class DocumentObject:
     z_order: int = 0
     editable: bool = False
     confidence: float | None = None
-    metadata: dict[str, Any] = field(default_factory=dict)
+    metadata: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "object_id", _uuid(self.object_id, "object_id"))
@@ -145,10 +163,11 @@ class DocumentObject:
             if not 0 <= confidence <= 1:
                 raise ValueError("confidence must be between 0 and 1.")
             object.__setattr__(self, "confidence", confidence)
+        object.__setattr__(self, "source_refs", tuple(self.source_refs))
         if len(self.source_refs) != len(set(self.source_refs)):
             raise ValueError("source_refs cannot contain duplicates.")
         # Metadata is copied to prevent accidental mutation through caller aliases.
-        object.__setattr__(self, "metadata", dict(self.metadata))
+        object.__setattr__(self, "metadata", _freeze(self.metadata))
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,6 +217,8 @@ class DocumentSnapshot:
             raise ValueError(f"Unsupported document schema version: {self.schema_version}")
         if not self.pages:
             raise ValueError("A document snapshot must contain at least one page.")
+        object.__setattr__(self, "pages", tuple(self.pages))
+        object.__setattr__(self, "objects", tuple(self.objects))
         page_ids = [page.page_id for page in self.pages]
         if len(page_ids) != len(set(page_ids)):
             raise ValueError("Page identifiers must be unique.")
@@ -239,7 +260,7 @@ class DocumentSnapshot:
                     "width": page.width, "height": page.height,
                     "rotation": page.rotation,
                     "crop_box": page.crop_box.to_dict() if page.crop_box else None,
-                    "metadata": dict(page.metadata),
+                    "metadata": _thaw(page.metadata),
                 }
                 for page in self.pages
             ],
@@ -253,11 +274,11 @@ class DocumentSnapshot:
                     ],
                     "text": item.text, "z_order": item.z_order,
                     "editable": item.editable, "confidence": item.confidence,
-                    "metadata": dict(item.metadata),
+                    "metadata": _thaw(item.metadata),
                 }
                 for item in self.objects
             ],
-            "metadata": dict(self.metadata),
+            "metadata": _thaw(self.metadata),
         }
 
 
