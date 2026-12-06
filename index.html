@@ -4981,6 +4981,12 @@ function showEngineInspectionReport(reports){
       "تعليقات ونماذج وروابط وعناصر أخرى"
     );
     section.append(stats);
+    if(summary.matching.inconsistentCounts){
+      section.append(engineReportElement(
+        "p","engine-report-note",
+        "تنبيه سلامة البيانات: أعداد المطابقة الواردة من المحركات غير متسقة. تم تقييد النسبة المعروضة إلى عدد مقاطع المتصفح، ولا ينبغي اعتبارها نتيجة مطابقة نهائية."
+      ));
+    }
     const tableWrap=engineReportElement("div","engine-report-table-wrap");
     const table=engineReportElement("table","engine-report-table");
     const thead=engineReportElement("thead","");
