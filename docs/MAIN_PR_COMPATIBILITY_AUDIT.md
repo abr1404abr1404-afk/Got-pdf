@@ -78,3 +78,10 @@ The inspection report is now covered at three levels:
 - Browser integration test `tests/e2e/engine-inspection-report.spec.cjs` exercises PDF opening, explicit upload consent, mocked reconciliation, report rendering, JSON download, and verifies that the JSON contains structural data rather than PDF bytes. It is wired into `.github/workflows/real-arabic-ocr-browser.yml`.
 
 The latest workflow runs for this head were queued when checked; this is implementation evidence, not a claim that the new checks have passed.
+
+
+## Cross-engine report integrity hardening — 7 December 2026
+
+The user-facing inspection summary now bounds the displayed match count by the browser text-object count. It preserves the raw server-reported matched count separately and sets an `inconsistentCounts` flag when matched/unmatched totals do not reconcile with the browser count. The report UI displays an Arabic integrity warning when this occurs, rather than presenting an impossible match percentage above 100%.
+
+Regression coverage was added for over-reported matches and inconsistent totals in `tests/ui/engine-inspection-report.test.mjs`. This is defensive reporting: it does not change PDF content, matching decisions, or imported-object editability. CI on the new head is required before considering the change validated.
