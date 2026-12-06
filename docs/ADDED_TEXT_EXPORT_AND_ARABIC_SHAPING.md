@@ -116,7 +116,11 @@ Unicode sequence consistently. Examples included Arabic presentation-form
 characters, unexpected glyph-code values around lam-alef forms, and reordered
 or split mixed-direction runs. The test therefore records and explicitly
 expects this known extraction gap rather than treating it as a passing vector
-text milestone.
+text milestone. It now classifies the observed extraction defects (Arabic
+presentation-form output, non-whitespace control-code artifacts, and logical
+Unicode mismatch) and asserts that joining, diacritics, and lam-alef fixtures
+remain affected. This makes the blocker specific rather than allowing an
+unrelated whitespace-only mismatch to satisfy the gate.
 
 This is a substantive blocker: a PDF that looks shaped but cannot reliably
 round-trip its logical Unicode text is not acceptable as searchable/selectable
