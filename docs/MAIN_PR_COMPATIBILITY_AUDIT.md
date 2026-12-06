@@ -66,3 +66,15 @@ No merge, change to `main`, or production deployment is performed by this audit.
 ## Follow-up product improvement — inspection report
 
 The UI now turns saved cross-engine reconciliation into a user-facing report. It displays document-wide object counts, PDF.js/PyMuPDF text-match coverage, per-page dimensions and rotation, content classification, and per-page text/image/vector counts. The report can be exported locally as JSON; it contains structural summary data, not PDF bytes. A rerun clears stale results for the selected files, and if a multi-file run partially fails the completed reports remain reviewable. Pure summary logic has dedicated Node tests and frontend/CI guards.
+
+## Latest inspected implementation head
+
+Current feature branch head at this update: `357c4ce1e9a8a89aeb5c35849b34d4250fe7572a`.
+
+The inspection report is now covered at three levels:
+
+- Pure JavaScript summary tests in `tests/ui/engine-inspection-report.test.mjs`.
+- Frontend static checks verify that the report module, action, and local CSS are present.
+- Browser integration test `tests/e2e/engine-inspection-report.spec.cjs` exercises PDF opening, explicit upload consent, mocked reconciliation, report rendering, JSON download, and verifies that the JSON contains structural data rather than PDF bytes. It is wired into `.github/workflows/real-arabic-ocr-browser.yml`.
+
+The latest workflow runs for this head were queued when checked; this is implementation evidence, not a claim that the new checks have passed.
