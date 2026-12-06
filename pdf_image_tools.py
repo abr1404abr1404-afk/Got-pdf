@@ -584,6 +584,8 @@ def replace_isolated_arabic_pdf_text(data: bytes, operation: dict[str, Any]) -> 
     replacement = replacement.strip()
     if not re.search(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]", replacement):
         raise ValueError("يجب أن يحتوي النص البديل على حروف عربية.")
+    if "\n" in replacement or "\r" in replacement:
+        raise ValueError("يدعم الاستبدال حاليًا سطرًا عربيًا واحدًا فقط.")
     if any(ord(ch) < 32 and ch not in "\n\t" for ch in replacement):
         raise ValueError("النص البديل يحتوي على محارف غير مدعومة.")
     try:
@@ -649,8 +651,6 @@ def replace_isolated_arabic_pdf_text(data: bytes, operation: dict[str, Any]) -> 
         for annotation in page.annots() or []:
             if _overlap_ratio(target_rect, pymupdf.Rect(annotation.rect)) > 0:
                 raise ValueError("يتداخل النص مع تعليق؛ لن يتم استبداله.")
-        if "\n" in replacement or "\r" in replacement:
-            raise ValueError("يدعم الاستبدال حاليًا سطرًا عربيًا واحدًا فقط.")
         fontsize = max(4.0, min(72.0, float(target.get("size") or 11)))
         color_int = int(target.get("color") or 0)
         color = ((color_int >> 16) & 255, (color_int >> 8) & 255, color_int & 255, 255)
