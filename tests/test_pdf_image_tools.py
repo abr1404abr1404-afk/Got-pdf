@@ -601,6 +601,19 @@ class PdfImageToolsTests(unittest.TestCase):
                 "replacement": "hello",
             })
 
+    def test_arabic_text_replacement_rejects_actual_line_breaks(self):
+        source = self.arabic_text_pdf()
+        target = next(item for item in inspect_pdf_objects(source)["objects"]
+                      if item["type"] == "text")
+        for replacement in ("نص\\nجديد", "نص\\rجديد"):
+            with self.subTest(replacement=repr(replacement)):
+                with self.assertRaisesRegex(ValueError, "سطرًا عربيًا واحدًا"):
+                    replace_isolated_arabic_pdf_text(source, {
+                        "action": "replace_ar", "page": target["page"],
+                        "object_id": target["id"], "text_hash": target["text_hash"],
+                        "rect": target["rect"], "replacement": replacement,
+                    })
+
     def test_rotate_image_90_swaps_placement_dimensions_and_preserves_source(self):
         source = self.source_pdf()
         item = list_pdf_images(source)[0]
