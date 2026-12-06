@@ -111,11 +111,14 @@ class DocumentModelTests(unittest.TestCase):
             page.metadata["new"] = "value"
         with self.assertRaises(TypeError):
             page.metadata["layout"]["columns"] = 3
+        with self.assertRaises(TypeError):
+            snapshot.metadata["source"]["name"] = "tampered.pdf"
         with self.assertRaises(AttributeError):
             page.metadata["tags"].append("changed")
         exported = snapshot.to_dict()
         self.assertEqual(exported["pages"][0]["metadata"]["layout"]["columns"], 2)
         self.assertEqual(exported["metadata"]["source"]["name"], "upload.pdf")
+        self.assertEqual(exported["pages"][0]["metadata"]["tags"], ["arabic", "rtl"])
 
     def test_serialization_preserves_rotation_and_engine_provenance(self):
         item = DocumentObject(
