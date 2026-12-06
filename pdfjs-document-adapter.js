@@ -65,14 +65,7 @@
       const digest = await root.crypto.subtle.digest("SHA-256", data);
       return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
     }
-    // Deterministic fallback for non-secure local previews; not a security hash.
-    let a = 0x811c9dc5, b = 0x9e3779b9;
-    for (let i = 0; i < data.length; i++) {
-      a = Math.imul(a ^ data[i], 0x01000193);
-      b = Math.imul(b ^ (data[i] + i), 0x85ebca6b);
-    }
-    const part = (a >>> 0).toString(16).padStart(8, "0") + (b >>> 0).toString(16).padStart(8, "0");
-    return part.repeat(4);
+    throw new Error("A secure SHA-256 implementation is required for stable PDF identities.");
   }
 
   function uuidFromHex(hex) {
@@ -108,7 +101,7 @@
           page_id: pageId, index: index,
           width: Number(viewport.width), height: Number(viewport.height),
           rotation: ((Number(page.rotate) % 360) + 360) % 360,
-          crop_box: { x0: Number(view[0]), y0: Number(view[1]), x1: Number(view[2]), y1: Number(view[3]) },
+          crop_box: { x0: 0, y0: 0, x1: Number(viewport.width), y1: Number(viewport.height) },
           metadata: { source_engine: "pdfjs", view_box: view.slice(), user_unit: Number(page.userUnit) || 1 }
         });
         const content = await page.getTextContent({ includeMarkedContent: false, disableNormalization: false });
