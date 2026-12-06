@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "purpose": "Stable logical-text fixtures for evaluating Arabic shaping, bidirectional layout, font coverage, and PDF export. These fixtures do not claim that rendering or vector export is implemented.",
+  "cases": [
+    {
+      "id": "arabic-joining",
+      "direction": "auto",
+      "text": "بببب",
+      "features": ["joining", "contextual_forms"],
+      "expected_logical_text": "بببب"
+    },
+    {
+      "id": "arabic-diacritics",
+      "direction": "auto",
+      "text": "مُحَمَّدٌ يَقْرَأُ",
+      "features": ["combining_marks", "mark_positioning", "joining"],
+      "expected_logical_text": "مُحَمَّدٌ يَقْرَأُ"
+    },
+    {
+      "id": "lam-alef-forms",
+      "direction": "auto",
+      "text": "لا لأ لإ لآ",
+      "features": ["lam_alef_ligatures", "joining"],
+      "expected_logical_text": "لا لأ لإ لآ"
+    },
+    {
+      "id": "mixed-arabic-latin",
+      "direction": "auto",
+      "text": "ملف PDF رقم 2048 جاهز",
+      "features": ["bidi_runs", "latin_font_coverage", "arabic_font_coverage"],
+      "expected_logical_text": "ملف PDF رقم 2048 جاهز"
+    },
+    {
+      "id": "mixed-digit-systems",
+      "direction": "auto",
+      "text": "الإصدار ٢٫٥ (v2.5)",
+      "features": ["arabic_indic_digits", "western_digits", "punctuation", "bidi_runs"],
+      "expected_logical_text": "الإصدار ٢٫٥ (v2.5)"
+    },
+    {
+      "id": "arabic-punctuation",
+      "direction": "auto",
+      "text": "قال: «مرحبًا بالعالم!»",
+      "features": ["paired_punctuation", "rtl_line_order", "joining"],
+      "expected_logical_text": "قال: «مرحبًا بالعالم!»"
+    },
+    {
+      "id": "multiline-mixed-script",
+      "direction": "auto",
+      "text": "السطر الأول\nالسطر الثاني PDF-17",
+      "features": ["line_breaks", "bidi_runs", "line_layout"],
+      "expected_logical_text": "السطر الأول\nالسطر الثاني PDF-17"
+    },
+    {
+      "id": "long-line-wrapping",
+      "direction": "auto",
+      "text": "هذه فقرة عربية طويلة لاختبار التفاف السطر مع وجود PDF وملفات متعددة وأرقام 12345 دون فقدان ترتيب القراءة",
+      "features": ["line_wrapping", "mixed_script", "logical_reading_order"],
+      "expected_logical_text": "هذه فقرة عربية طويلة لاختبار التفاف السطر مع وجود PDF وملفات متعددة وأرقام 12345 دون فقدان ترتيب القراءة"
+    },
+    {
+      "id": "latin-and-symbol-fallback",
+      "direction": "auto",
+      "text": "فاتورة A-19 — المجموع: 125.50 USD",
+      "features": ["font_fallback", "em_dash", "decimal_separator", "bidi_runs"],
+      "expected_logical_text": "فاتورة A-19 — المجموع: 125.50 USD"
+    }
+  ]
+}
