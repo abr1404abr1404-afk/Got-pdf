@@ -26,6 +26,8 @@ def _freeze(value: Any) -> Any:
         return MappingProxyType({str(key): _freeze(item) for key, item in value.items()})
     if isinstance(value, (list, tuple)):
         return tuple(_freeze(item) for item in value)
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("metadata numbers must be finite.")
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     raise ValueError("metadata must contain only JSON-compatible values.")

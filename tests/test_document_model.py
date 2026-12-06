@@ -120,6 +120,13 @@ class DocumentModelTests(unittest.TestCase):
         self.assertEqual(exported["metadata"]["source"]["name"], "upload.pdf")
         self.assertEqual(exported["pages"][0]["metadata"]["tags"], ["arabic", "rtl"])
 
+    def test_rejects_non_finite_metadata_numbers(self):
+        with self.assertRaisesRegex(ValueError, "metadata numbers must be finite"):
+            DocumentSnapshot(
+                document_id=self.document_id, revision=0,
+                pages=(self.page,), metadata={"invalid": float("nan")},
+            )
+
     def test_serialization_preserves_rotation_and_engine_provenance(self):
         item = DocumentObject(
             object_id=stable_object_id(self.document_id, self.page_id, self.ref),
