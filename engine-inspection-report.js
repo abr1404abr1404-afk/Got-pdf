@@ -24,6 +24,8 @@
     mixed: "نصوص وصور",
     native_text: "نص قابل للاستخراج",
     possible_scan: "صور فقط — قد تكون صفحات ممسوحة",
+    graphics_only: "رسومات أو صور دون نص",
+    annotations_only: "تعليقات أو نماذج أو روابط",
     no_detected_content: "لم تُكتشف عناصر"
   });
 
@@ -93,9 +95,14 @@
     for (const page of pageCounts) {
       const text = page.counts.text;
       const images = page.counts.image;
-      page.contentType = text > 0 && images > 0 ? "mixed"
+      const paths = page.counts.path;
+      const other = page.counts.annotation + page.counts.form_field +
+        page.counts.widget + page.counts.link + page.counts.group + page.counts.unknown;
+      page.contentType = text > 0 && (images > 0 || paths > 0) ? "mixed"
         : text > 0 ? "native_text"
-        : images > 0 ? "possible_scan"
+        : images > 0 && paths === 0 && other === 0 ? "possible_scan"
+        : images > 0 || paths > 0 ? "graphics_only"
+        : other > 0 ? "annotations_only"
         : "no_detected_content";
     }
 
