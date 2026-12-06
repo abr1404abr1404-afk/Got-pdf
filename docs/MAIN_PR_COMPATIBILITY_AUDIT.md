@@ -62,3 +62,7 @@ Follow-up tests now emit per-fixture expected, PyMuPDF-extracted, and Poppler-ex
 The reviewed PR changes are additive and preserve the inspected `main` service routes. The Git history had no commits missing from the feature branch at the time of comparison. The principal remaining risks are not a known merge conflict; they are runtime deployment alignment, full latest-head CI, the still-experimental operation model, and unresolved Arabic text extraction fidelity.
 
 No merge, change to `main`, or production deployment is performed by this audit.
+
+## Follow-up product improvement — inspection report
+
+The UI now turns saved cross-engine reconciliation into a user-facing report. It displays document-wide object counts, PDF.js/PyMuPDF text-match coverage, per-page dimensions and rotation, content classification, and per-page text/image/vector counts. The report can be exported locally as JSON; it contains structural summary data, not PDF bytes. A rerun clears stale results for the selected files, and if a multi-file run partially fails the completed reports remain reviewable. Pure summary logic has dedicated Node tests and frontend/CI guards.
