@@ -1,0 +1,64 @@
+# Main vs PR #41 compatibility audit
+
+**Audit date:** 7 December 2026  
+**Repository:** `abr1404abr1404-afk/Got-pdf`  
+**Base branch:** `main`  
+**Feature branch:** `feature/bentopdf-editor-engine-plan`  
+**Pull request:** [#41](https://github.com/abr1404abr1404-afk/Got-pdf/pull/41)
+
+## Exact repository state checked
+
+- `main`: `b9c964a9e70ddb197de01d487466308d0da41b58`
+- Feature branch at the beginning of this audit: `8b8012a41ad427a1dd6d801ce50c4f1d296915ac`
+- Follow-up diagnostic commits on the feature branch: `beb7d139a11f51eb8cb6b990244619256e535ffb` and `332995af56d61b84a3bf5483200789575f50d4b3`
+- GitHub compare reported the feature branch ahead of `main` and **0 commits behind**; the merge base was the current `main` commit. GitHub reported the PR mergeable before the follow-up diagnostic commits. Recheck mergeability and CI at the latest head before any review/merge decision.
+
+This is a source and Git-history compatibility audit, not a production deployment test.
+
+## Service and capability comparison
+
+| Area | `main` | PR #41 | Compatibility result |
+|---|---|---|---|
+| Existing FastAPI service | 21 routes | All 21 retained | No route removals observed |
+| PDF document inspection | Existing object/image inspection APIs | Adds `POST /api/pdf/document/inspect` | Additive endpoint; read-only snapshot |
+| Cross-engine reconciliation | No canonical PDF.js/PyMuPDF reconciliation endpoint | Adds `POST /api/pdf/document/reconcile` | Additive endpoint; validates source binding and snapshot |
+| Operation planning | No multi-engine planner endpoint | Adds `POST /api/pdf/operations/plan` | Additive, read-only plan; not a PDF writer |
+| Browser editor | Existing editing, annotation, forms, OCR and export workflows | Adds explicit “فحص المحركات” action | Existing workflows retained in inspected diff; new action requires explicit consent before upload |
+| User-added object operations | Existing overlay editing/export | Adds canonical transaction/model layer for add/move/resize/rotate/delete | Model transactions do not themselves write PDF bytes |
+| Imported PDF objects | Existing isolated object editing paths | New canonical model keeps imported objects read-only | Avoids claiming general native paragraph editing |
+| PDF-to-DOCX | Existing converter | Includes the latest `main` RTL/LTR table-ordering fix | The checked implementation is identical for that fix |
+| Runtime dependencies | Existing requirements | No new Python runtime package added for the engine foundation | Lower dependency-conflict risk |
+| Container build | Existing service modules copied | Adds the new model/adapter/planner modules to Docker and free Docker images | Required for the new API imports to work after deployment |
+| CI | Existing Python/browser checks | Adds test-only Poppler utility and Arabic writer probes; adds multi-angle overlay round-trip tests | Test environment grows; Poppler is not a product runtime dependency |
+
+## Existing capabilities preserved
+
+The checked route inventory retains all 21 existing routes covering health, Office/PDF conversion, searchable PDF, unlock, PDF-to-DOCX, object inspection/editing, image listing/editing, redaction, single/batch compression, DOCX/XLSX export, assistant chat/extraction, text-cleanup preview, document parsing, image/PDF OCR, and PDF comparison.
+
+The PR does not replace the existing OCR routing, conversion, editing, or export paths. The new document model and planner are additive foundations.
+
+## Important boundaries
+
+1. `/api/pdf/document/inspect` and `/api/pdf/document/reconcile` inspect and compare; they do not rewrite the source PDF.
+2. `/api/pdf/operations/plan` describes a possible engine sequence; it does not execute those steps.
+3. `document_operations.py` mutates the in-memory canonical model for Alfalqi-created objects. It explicitly refuses source-backed/imported objects and is not a PDF byte writer.
+4. Added text is still exported by the existing browser Canvas-to-PNG path; it is not selectable vector text. General original-paragraph editing and text reflow are not implemented.
+5. The new endpoints are not available on a backend that is still running the `main` version until that backend is deployed with the PR code. Do not infer deployment from source or CI success.
+6. Do not merge or deploy until the latest-head CI, container build/import checks, API compatibility checks, and deployment configuration have been reviewed.
+
+## Arabic PDF writer investigation
+
+On CI head `8b8012a41ad427a1dd6d801ce50c4f1d296915ac`, the isolated LibreOffice-generated PDF rendered, but Poppler `pdftotext` differed from the expected logical Unicode text in all nine fixtures. This does not prove broken ToUnicode CMaps; reading order, bidi, and line normalization also affect the comparison.
+
+Follow-up tests now emit per-fixture expected, PyMuPDF-extracted, and Poppler-extracted strings with independent match flags. The next gate is PDF.js extraction plus inspection of font dictionaries and ToUnicode CMaps. No vector-text production switch is approved.
+
+## CI status recorded during this audit
+
+- Run `47710098383` on head `8b8012a4`: all three jobs completed successfully.
+- Follow-up run `47714672394` on head `332995af`: was still in progress when this audit was written; do not describe it as passed until it completes.
+
+## Decision
+
+The reviewed PR changes are additive and preserve the inspected `main` service routes. The Git history had no commits missing from the feature branch at the time of comparison. The principal remaining risks are not a known merge conflict; they are runtime deployment alignment, full latest-head CI, the still-experimental operation model, and unresolved Arabic text extraction fidelity.
+
+No merge, change to `main`, or production deployment is performed by this audit.
