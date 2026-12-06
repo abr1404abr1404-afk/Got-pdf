@@ -52,7 +52,7 @@ for (const match of html.matchAll(scriptPattern)) {
   }
 }
 
-for (const feature of ['id="inspectEngines"', 'AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib)', '/api/pdf/document/reconcile', 'doc.engineInspection=result']) {
+for (const feature of ['id="inspectEngines"', 'AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib)', '/api/pdf/document/reconcile', 'doc.engineInspection=result', 'يتطلب فحص المحركات إرسال نسخة من ملفات PDF المحددة إلى خادم الفلقي']) {
   if (!html.includes(feature)) failures.push("Explicit cross-engine PDF inspection action is missing or incomplete: " + feature);
 }
 

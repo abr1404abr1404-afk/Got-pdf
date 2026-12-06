@@ -4828,6 +4828,7 @@ if(engineInspectButton){
     const documentIndexes=[...new Set(pages.map(page=>page.d))];
     if(!documentIndexes.length)return toast("افتح ملف PDF أولًا قبل فحص المحركات.");
     if(!window.AlFaqiPdfJsAdapter||typeof window.AlFaqiPdfJsAdapter.inspect!=="function")return toast("محول PDF.js للفحص غير متاح؛ أعد تحميل الصفحة.");
+    if(!confirm("يتطلب فحص المحركات إرسال نسخة من ملفات PDF المحددة إلى خادم الفلقي لإجراء الفحص والمطابقة. هل توافق على إرسالها؟"))return;
     const button=engineInspectButton;
     button.disabled=true;
     const originalLabel=button.querySelector(".lb")?.textContent||"فحص المحركات";
