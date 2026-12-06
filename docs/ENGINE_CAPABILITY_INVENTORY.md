@@ -249,3 +249,16 @@ The feature branch now contains `document_model.py`, an engine-neutral, read-onl
 - Validation for malformed identifiers, geometry, page indexes, duplicate IDs, engine provenance and confidence values.
 
 This is a model contract only: it does not parse, edit, or serialize PDF bytes. No engine adapter has been connected to it yet. Both Docker images include the module so subsequent API integration can import it consistently.
+
+
+## 10. First connected engine adapter
+
+The feature branch now includes `pymupdf_adapter.py` and `POST /api/pdf/document/inspect`.
+
+- The endpoint accepts a PDF upload, enforces the configured upload/page limits, and returns a canonical snapshot.
+- The PyMuPDF adapter extracts native text spans, page dimensions/rotation, CropBox metadata, font attributes, text direction, and source provenance.
+- Deterministic source fingerprints and object IDs let the model reconcile references from different engines.
+- Input bytes are never modified; the endpoint is inspection-only and marks imported source text objects as not yet editable.
+- Tests generate PDFs in memory and cover extraction, stable IDs, malformed uploads, encryption and page limits.
+
+This is the first real parser connected to the shared model, not yet a multi-engine editing transaction. Images, vector paths, annotations, OCR regions, and PDF.js cross-reference adapters remain to be added. Native paragraph rewriting is still not implemented.
