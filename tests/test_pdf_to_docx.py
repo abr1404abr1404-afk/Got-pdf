@@ -667,7 +667,12 @@ class PdfToDocxTests(unittest.TestCase):
         buffer = io.BytesIO()
         output_doc.save(buffer)
 
-        report = analyze_pdf_docx_quality(source, buffer.getvalue())
+        report = analyze_pdf_docx_quality(
+            source,
+            buffer.getvalue(),
+            source_text_override="المجلس نص عربي",
+        )
+        self.assertEqual(report["source_text_basis"], "ocr-reconstruction")
         self.assertEqual(report["text_coverage_percent"], 100.0)
         self.assertEqual(report["text_precision_percent"], 100.0)
         self.assertEqual(report["text_order_similarity_percent"], 100.0)
