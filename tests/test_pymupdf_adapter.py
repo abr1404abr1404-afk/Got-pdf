@@ -16,6 +16,35 @@ def make_pdf():
     return data
 
 
+def make_rich_pdf():
+    import base64
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=360, height=480)
+    page.draw_rect(pymupdf.Rect(20, 20, 120, 90), color=(1, 0, 0), width=2)
+    page.add_text_annot((40, 120), "Review this area")
+    page.insert_link({
+        "kind": pymupdf.LINK_URI,
+        "from": pymupdf.Rect(20, 150, 160, 175),
+        "uri": "https://example.com",
+    })
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j"
+        "2ioAAAAASUVORK5CYII="
+    )
+    page.insert_image(pymupdf.Rect(200, 20, 240, 60), stream=png)
+    widget = pymupdf.Widget()
+    widget.field_name = "customer_name"
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+    widget.rect = pymupdf.Rect(20, 200, 200, 225)
+    widget.field_value = ""
+    page.add_widget(widget)
+    page.set_rotation(90)
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
 class PyMuPDFAdapterTests(unittest.TestCase):
     def test_imports_pages_and_text_without_mutating_source(self):
         source = make_pdf()
@@ -41,6 +70,15 @@ class PyMuPDFAdapterTests(unittest.TestCase):
             [item.object_id for item in first.objects],
             [item.object_id for item in second.objects],
         )
+
+    def test_inspects_images_paths_annotations_forms_and_links(self):
+        snapshot = inspect_pdf_to_snapshot(make_rich_pdf())
+        kinds = {item.kind for item in snapshot.objects}
+        self.assertTrue({"image", "path", "annotation", "form_field", "link"}.issubset(kinds))
+        self.assertEqual(snapshot.pages[0].rotation, 90)
+        self.assertEqual(snapshot.pages[0].width, 360)
+        self.assertEqual(snapshot.pages[0].height, 480)
+        self.assertTrue(all(not item.editable for item in snapshot.objects))
 
     def test_rejects_non_pdf_empty_and_invalid_page_limits(self):
         for payload in (b"", b"not a PDF"):
