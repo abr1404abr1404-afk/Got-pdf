@@ -76,3 +76,10 @@ These are useful foundations, but they are not yet a complete general-purpose ed
 - Alfalqi engine strategy: `docs/ALFAQI_INDEPENDENT_PDF_ENGINE_STRATEGY.md`
 
 **Important:** BentoPDF claims are attributed to its current public docs/release notes. Alfalqi claims are limited to code and tests in the assessed branch. No BentoPDF code was copied, forked, or used as an implementation dependency.
+
+
+## Round-trip verification expansion — 6 December 2026
+
+The browser/PDF.js and independent PyMuPDF round-trip fixture has been expanded from a single 90-degree case to four actual PDF pages at 0, 90, 180, and 270 degrees. Each page uses the same asymmetric image with distinct red and blue corner markers. The checks verify page count, page dimensions, rotated image bounds, centre preservation, and marker orientation after reopening and rasterizing the saved PDF. This is an automated synthetic-fixture test; it does not yet cover arbitrary angles, mixed page sizes, CropBox offsets, pre-rotated source pages, or preservation of arbitrary original document content.
+
+The existing `buildPdf` path already copies source pages into a new PDF buffer and draws supported user-added image/text/annotation overlays into that output. Text overlays are rasterized to PNG; this is not native selectable text. This round-trip suite validates image placement geometry and orientation only, not all overlay types or full document fidelity. Imported source objects remain read-only in the new document model.
