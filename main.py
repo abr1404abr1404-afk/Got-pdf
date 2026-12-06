@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import hashlib
 import io
 import json
 import math
@@ -29,6 +30,7 @@ from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, ImageOps
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from pdf_tools import compress_pdf_bytes
 from pdf_batch import compress_pdf_batch
@@ -51,6 +53,10 @@ from ocr_quality import assess_ocr_quality, should_retry_ocr_quality
 from ocr_engine_selection import select_ocr_candidate, engine_capability_report
 from optional_ocr_workers import run_optional_ocr_worker
 from ocr_region_fusion import fuse_ocr_regions
+from pdf_engine_planner import build_operation_plan
+from pymupdf_adapter import inspect_pdf_to_snapshot
+from document_reconciliation import reconcile_document_snapshots
+from document_snapshot_codec import snapshot_from_browser_dict, MAX_BROWSER_SNAPSHOT_BYTES
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
@@ -137,6 +143,12 @@ class ExportPage(BaseModel):
 
 class ExportRequest(BaseModel):
     pages: list[ExportPage] = Field(..., min_length=1, max_length=100)
+
+
+
+class PdfOperationPlanRequest(BaseModel):
+    operations: list[str] = Field(..., min_length=1, max_length=20)
+    context: dict[str, Any] = Field(default_factory=dict)
 
 
 
@@ -2113,6 +2125,81 @@ def _tesseract_languages() -> list[str]:
         return sorted(pytesseract.get_languages(config=""))
     except Exception:
         return []
+
+
+@app.post("/api/pdf/document/inspect")
+async def inspect_pdf_document(file: UploadFile = File(...)):
+    """Create a read-only canonical document snapshot from a PDF upload."""
+    limit_bytes = MAX_UPLOAD_MB * 1024 * 1024
+    raw = await file.read(limit_bytes + 1)
+    await file.close()
+    if len(raw) > limit_bytes:
+        raise HTTPException(413, f"PDF exceeds the {MAX_UPLOAD_MB} MB upload limit.")
+    if not raw.startswith(b"%PDF-"):
+        raise HTTPException(400, "The uploaded file does not have a PDF header.")
+    try:
+        snapshot = await run_in_threadpool(
+            inspect_pdf_to_snapshot, raw, max_pages=MAX_PDF_PAGES
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return snapshot.to_dict()
+
+
+@app.post("/api/pdf/document/reconcile")
+async def reconcile_pdf_document(request: Request):
+    """Validate and reconcile a PDF.js snapshot against a fresh PyMuPDF inspection.
+
+    This endpoint is read-only: the uploaded PDF is never rewritten and all
+    imported source objects remain non-editable.
+    """
+    _guard_expensive_request(request, "pdf-document-reconcile", client_limit=4, global_limit=12)
+    # Parse the multipart form with an explicit cap for the non-file snapshot
+    # field; FastAPI's implicit form parsing uses a smaller framework default.
+    async with request.form(
+        max_files=1, max_fields=1, max_part_size=MAX_BROWSER_SNAPSHOT_BYTES
+    ) as form:
+        if set(form.keys()) != {"file", "browser_snapshot"}:
+            raise HTTPException(400, "Expected exactly one PDF file and one browser snapshot.")
+        file = form.get("file")
+        browser_snapshot = form.get("browser_snapshot")
+        if not isinstance(file, StarletteUploadFile) or not isinstance(browser_snapshot, str):
+            raise HTTPException(400, "A PDF upload and browser snapshot are required.")
+        limit_bytes = MAX_UPLOAD_MB * 1024 * 1024
+        raw = await file.read(limit_bytes + 1)
+        await file.close()
+        if len(raw) > limit_bytes:
+            raise HTTPException(413, f"PDF exceeds the {MAX_UPLOAD_MB} MB upload limit.")
+        if not raw.startswith(b"%PDF-"):
+            raise HTTPException(400, "The uploaded file does not have a PDF header.")
+        if len(browser_snapshot.encode("utf-8")) > MAX_BROWSER_SNAPSHOT_BYTES:
+            raise HTTPException(413, "Browser snapshot exceeds the 5 MB inspection limit.")
+    try:
+        browser_data = json.loads(browser_snapshot)
+        source_hash = hashlib.sha256(raw).hexdigest()
+        browser_model = snapshot_from_browser_dict(
+            browser_data, expected_source_sha256=source_hash, max_pages=MAX_PDF_PAGES
+        )
+        server_model = await run_in_threadpool(
+            inspect_pdf_to_snapshot, raw, max_pages=MAX_PDF_PAGES
+        )
+        reconciled = reconcile_document_snapshots(
+            server_model, browser_model, preserve_unmatched_secondary=False
+        )
+    except json.JSONDecodeError as exc:
+        raise HTTPException(400, "Browser snapshot is not valid JSON.") from exc
+    except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as exc:
+        raise HTTPException(400, str(exc) or "Browser snapshot schema is invalid.") from exc
+    return reconciled.to_dict()
+
+
+@app.post("/api/pdf/operations/plan")
+async def pdf_operation_plan(payload: PdfOperationPlanRequest):
+    """Return a read-only multi-engine plan; this endpoint never accepts or changes PDF bytes."""
+    try:
+        return build_operation_plan(payload.operations, context=payload.context)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.get("/api/health")

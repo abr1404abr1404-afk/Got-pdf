@@ -1,0 +1,49 @@
+"""API tests for the read-only PDF operation planner."""
+import unittest
+
+import httpx
+import main
+
+
+class PdfEnginePlannerApiTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=main.app),
+            base_url="http://testserver",
+        )
+
+    async def asyncTearDown(self):
+        await self.client.aclose()
+
+    async def test_planner_endpoint_returns_multi_engine_plan_without_pdf(self):
+        response = await self.client.post(
+            "/api/pdf/operations/plan",
+            json={"operations": ["add_overlay"]},
+        )
+        self.assertEqual(response.status_code, 200, response.text[:300])
+        payload = response.json()
+        self.assertEqual(payload["mode"], "read_only")
+        self.assertEqual(payload["selected_engines"], ["pdf_lib", "pymupdf"])
+        self.assertFalse(payload["source_modified"])
+        self.assertFalse(payload["pdf_written"])
+
+    async def test_planner_endpoint_reports_native_paragraph_edit_as_blocked(self):
+        response = await self.client.post(
+            "/api/pdf/operations/plan",
+            json={"operations": ["edit_paragraph"]},
+        )
+        self.assertEqual(response.status_code, 200, response.text[:300])
+        payload = response.json()
+        self.assertEqual(payload["status"], "blocked")
+        self.assertTrue(payload["unavailable_capabilities"])
+
+    async def test_planner_endpoint_rejects_unknown_operation(self):
+        response = await self.client.post(
+            "/api/pdf/operations/plan",
+            json={"operations": ["not_a_pdf_operation"]},
+        )
+        self.assertEqual(response.status_code, 400)
+
+
+if __name__ == "__main__":
+    unittest.main()
