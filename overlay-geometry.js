@@ -72,8 +72,23 @@
     pages.forEach((page,index)=>{if(!canPlaceOnPage(page)&&hasOverlayContent(page))indexes.push(index)});
     return indexes;
   }
+  function assertValidOverlayRotations(pages){
+    if(!Array.isArray(pages))throw new TypeError("pages must be an array.");
+    pages.forEach((page,pageIndex)=>{
+      if(!page||typeof page!=="object")throw new TypeError("page "+pageIndex+" must be an object.");
+      for(const [collection,label] of [[page.ov,"text overlays"],[page.img,"image overlays"]]){
+        if(collection===undefined||collection===null)continue;
+        if(!Array.isArray(collection))throw new TypeError(label+" on page "+pageIndex+" must be an array.");
+        collection.forEach((item,itemIndex)=>{
+          if(!item||typeof item!=="object")throw new TypeError(label+" item "+itemIndex+" on page "+pageIndex+" must be an object.");
+          if(item.rotation!==undefined)normalizeAngle(item.rotation);
+        });
+      }
+    });
+    return true;
+  }
   root.AlFaqiOverlayGeometry=Object.freeze({
     normalizeAngle,rotatedBounds,positionBounds,fitsAt,fitPosition,pdfDrawOrigin,
-    pageRotation,canPlaceOnPage,hasOverlayContent,rotatedPageOverlayIndexes
+    pageRotation,canPlaceOnPage,hasOverlayContent,rotatedPageOverlayIndexes,assertValidOverlayRotations
   });
 })(typeof window!=="undefined"?window:globalThis);
