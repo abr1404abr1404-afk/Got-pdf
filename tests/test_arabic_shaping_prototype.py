@@ -120,6 +120,7 @@ class ArabicShapingPrototypeTests(unittest.TestCase):
                 self.assertGreater(pix.width, 500)
                 self.assertGreater(pix.height, 700)
                 self.assertTrue(page.get_text("text").strip())
+                self.assertTrue(any(channel < 245 for channel in pix.samples))
 
 
 if __name__ == "__main__":
