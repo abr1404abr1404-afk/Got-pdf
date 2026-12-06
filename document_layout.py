@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections import Counter
 from statistics import median
+import unicodedata
 from typing import Any
 
 
@@ -26,12 +27,19 @@ def _valid_box(item: dict[str, Any], width: int, height: int) -> list[float] | N
 
 
 def _direction(text: str) -> tuple[str, float]:
-    arabic = sum(0x0600 <= ord(char) <= 0x06ff for char in text)
-    latin = sum("a" <= char.lower() <= "z" for char in text)
-    total = arabic + latin
+    """Count Unicode strong-direction characters, including Arabic extensions."""
+    rtl = 0
+    ltr = 0
+    for char in str(text or ""):
+        bidi = unicodedata.bidirectional(char)
+        if bidi in {"R", "AL"}:
+            rtl += 1
+        elif bidi == "L":
+            ltr += 1
+    total = rtl + ltr
     if not total:
         return "unknown", 0.0
-    return ("rtl" if arabic >= latin else "ltr"), abs(arabic - latin) / total
+    return ("rtl" if rtl >= ltr else "ltr"), abs(rtl - ltr) / total
 
 
 def _find_columns(

@@ -42,9 +42,55 @@ class PdfToDocxTests(unittest.TestCase):
         self.assertTrue(report["source_extractable"])
         self.assertEqual(report["text_coverage_percent"], 100.0)
         self.assertEqual(report["output_table_count"], 1)
-        self.assertEqual(report["output_paragraph_count"], 1)
+        self.assertEqual(report["output_paragraph_count"], 3)
         self.assertGreater(report["source_word_count"], 0)
+        # The fixture adds table-only words not present in the PDF text;
+        # coverage is complete, but precision correctly flags the extra content.
+        self.assertEqual(report["quality_status"], "needs_review")
+        self.assertLess(report["text_precision_percent"], 95)
+        self.assertIn("مطابقة النص", report["quality_warning"])
 
+
+    def test_quality_report_flags_source_images_missing_from_docx(self):
+        from PIL import Image
+
+        image_buffer = io.BytesIO()
+        Image.new("RGB", (32, 32), "white").save(image_buffer, format="PNG")
+        source_doc = pymupdf.open()
+        page = source_doc.new_page()
+        page.insert_text((72, 100), "image preservation check", fontsize=12)
+        page.insert_image(pymupdf.Rect(72, 120, 104, 152), stream=image_buffer.getvalue())
+        source = source_doc.tobytes()
+        source_doc.close()
+
+        output_doc = Document()
+        output_doc.add_paragraph("image preservation check")
+        buffer = io.BytesIO()
+        output_doc.save(buffer)
+
+        report = analyze_pdf_docx_quality(source, buffer.getvalue())
+        self.assertEqual(report["source_image_count"], 1)
+        self.assertEqual(report["output_image_count"], 0)
+        self.assertEqual(report["quality_status"], "needs_review")
+        self.assertIn("صور المصدر", report["quality_warning"])
+
+
+    def test_quality_report_flags_missing_text_and_low_retention(self):
+        source_doc = pymupdf.open()
+        page = source_doc.new_page()
+        page.insert_text((72, 100), "alpha beta gamma delta epsilon", fontsize=12)
+        source = source_doc.tobytes()
+        source_doc.close()
+
+        output_doc = Document()
+        output_doc.add_paragraph("alpha beta")
+        buffer = io.BytesIO()
+        output_doc.save(buffer)
+
+        report = analyze_pdf_docx_quality(source, buffer.getvalue())
+        self.assertEqual(report["quality_status"], "needs_review")
+        self.assertIn("تغطية النص", report["quality_warning"])
+        self.assertLess(report["text_coverage_percent"], 95)
 
 
     def test_quality_report_detects_word_order_changes(self):
@@ -63,7 +109,36 @@ class PdfToDocxTests(unittest.TestCase):
 
         self.assertEqual(report["text_coverage_percent"], 100.0)
         self.assertEqual(report["text_precision_percent"], 100.0)
-        self.assertLess(report["text_order_similarity_percent"], 100.0)
+        self.assertLess(report["text_order_similarity_percent"], 90.0)
+        self.assertEqual(report["quality_status"], "needs_review")
+        self.assertIn("ترتيب النص", report["quality_warning"])
+
+    def test_long_document_order_similarity_avoids_sparse_sample_drift(self):
+        from pdf_to_docx import _bounded_sequence_similarity
+
+        source = ["المادة-" + str(index) for index in range(5200)]
+        score, method = _bounded_sequence_similarity(source, list(source), max_tokens=10000)
+        self.assertEqual(score, 100.0)
+        self.assertEqual(method, "chunked")
+
+        slightly_edited = list(source)
+        slightly_edited[2400] = "تعديل"
+        edited_score, edited_method = _bounded_sequence_similarity(source, slightly_edited, max_tokens=10000)
+        self.assertEqual(edited_method, "chunked")
+        self.assertGreater(edited_score, 99.0)
+
+        reordered = list(reversed(source))
+        reordered_score, reordered_method = _bounded_sequence_similarity(source, reordered, max_tokens=10000)
+        self.assertEqual(reordered_method, "chunked")
+        self.assertLess(reordered_score, 90.0)
+
+    def test_very_long_document_order_metric_uses_contiguous_bounded_windows(self):
+        from pdf_to_docx import _bounded_sequence_similarity
+
+        source = ["word-" + str(index) for index in range(12050)]
+        score, method = _bounded_sequence_similarity(source, list(source), max_tokens=10000)
+        self.assertEqual(score, 100.0)
+        self.assertEqual(method, "bounded_chunks")
 
     def test_quality_report_does_not_double_count_merged_table_cells(self):
         source_doc = pymupdf.open()
@@ -87,6 +162,32 @@ class PdfToDocxTests(unittest.TestCase):
         self.assertEqual(report["matched_word_count"], 2)
         self.assertEqual(report["text_precision_percent"], 100.0)
 
+
+    def test_quality_report_counts_nested_tables_and_text(self):
+        source_doc = pymupdf.open()
+        page = source_doc.new_page()
+        page.insert_text((72, 100), "Outer Inner Arabic", fontsize=12)
+        source = source_doc.tobytes()
+        source_doc.close()
+
+        output_doc = Document()
+        outer = output_doc.add_table(rows=1, cols=1)
+        outer.cell(0, 0).text = "Outer"
+        nested = outer.cell(0, 0).add_table(rows=1, cols=1)
+        nested.cell(0, 0).text = "Inner Arabic"
+
+        parts = _docx_text_parts(output_doc)
+        self.assertEqual(" ".join(parts).split(), ["Outer", "Inner", "Arabic"])
+        buffer = io.BytesIO()
+        output_doc.save(buffer)
+        report = analyze_pdf_docx_quality(source, buffer.getvalue())
+
+        self.assertEqual(report["output_table_count"], 2)
+        self.assertEqual(report["output_paragraph_count"], 3)
+        self.assertEqual(report["output_word_count"], 3)
+        self.assertEqual(report["text_coverage_percent"], 100.0)
+        self.assertEqual(report["text_precision_percent"], 100.0)
+
     def test_quality_report_marks_scanned_pdf_without_extractable_text(self):
         source_doc = pymupdf.open()
         source_doc.new_page()
@@ -103,6 +204,8 @@ class PdfToDocxTests(unittest.TestCase):
         self.assertEqual(report["analysis_status"], "no_extractable_source_text")
         self.assertIsNone(report["text_coverage_percent"])
         self.assertFalse(report["source_extractable"])
+        self.assertEqual(report["quality_status"], "needs_review")
+        self.assertIn("ممسوحًا ضوئيًا", report["quality_warning"])
 
 
     def test_quality_report_uses_ocr_source_text_for_scanned_pdf(self):
@@ -452,6 +555,103 @@ class PdfToDocxTests(unittest.TestCase):
         doc.close()
         with self.assertRaises(ValueError):
             convert_pdf_to_docx(source)
+
+
+    def test_native_hybrid_route_remains_opt_in_and_preserves_pdf2docx_default(self):
+        import os
+        import main
+
+        source_doc = pymupdf.open()
+        page = source_doc.new_page(width=595, height=842)
+        page.insert_text((72, 100), "Guarded hybrid default route quality check", fontsize=12)
+        source = source_doc.tobytes()
+        source_doc.close()
+
+        # Preserve the previously validated production path unless explicitly opted in.
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("PDF_DOCX_HYBRID_NATIVE_PAGES", None)
+            default_output, default_engine = main._convert_pdf_to_docx_adaptive(source)
+        self.assertEqual(default_engine, "pdf2docx")
+        default_doc = Document(io.BytesIO(default_output))
+        default_text = "\\n".join(paragraph.text for paragraph in default_doc.paragraphs)
+        self.assertIn("Guarded hybrid default route quality check", default_text)
+
+        # Keep the experimental native route available for controlled evaluation.
+        with patch.dict(os.environ, {"PDF_DOCX_HYBRID_NATIVE_PAGES": "true"}, clear=False):
+            experimental_output, experimental_engine = main._convert_pdf_to_docx_adaptive(source)
+        self.assertEqual(experimental_engine, "native-hybrid-layout")
+        experimental_doc = Document(io.BytesIO(experimental_output))
+        experimental_text = "\\n".join(paragraph.text for paragraph in experimental_doc.paragraphs)
+        self.assertIn("Guarded hybrid default route quality check", experimental_text)
+
+
+    def test_multi_page_ocr_docx_preserves_mixed_page_geometry_and_content(self):
+        from PIL import Image
+        from docx.enum.section import WD_SECTION
+        from pdf_to_docx import create_ocr_docx
+
+        image_buffer = io.BytesIO()
+        Image.new("RGB", (48, 24), "white").save(image_buffer, format="PNG")
+        image_bytes = image_buffer.getvalue()
+
+        converted = Document(io.BytesIO(create_ocr_docx([
+            {
+                "page": 1,
+                "direction": "rtl",
+                "dpi": 180,
+                "page_width_pt": 842,
+                "page_height_pt": 595,
+                "image_width": 2105,
+                "image_height": 1488,
+                "lines": [
+                    {"text": "الصفحة الأولى", "bbox": [100, 100, 500, 150], "reading_order": 1},
+                    {"text": "عنوان الجدول الأول", "bbox": [100, 260, 500, 310], "reading_order": 2},
+                ],
+                "tables": [{
+                    "bbox": [100, 350, 900, 620],
+                    "direction": "rtl",
+                    "rows": [["الاسم", "القيمة"], ["علي", "١٢"]],
+                }],
+                "images": [{"data": image_bytes, "bbox": [100, 700, 300, 820]}],
+            },
+            {
+                "page": 2,
+                "direction": "rtl",
+                "dpi": 180,
+                "page_width_pt": 612,
+                "page_height_pt": 1008,
+                "image_width": 1530,
+                "image_height": 2520,
+                "lines": [
+                    {"text": "الصفحة الثانية", "bbox": [100, 100, 500, 150], "reading_order": 1},
+                    {"text": "محتوى الصفحة الثانية", "bbox": [100, 220, 700, 270], "reading_order": 2},
+                ],
+                "tables": [{
+                    "bbox": [100, 350, 900, 620],
+                    "direction": "rtl",
+                    "rows": [["البند", "الحالة"], ["مكتمل", "نعم"]],
+                }],
+                "images": [{"data": image_bytes, "bbox": [100, 700, 300, 820]}],
+            },
+        ])))
+
+        self.assertEqual(len(converted.sections), 2)
+        self.assertAlmostEqual(converted.sections[0].page_width.pt, 842, delta=0.1)
+        self.assertAlmostEqual(converted.sections[0].page_height.pt, 595, delta=0.1)
+        self.assertAlmostEqual(converted.sections[1].page_width.pt, 612, delta=0.1)
+        self.assertAlmostEqual(converted.sections[1].page_height.pt, 1008, delta=0.1)
+        self.assertEqual(converted.sections[1].start_type, WD_SECTION.NEW_PAGE)
+        self.assertEqual(len(converted.tables), 2)
+        self.assertEqual(len(converted.inline_shapes), 2)
+
+        retained_text = " ".join(_docx_text_parts(converted))
+        for expected in ("الصفحة الأولى", "الصفحة الثانية", "علي", "مكتمل"):
+            self.assertIn(expected, retained_text)
+
+        from docx.oxml.ns import qn
+        for paragraph in converted.paragraphs:
+            if any(0x0600 <= ord(char) <= 0x06ff for char in paragraph.text):
+                self.assertIsNotNone(paragraph._p.pPr.find(qn("w:bidi")))
 
 
 if __name__ == "__main__":

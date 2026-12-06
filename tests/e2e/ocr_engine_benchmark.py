@@ -165,11 +165,42 @@ def post_paddle_vl(image_bytes: bytes) -> dict:
     return response.json()
 
 
+def wait_for_backend_health(max_attempts: int = 8) -> dict:
+    """Wait through transient Render cold starts and gateway restarts."""
+    last_error = None
+    for attempt in range(max_attempts):
+        try:
+            response = SESSION.get(BASE + "/api/health", timeout=(15, 45))
+            if response.status_code in (502, 503, 504, 429):
+                last_error = RuntimeError(
+                    f"Transient health response HTTP {response.status_code}: {response.text[:180]}"
+                )
+            else:
+                response.raise_for_status()
+                health = response.json()
+                if health.get("ok") is True and health.get("arabic_ocr_ready") is True:
+                    return health
+                last_error = RuntimeError(
+                    "Backend health is reachable but Arabic OCR is not ready: "
+                    + json.dumps(health, ensure_ascii=False)[:300]
+                )
+        except requests.RequestException as exc:
+            last_error = exc
+        if attempt + 1 < max_attempts:
+            delay = min(20, 5 * (attempt + 1))
+            print(
+                f"Backend not ready ({attempt + 1}/{max_attempts}): {last_error}; "
+                f"retrying in {delay}s",
+                flush=True,
+            )
+            time.sleep(delay)
+    raise RuntimeError(
+        f"Backend health did not become ready after {max_attempts} attempts: {last_error}"
+    )
+
+
 def main() -> None:
-    health_response = SESSION.get(BASE + "/api/health", timeout=40)
-    health_response.raise_for_status()
-    health = health_response.json()
-    assert health.get("ok") is True and health.get("arabic_ocr_ready") is True
+    health = wait_for_backend_health()
 
     fixtures = [
         {"id": "naskh_clean", "text": "اختبار التعرف الضوئي العربي", "language": "ara", "bytes": render_fixture("اختبار التعرف الضوئي العربي", 150)},

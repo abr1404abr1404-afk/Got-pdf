@@ -26,6 +26,21 @@ class DocumentLayoutTests(unittest.TestCase):
         ], 400, 600)
         self.assertEqual(result["direction"], "ltr")
 
+    def test_arabic_extended_unicode_is_detected_as_rtl(self):
+        # U+08A0 belongs to Arabic Extended-A, outside the basic Arabic block.
+        result = analyze_layout([
+            line(chr(0x08A0) + " نص", [20, 10, 180, 35]),
+            line(chr(0x08A1) + " عبارة", [20, 60, 180, 85]),
+        ], 200, 200)
+        self.assertEqual(result["direction"], "rtl")
+        self.assertEqual(result["direction_confidence"], 1.0)
+
+    def test_arabic_presentation_forms_are_detected_as_rtl(self):
+        result = analyze_layout([
+            line(chr(0xFEFB) + " اختبار", [20, 10, 180, 35]),
+        ], 200, 200)
+        self.assertEqual(result["direction"], "rtl")
+
     def test_two_columns_are_detected(self):
         rows = [
             line("عمود يمين 1", [260, 80, 390, 100]),

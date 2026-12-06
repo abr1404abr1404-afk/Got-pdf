@@ -675,6 +675,7 @@ window.imgOcr=async function(pg,lang,auto){
     }
     const {ox=0,oy=0,dw,dh}=pg.src;
     let raw=[], backendUsed=false, backendQuality=null;
+    window.__alfalqiLastOcrDiagnostics={stage:"started",language:lang||"ara",sourceWidth:dw,sourceHeight:dh,blobBytes:pg.src.blob?.size||0,fromPdf:!!pg.src.fromPdf};
     // OCR runs on the user device by default: the Render Free API repeatedly times out on real Arabic scans.
     // A dedicated OCR service can be opted into without changing the API used by other PDF features.
     const configuredOcrBase=window.ALFALQI_OCR_API_BASE;
@@ -800,7 +801,10 @@ window.imgOcr=async function(pg,lang,auto){
     const maxLineHeight=Math.max(110,pageHeight*.22);
     // Do not discard large poster headlines or lower-confidence decorative Arabic.
     // Keep plausible candidates for human correction instead of silently returning no text.
+    const rawBeforeFilter=raw.length;
+    const rawSample=raw.slice(0,18).map(o=>({text:(o.t||"").slice(0,100),confidence:o.c,width:o.x1-o.x0,height:o.y1-o.y0}));
     raw=raw.filter(o=>o.t.length>=2&&o.c>=10&&(o.t.match(/[\p{L}\p{N}]/gu)||[]).length>=2&&(o.y1-o.y0)<=maxLineHeight&&(o.x1-o.x0)>5);
+    window.__alfalqiLastOcrDiagnostics={...(window.__alfalqiLastOcrDiagnostics||{}),stage:"filtered",rawBeforeFilter,rawAfterFilter:raw.length,maxLineHeight,rawSample,filterSample:raw.slice(0,12).map(o=>({text:(o.t||"").slice(0,100),confidence:o.c,width:o.x1-o.x0,height:o.y1-o.y0}))};
     raw.sort((a,b)=>b.c-a.c);const keep=[];
     for(const o of raw){const ov=keep.some(k=>{const w=Math.min(o.x1,k.x1)-Math.max(o.x0,k.x0),h=Math.min(o.y1,k.y1)-Math.max(o.y0,k.y0);if(w<=0||h<=0)return false;const a=Math.min((o.x1-o.x0)*(o.y1-o.y0),(k.x1-k.x0)*(k.y1-k.y0));return w*h>.4*a});if(!ov)keep.push(o)}
     // Confidence order is only for choosing which overlapping box to keep.
@@ -815,6 +819,7 @@ window.imgOcr=async function(pg,lang,auto){
       return arA?(Number(b.x1||0)-Number(a.x1||0)):(Number(a.x0||0)-Number(b.x0||0));
     });
     pg.ocr=keep;
+    window.__alfalqiLastOcrDiagnostics={...(window.__alfalqiLastOcrDiagnostics||{}),stage:"complete",keptLines:keep.length,tableCount:(pg.tables||[]).length};
     const qualityConfidence=keep.length?keep.reduce((sum,line)=>sum+(Number(line.c)||0),0)/keep.length:0;
     const qualityText=keep.map(line=>line.t||"").join(" ");
     const qualityArabic=(qualityText.match(/[\u0600-\u06FF]/g)||[]).length;
@@ -2879,7 +2884,12 @@ function mkOv(pg,o,s,wrap){
   let cvEl=null;
   if(o.cover){const c=document.createElement("div");c.className="cover";Object.assign(c.style,{left:o.cover.x*100+"%",top:o.cover.y*100+"%",width:o.cover.w*100+"%",height:o.cover.h*100+"%",background:o.cover.img?"url("+o.cover.img+") 0 0/100% 100% no-repeat":(o.cover.bg||"#fff")});cvEl=c;wrap.append(c)}
   const el=document.createElement("div"),t=document.createElement("span"),rz=document.createElement("div"),tb=document.createElement("div");
-  el._coverEl=cvEl;el.className="ov"+(o.ocrBoxW?" ocr-line":"");t.className="t";t.contentEditable="false";t.dir=(o.rtl||o.ocrRTL)?"rtl":"auto";if(o.rtl||o.ocrRTL){t.style.direction="rtl";t.style.unicodeBidi="isolate";t.style.textAlign="right"}t.textContent=o.t;if(o.ocrBoxW){el.style.width=Math.max(8,o.ocrBoxW*wrap.clientWidth)+"px";t.style.width="100%";const rtlText=!!(o.rtl||o.ocrRTL||/[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]/.test(t.textContent||""));t.dir=rtlText?"rtl":"auto";t.style.direction=rtlText?"rtl":"ltr";t.style.unicodeBidi=rtlText?"isolate":"normal";t.style.textAlign=rtlText?"right":"left";}t.setAttribute("aria-label","نص مضاف");rz.className="rzt";tb.className="tb";
+  t.className="t";t.contentEditable="false";t.textContent=o.t;
+  const rtlText=!!(o.rtl||o.ocrRTL||/[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]/.test(t.textContent||""));
+  el._coverEl=cvEl;el.className="ov"+((o.ocrBoxW||rtlText)?" ocr-line":"");
+  t.dir=rtlText?"rtl":"auto";t.style.direction=rtlText?"rtl":"ltr";t.style.unicodeBidi=rtlText?"isolate":"normal";t.style.textAlign=rtlText?"right":"left";
+  if(o.ocrBoxW){el.style.width=Math.max(8,o.ocrBoxW*wrap.clientWidth)+"px";t.style.width="100%";}
+  t.setAttribute("aria-label","نص مضاف");rz.className="rzt";tb.className="tb";
   const cleanupHint=o.style&&o.style.recommended_cleanup;
   if(cleanupHint==="manual_review")el.title="تنبيه: خلفية معقدة؛ راجع إزالة النص والنتيجة قبل اعتماد التعديل.";
   else if(cleanupHint==="inpaint_preview")el.title="مراجعة مطلوبة: الخلفية ذات نسيج؛ تحقق من معاينة إزالة النص.";
@@ -3059,8 +3069,10 @@ async function textPng(txt,o){
   const blob=await new Promise(r=>c.toBlob(r,"image/png"));
   return {data:new Uint8Array(await blob.arrayBuffer()),w:c.width/K,h:c.height/K};
 }
+function tracePdfSave(stage,details={}){try{if(Array.isArray(window.__gotPdfSaveTrace))window.__gotPdfSaveTrace.push({...details,name:stage,at:Math.round(performance.now())})}catch(e){}}
 let rdUrl=null;
 function showReady(name,bytes,mime){
+  tracePdfSave("showReady:entered",{filename:name,bytes:bytes?.byteLength});
   mime=mime||"application/pdf";
   const blob=new Blob([bytes],{type:mime});
   if(rdUrl)URL.revokeObjectURL(rdUrl);rdUrl=URL.createObjectURL(blob);
@@ -3074,9 +3086,23 @@ function showReady(name,bytes,mime){
   const file=new File([blob],name,{type:mime}),can=!!(navigator.canShare&&navigator.canShare({files:[file]})),sh=$("rds");
   sh.style.display=can?"":"none";
   sh.onclick=async()=>{try{await navigator.share({files:[file],title:name})}catch(e){if(!e||e.name!=="AbortError")toast("تعذّرت المشاركة، استخدم «تنزيل الملف».")}};
+  tracePdfSave("showReady:before-modal",{modalFound:!!$("rdm"),modalClass:$("rdm")?.className});
   $("rdm").classList.add("on");
+  tracePdfSave("showReady:after-modal",{modalClass:$("rdm")?.className,modalDisplay:getComputedStyle($("rdm")).display});
 }
-async function saveFile(name,bytes,mime){mime=mime||"application/pdf";if(mime==="application/pdf"&&await requestPdfHistoryConsent()){try{await recordPdfVersion(name,bytes)}catch(e){console.warn("PDF history:",e)}}const mob=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/i.test(navigator.platform));if(!mob){try{dl??=await claude.use("downloads");if(dl){await dl.save({filename:name,data:bytes});return}}catch(e){}}showReady(name,bytes,mime)}
+async function saveFile(name,bytes,mime){
+  mime=mime||"application/pdf";
+  if(mime==="application/pdf"&&await requestPdfHistoryConsent()){recordPdfVersion(name,bytes).catch(e=>console.warn("PDF history:",e))}
+  const mob=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/i.test(navigator.platform));
+  tracePdfSave("saveFile:decision",{mobile:mob,downloadsAvailable:!!dl,mime});
+  if(!mob){try{dl??=await claude.use("downloads");if(dl){tracePdfSave("saveFile:downloads-bridge");await dl.save({filename:name,data:bytes});return}}catch(e){tracePdfSave("saveFile:downloads-error",{message:e?.message})}}
+  tracePdfSave("saveFile:before-showReady");
+  if(typeof window.showReady!=="function")throw new Error("نافذة الحفظ غير متاحة");
+  window.showReady(name,bytes,mime);
+  tracePdfSave("saveFile:after-showReady",{modalClass:$("rdm")?.className});
+}
+window.showReady=showReady;
+window.saveFile=saveFile;
 $("rdx").onclick=()=>$("rdm").classList.remove("on");
 const WM={t:"",op:.18},META={title:"",author:""};
 let pdfHistorySessionChoice=null;
@@ -3606,7 +3632,7 @@ $("cpBatchGo").onclick=async()=>{
 const safeName=()=>(($("fn").value.trim().replace(/[\\/:*?"<>|]+/g,"-").replace(/\.pdf$/i,""))||"document");
 $("save").onclick=async()=>{
   const sel=pages.filter(p=>p.sel),list=sel.length?sel:pages;
-  try{toast("جارٍ تجهيز الملف…");const bytes=await buildPdf(list);await saveFile(safeName()+".pdf",bytes);$("toast").style.display="none"}
+  try{toast("جارٍ تجهيز الملف…");const bytes=await buildPdf(list);await window.saveFile(safeName()+".pdf",bytes);$("toast").style.display="none"}
   catch(e){if(e&&e.code==="declined")return;console.error(e);toast("تعذّر إنشاء الملف: "+((e&&e.message)||e))}
 };
 $("searchablePdf").onclick=async()=>{
@@ -3732,6 +3758,8 @@ async function pdfToDocxLayout(){
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر تحويل PDF إلى Word.");}
     const quality={
       status:response.headers.get("X-Conversion-Analysis")||"analysis_unavailable",
+      qualityStatus:response.headers.get("X-Conversion-Quality")||"needs_review",
+      warning:response.headers.get("X-Conversion-Warning")||"",
       basis:response.headers.get("X-Conversion-Text-Basis")||"native-pdf",
       coverage:response.headers.get("X-Conversion-Text-Coverage"),
       precision:response.headers.get("X-Conversion-Text-Precision"),
@@ -3743,8 +3771,16 @@ async function pdfToDocxLayout(){
     };
     const output=new Uint8Array(await response.arrayBuffer());
     await saveFile(safeName()+"-formatted.docx",output,"application/vnd.openxmlformats-officedocument.wordprocessingml.document");
-    if(quality.status==="no_extractable_source_text"){
-      toast("تم إنشاء Word، لكن الملف الأصلي يبدو ممسوحًا ضوئيًا؛ لا يمكن قياس تغطية النص. راجع النص والصور يدويًا.");
+    if(quality.qualityStatus!=="good"){
+      const metrics=quality.coverage!==null&&quality.coverage!==undefined
+        ?" مؤشرات القياس: تغطية "+quality.coverage+"%"+(quality.precision!==null&&quality.precision!==undefined?"، مطابقة "+quality.precision+"%":"")+"."
+        :"";
+      const reason=quality.status==="no_extractable_source_text"
+        ?"لم يُعثر على نص قابل للمقارنة؛ قد يكون PDF ممسوحًا ضوئيًا."
+        :quality.status==="analysis_unavailable"||quality.status==="encrypted_source"||quality.status==="page_limit_exceeded"
+          ?"تعذر قياس جودة التحويل آليًا."
+          :"لم تحقق مؤشرات الاحتفاظ بالنص وترتيب القراءة حدود الجودة المطلوبة.";
+      toast("تم إنشاء Word، لكن الجودة تحتاج مراجعة. "+reason+metrics+" راجع الملف قبل الاعتماد.");
     }else if(quality.coverage!==null&&quality.coverage!==undefined){
       const coverage=Number(quality.coverage),precision=quality.precision===null?null:Number(quality.precision);
       const qualityText="تغطية النص "+coverage+"%"+(precision===null?"":"، دقة المطابقة "+precision+"%")+

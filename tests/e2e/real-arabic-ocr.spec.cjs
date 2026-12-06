@@ -50,7 +50,8 @@ const failures = [];
     await page.locator("#ocb").waitFor({state: "visible"});
 
     // Path A: real PDF upload -> render page -> browser OCR -> review/edit/save.
-    const pdfPage = await context.newPage();
+    const pdfContext = await browser.newContext({acceptDownloads:true});
+    const pdfPage = await pdfContext.newPage();
     activePage = pdfPage;
     pdfPage.setDefaultTimeout(timeout);
     pdfPage.on("dialog", dialog => dialog.accept());
@@ -78,24 +79,58 @@ const failures = [];
       cer_vs_embedded_pdf_text: pdfCer,
       quality_band: pdfCer<=0.05?"excellent":pdfCer<=0.12?"good":pdfCer<=0.20?"needs_review":"poor",
       edit_persisted: true, extracted_text: originalPdfText.slice(0, 12000)});
-    await pdfPage.close();
+    await pdfContext.close();
 
     // Path B: real page image upload -> image-to-PDF -> browser OCR -> review/edit/save.
-    const imagePage = await context.newPage();
+    const imageContext = await browser.newContext({acceptDownloads:true});
+    const imagePage = await imageContext.newPage();
     activePage = imagePage;
     imagePage.setDefaultTimeout(timeout);
     imagePage.on("dialog", dialog => dialog.accept());
-    imagePage.on("pageerror", error => failures.push("image pageerror: " + error.message));
+    const imageDiagnostics=[];
+    imagePage.on("pageerror", error => { failures.push("image pageerror: " + error.message); imageDiagnostics.push({type:"pageerror",message:error.message}); });
+    imagePage.on("console", message => { if(message.type()==="error"||message.type()==="warning") imageDiagnostics.push({type:"console-"+message.type(),message:message.text().slice(0,1000)}); });
+    imagePage.on("requestfailed", request => imageDiagnostics.push({type:"requestfailed",url:request.url().slice(0,500),error:request.failure()?.errorText||"unknown"}));
+    imagePage.on("response", response => { if(response.status()>=400) imageDiagnostics.push({type:"http-error",status:response.status(),url:response.url().slice(0,500)}); });
     await imagePage.goto(base, {waitUntil: "domcontentloaded", timeout: 60000});
     await imagePage.locator("#hybrid-tab-smart").click();
     await imagePage.locator("#ocb").click();
+    const pagesBeforeImage=await imagePage.locator(".card").count();
     await imagePage.locator("#focr").setInputFiles(path.join(fixture, "real-dubai-law-page1.png"));
-    await imagePage.getByRole("button", {name: "مراجعة النص"}).first().waitFor({state: "visible", timeout});
+    await imagePage.waitForFunction(before=>document.querySelectorAll("#main .card").length>before,pagesBeforeImage,{timeout});
+    const imageCard=imagePage.locator("#main .card").last();
+    try {
+      await imageCard.getByRole("button", {name: "مراجعة النص"}).waitFor({state: "visible", timeout});
+    } catch (error) {
+      const state=await imagePage.evaluate(()=>({
+        ocrBusy:window.ocrBusy,
+        tesseractLoaded:!!window.Tesseract,
+        workerCached:!!window.__alfalqiTessWorker,
+        workerKey:window.__alfalqiTessWorker?.key||null,
+        ocrDiagnostics:window.__alfalqiLastOcrDiagnostics||null,
+        bodyTail:(document.body?.innerText||"").slice(-3500),
+        scripts:[...document.scripts].map(s=>s.src).filter(Boolean).filter(src=>/tesseract|traineddata|naptha|jsdelivr/i.test(src))
+      })).catch(e=>({snapshotError:e.message}));
+      await imagePage.screenshot({path:"browser-ocr-failure.png",fullPage:true}).catch(()=>{});
+      throw new Error("Image OCR review action timed out; OCR state="+JSON.stringify(state)+"; browser events="+JSON.stringify(imageDiagnostics.slice(-40))+"; "+error.message);
+    }
     // Validate the visual replacement layer before opening the review modal,
     // which intentionally covers the page and intercepts pointer events.
-    await imagePage.locator(".det").first().waitFor({state:"visible",timeout});
-    await imagePage.locator(".det").first().click();
-    const imageOverlay=imagePage.locator(".ov.ocr-line").first();
+    const detections=imageCard.locator(".det");
+    await detections.first().waitFor({state:"visible",timeout});
+    const imageOverlays=imageCard.locator(".ov.ocr-line");
+    let arabicOverlayIndex=-1;
+    // Detection boxes are ordered by page position and may start with a Latin
+    // heading or a page number. Advance through detections until an Arabic line
+    // is selected; never judge Arabic shaping from a non-Arabic first line.
+    const detectionCount=await detections.count();
+    for(let attempt=0;attempt<Math.min(20,detectionCount);attempt++){
+      await detections.nth(attempt).evaluate(el=>el.click());
+      arabicOverlayIndex=await imageOverlays.evaluateAll(els=>els.findIndex(el=>Array.from(el.querySelector(".t")?.textContent||"").some(ch=>{const cp=ch.codePointAt(0);return (cp>=0x0600&&cp<=0x06ff)||(cp>=0x0750&&cp<=0x077f)||(cp>=0x08a0&&cp<=0x08ff)})));
+      if(arabicOverlayIndex>=0)break;
+    }
+    if(arabicOverlayIndex<0)throw new Error("Image OCR produced no Arabic replacement line after inspecting up to 20 detected regions");
+    const imageOverlay=imageOverlays.nth(arabicOverlayIndex);
     await imageOverlay.waitFor({state:"visible",timeout});
     const overlayText=imageOverlay.locator(".t");
     const beforeBox=await imageOverlay.boundingBox();
@@ -108,10 +143,27 @@ const failures = [];
     }));
     if(shaping.direction!=="rtl"||shaping.textAlign!=="right"||shaping.unicodeBidi==="normal")
       throw new Error("Arabic OCR replacement is not explicitly RTL-shaped: "+JSON.stringify(shaping));
+    let editable=await overlayText.evaluate(el=>el.contentEditable==="true");
+    if(!editable){
+      await imageOverlay.locator('.tb button[aria-label="تعديل النص"]').evaluate(button=>button.click());
+      editable=await overlayText.evaluate(el=>el.contentEditable==="true");
+    }
+    if(!editable)throw new Error("Arabic OCR overlay did not enter edit mode through its edit control");
+    await overlayText.fill("المجلس");
+    const exactArabicWord=await overlayText.evaluate(el=>({
+      text:el.textContent,
+      direction:getComputedStyle(el).direction,
+      textAlign:getComputedStyle(el).textAlign
+    }));
+    if(exactArabicWord.text!=="المجلس"||exactArabicWord.direction!=="rtl")
+      throw new Error("Arabic initial-alif regression: expected exact المجلس with RTL shaping, got "+JSON.stringify(exactArabicWord));
     await overlayText.fill("اختبار استبدال النص العربي مع الحفاظ على اتجاه الكتابة والتنسيق");
     const after=await imageOverlay.evaluate(el=>({
       width:el.getBoundingClientRect().width,
       textWidth:el.querySelector(".t").getBoundingClientRect().width,
+      textClientWidth:el.querySelector(".t").clientWidth,
+      textScrollWidth:el.querySelector(".t").scrollWidth,
+      textOverflowPx:Math.max(0,el.querySelector(".t").scrollWidth-el.querySelector(".t").clientWidth),
       fontSize:getComputedStyle(el).fontSize,
       direction:getComputedStyle(el.querySelector(".t")).direction
     }));
@@ -121,9 +173,10 @@ const failures = [];
       throw new Error("Editing Arabic text unexpectedly changed the original line box width");
     results.push({case:"arabic_image_text_replacement_shaping_and_width",status:"passed",
       original_box_width:beforeBox.width,edited_box_width:after.width,
+      arabic_initial_alif_regression:"passed",
       original_font_size:beforeFont,edited_font_size:after.fontSize,shaping});
     await imageOverlay.locator(".t").evaluate(el=>{el.blur();});
-    await imagePage.getByRole("button", {name: "مراجعة النص"}).first().click();
+    await imageCard.getByRole("button", {name: "مراجعة النص"}).click();
     const imageText = imagePage.locator("#ocrReviewText");
     await imageText.waitFor({state: "visible"});
     const originalImageText = await imageText.inputValue();
@@ -132,7 +185,7 @@ const failures = [];
     const editedImageText = originalImageText.replace(/\S/, "$& [IMAGE-EDIT-VERIFIED]");
     await imageText.fill(editedImageText);
     await imagePage.locator("#ocrReviewSave").click();
-    await imagePage.getByRole("button", {name: "مراجعة النص"}).first().click();
+    await imageCard.getByRole("button", {name: "مراجعة النص"}).click();
     const persistedImageText = await imagePage.locator("#ocrReviewText").inputValue();
     if (!persistedImageText.includes("[IMAGE-EDIT-VERIFIED]")) throw new Error("Image OCR review edit did not persist");
     results.push({case: "real_image_upload_browser_ocr_review_edit", status: "passed",
@@ -141,8 +194,11 @@ const failures = [];
       quality_band: imageCer<=0.05?"excellent":imageCer<=0.12?"good":imageCer<=0.20?"needs_review":"poor",
       edit_persisted: true, extracted_text: originalImageText.slice(0, 12000)});
 
+    await imageContext.close();
+
     // Path C: authentic handwritten Arabic manuscript page with paired ground truth.
-    const handwritingPage = await context.newPage();
+    const handwritingContext = await browser.newContext({acceptDownloads:true});
+    const handwritingPage = await handwritingContext.newPage();
     activePage = handwritingPage;
     handwritingPage.setDefaultTimeout(timeout);
     handwritingPage.on("dialog", dialog => dialog.accept());
@@ -150,8 +206,11 @@ const failures = [];
     await handwritingPage.goto(base, {waitUntil:"domcontentloaded",timeout:60000});
     await handwritingPage.locator("#hybrid-tab-smart").click();
     await handwritingPage.locator("#ocb").click();
+    const pagesBeforeHandwriting=await handwritingPage.locator(".card").count();
     await handwritingPage.locator("#focr").setInputFiles(path.join(fixture,"real-muharaf-handwriting.png"));
-    const handwritingReviewButton=handwritingPage.getByRole("button",{name:"مراجعة النص"}).first();
+    await handwritingPage.waitForFunction(before=>document.querySelectorAll("#main .card").length>before,pagesBeforeHandwriting,{timeout});
+    const handwritingCard=handwritingPage.locator("#main .card").last();
+    const handwritingReviewButton=handwritingCard.getByRole("button",{name:"مراجعة النص"});
     let handwritingReady=false;
     try{
       await handwritingReviewButton.waitFor({state:"visible",timeout});
@@ -188,7 +247,7 @@ const failures = [];
         edit_persisted:true,reference_text:handwritingReference.slice(0,5000),
         extracted_text:handwrittenExtract.slice(0,5000)});
     }
-    await handwritingPage.close();
+    await handwritingContext.close();
     fs.writeFileSync("browser-ocr-e2e-results.json", JSON.stringify({
       engine: "Tesseract.js in browser",
       source: "Public Dubai government legal PDF plus Muharaf handwritten Arabic manuscript dataset",

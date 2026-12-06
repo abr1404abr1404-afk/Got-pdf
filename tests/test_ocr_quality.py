@@ -45,6 +45,14 @@ class OcrQualityAssessmentTests(unittest.TestCase):
         result = assess_ocr_quality(rows, 600, 800, expected_arabic=True)
         self.assertIn("arabic_script_not_detected", result["warnings"])
 
+    def test_arabic_extended_and_presentation_letters_count_as_arabic(self):
+        text = chr(0x08A0) + chr(0x08A1) + chr(0xFEFB) + " " + "نص عربي"
+        result = assess_ocr_quality([{
+            "text": text, "confidence": 90, "bbox": [10, 10, 500, 100],
+        }], 600, 800, expected_arabic=True)
+        self.assertGreater(result["metrics"]["arabic_character_ratio"], 0.5)
+        self.assertNotIn("arabic_script_not_detected", result["warnings"])
+
     def test_english_document_does_not_get_arabic_script_warning(self):
         rows = [{
             "text": "This is an English paragraph for testing OCR output",
@@ -66,6 +74,31 @@ class OcrQualityAssessmentTests(unittest.TestCase):
         self.assertTrue(should_retry_ocr_quality(weak))
         self.assertFalse(should_retry_ocr_quality(weak, timed_out=True))
         self.assertFalse(should_retry_ocr_quality(strong))
+
+    def test_corrupt_unicode_characters_are_flagged_without_penalizing_valid_arabic(self):
+        clean = assess_ocr_quality([{
+            "text": "هذا نص عربي سليم للاختبار والتأكد من القراءة",
+            "confidence": 92,
+            "bbox": [10, 10, 450, 60],
+        }], 600, 800)
+        corrupt = assess_ocr_quality([{
+            "text": "هذا نص عربي " + chr(0xfffd) + chr(0xfffd) + " للاختبار والتأكد من القراءة",
+            "confidence": 92,
+            "bbox": [10, 10, 450, 60],
+        }], 600, 800)
+        self.assertNotIn("suspicious_characters_detected", clean["warnings"])
+        self.assertIn("suspicious_characters_detected", corrupt["warnings"])
+        self.assertEqual(corrupt["metrics"]["suspicious_character_count"], 2)
+        self.assertLess(corrupt["score"], clean["score"])
+
+    def test_non_finite_confidence_and_geometry_are_ignored_safely(self):
+        result = assess_ocr_quality([{
+            "text": "نص عربي صالح للاختبار",
+            "confidence": float("nan"),
+            "bbox": [0, 0, float("inf"), 20],
+        }], 600, 800)
+        self.assertEqual(result["metrics"]["mean_confidence"], 0.0)
+        self.assertEqual(result["metrics"]["bbox_coverage_ratio"], 0.0)
 
 
 if __name__ == "__main__":

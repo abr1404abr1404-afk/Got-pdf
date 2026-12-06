@@ -46,10 +46,11 @@ from document_layout import analyze_layout, attach_table_regions
 from text_style import analyze_text_style
 from image_cleanup import preview_text_removal
 from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
-from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter
+from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, should_try_paddle_fallback
 from ocr_quality import assess_ocr_quality, should_retry_ocr_quality
 from ocr_engine_selection import select_ocr_candidate, engine_capability_report
 from optional_ocr_workers import run_optional_ocr_worker
+from ocr_region_fusion import fuse_ocr_regions
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
@@ -98,6 +99,8 @@ SURYA_OCR_URL = os.getenv("SURYA_OCR_URL", "").strip().rstrip("/")
 SURYA_OCR_API_KEY = os.getenv("SURYA_OCR_API_KEY", "").strip()
 EASYOCR_OCR_URL = os.getenv("EASYOCR_OCR_URL", "").strip().rstrip("/")
 EASYOCR_OCR_API_KEY = os.getenv("EASYOCR_OCR_API_KEY", "").strip()
+MUHARAF_OCR_URL = os.getenv("MUHARAF_OCR_URL", "").strip().rstrip("/")
+MUHARAF_OCR_API_KEY = os.getenv("MUHARAF_OCR_API_KEY", "").strip()
 OPTIONAL_OCR_WORKER_TIMEOUT = min(90, max(8, int(os.getenv("OPTIONAL_OCR_WORKER_TIMEOUT", "45"))))
 OPTIONAL_OCR_ALL_PAGES = os.getenv("OPTIONAL_OCR_ALL_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
 PADDLE_OCR_OPT_IN = os.getenv("ENABLE_PADDLE_OCR", "false").strip().lower() in {"1", "true", "yes", "on"}
@@ -1493,8 +1496,12 @@ def _table_from_grid(bounds: list[int], xs: list[int], ys: list[int], lines: lis
         if x0 <= cx <= x1 and y0 <= cy <= y1:
             relevant.append(line)
     all_text = " ".join(item.get("text", "") for item in relevant)
-    arabic = sum(chr(0x0600) <= ch <= chr(0x06ff) for ch in all_text)
-    latin = sum("a" <= ch.lower() <= "z" for ch in all_text)
+    arabic = sum(
+        unicodedata.category(ch).startswith("L")
+        and "ARABIC" in unicodedata.name(ch, "")
+        for ch in all_text
+    )
+    latin = sum(unicodedata.bidirectional(ch) == "L" and ch.isalpha() for ch in all_text)
     rtl = arabic > latin
     cells, rows = [], []
     for ri, (top, bottom) in enumerate(zip(ys, ys[1:])):
@@ -1786,9 +1793,15 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     optional_route = routing.get("strategy") in {"enhanced_sparse", "sparse_text", "layout_aware"}
     optional_all_pages = bool(globals().get("OPTIONAL_OCR_ALL_PAGES", False))
     optional_route = optional_route or optional_all_pages
+    # Muharaf recognises segmented lines; the worker must detect page lines and return their boxes.
+    muharaf_route = bool(preserve_strokes or optional_route)
+    # Optional settings may be absent in extracted test harnesses or partial deployments.
+    muharaf_url = str(globals().get("MUHARAF_OCR_URL", "") or "").strip().rstrip("/")
+    muharaf_api_key = str(globals().get("MUHARAF_OCR_API_KEY", "") or "").strip()
     routing["optional_workers_all_pages"] = optional_all_pages
     optional_urls = (("surya", globals().get("SURYA_OCR_URL", "")), ("easyocr", globals().get("EASYOCR_OCR_URL", "")))
     routing["optional_engine_candidates"] = ([name for name, url in optional_urls if url] if optional_route else [])
+    routing["muharaf_candidate"] = bool(muharaf_route and muharaf_url)
     if mode == "paddleocr" and not (paddle_ready or PADDLEOCR_REMOTE_URL):
         raise ValueError("PaddleOCR غير مفعّل أو غير مثبت على الخادم.")
     use_paddle_candidate = (
@@ -1873,14 +1886,49 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         tess_error = "; ".join(tess_errors) if tess_errors else None
     else:
         tess_rows, tess_error = [], "disabled by explicit PaddleOCR-only mode"
+
+    # Dense printed pages normally start with the lighter Tesseract route.
+    # If that pass is empty or weak, try Paddle once rather than returning a
+    # low-quality result solely because the initial page profile looked simple.
+    tess_mean_confidence = (
+        sum(float(row.get("confidence", 0) or 0) for row in tess_rows) / len(tess_rows)
+        if tess_rows else 0.0
+    )
+    paddle_fallback = should_try_paddle_fallback(
+        mode,
+        bool(paddle_ready or remote_paddle_url),
+        bool(use_paddle_candidate),
+        tess_rows,
+        tess_mean_confidence,
+    )
+    routing["paddle_fallback_triggered"] = paddle_fallback
+    if paddle_fallback:
+        if remote_paddle_url:
+            paddle_rows, paddle_error = _paddle_remote(prepared, language)
+            if not paddle_rows and paddle_ready and PADDLE_LOCAL_FALLBACK:
+                remote_error = paddle_error
+                local_rows, local_error = _paddle(prepared, language)
+                if local_rows:
+                    paddle_rows, paddle_error = local_rows, None
+                else:
+                    paddle_error = f"{remote_error}; local PaddleOCR fallback: {local_error or 'no text'}"
+        elif paddle_ready:
+            paddle_rows, paddle_error = _paddle(prepared, language)
+        routing["paddle_fallback_result"] = "text_returned" if paddle_rows else "no_text"
+
     optional_engine_rows: dict[str, list[dict]] = {}
     optional_engine_errors: dict[str, str | None] = {}
     # Run specialist workers only for difficult page profiles; failures are isolated.
-    if mode in {"hybrid", "tesseract"} and optional_route:
-        for worker_name, worker_url, worker_key in (
-            ("surya", globals().get("SURYA_OCR_URL", ""), globals().get("SURYA_OCR_API_KEY", "")),
-            ("easyocr", globals().get("EASYOCR_OCR_URL", ""), globals().get("EASYOCR_OCR_API_KEY", "")),
-        ):
+    if mode in {"hybrid", "tesseract"} and (optional_route or muharaf_route):
+        specialist_workers = []
+        if optional_route:
+            specialist_workers.extend([
+                ("surya", globals().get("SURYA_OCR_URL", ""), globals().get("SURYA_OCR_API_KEY", "")),
+                ("easyocr", globals().get("EASYOCR_OCR_URL", ""), globals().get("EASYOCR_OCR_API_KEY", "")),
+            ])
+        if muharaf_route:
+            specialist_workers.append(("muharaf", muharaf_url, muharaf_api_key))
+        for worker_name, worker_url, worker_key in specialist_workers:
             if not worker_url:
                 optional_engine_errors[worker_name] = "not_configured"
                 continue
@@ -1902,15 +1950,44 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         if worker_rows:
             candidate_rows[worker_name] = worker_rows
     all_rows = [row for rows in candidate_rows.values() for row in rows]
+    region_fusion = {
+        "input_lines": len(all_rows), "output_regions": len(all_rows),
+        "duplicate_candidates_removed": 0, "conflicting_regions": 0,
+        "unique_lines_preserved": len(all_rows),
+        "score_type": "geometry_and_heuristic_review_signal",
+    }
     if len(candidate_rows) > 1:
-        candidate_rows["ensemble"] = _reading_order(_dedupe(all_rows))
+        fused_rows, region_fusion = fuse_ocr_regions(candidate_rows)
+        located_rows = [
+            row for row in fused_rows
+            if isinstance(row.get("bbox"), (list, tuple))
+            and len(row["bbox"]) == 4
+            and all(isinstance(value, (int, float)) for value in row["bbox"])
+            and row["bbox"][2] > row["bbox"][0]
+            and row["bbox"][3] > row["bbox"][1]
+        ]
+        unlocated_rows = [row for row in fused_rows if row not in located_rows]
+        candidate_rows["ensemble"] = _reading_order(located_rows) + unlocated_rows
     elif candidate_rows:
         only_name = next(iter(candidate_rows))
         candidate_rows[only_name] = _reading_order(candidate_rows[only_name])
     merged, engine_selection = select_ocr_candidate(
         candidate_rows, w, h, expected_arabic=expected_arabic
     )
-    used = "hybrid" if engine_selection["selected"] == "ensemble" else engine_selection["selected"]
+    if len(candidate_rows) > 1 and candidate_rows.get("ensemble"):
+        # In hybrid mode the spatially fused ensemble is the integrated result:
+        # it preserves unique lines from each specialist and flags unresolved
+        # same-region disagreements for review instead of choosing one page-wide engine.
+        merged = candidate_rows["ensemble"]
+        engine_selection["selected"] = "region_fusion"
+        engine_selection["reason"] = "geometry_aware_multi_engine_fusion"
+        engine_selection["contributing_engines"] = sorted(
+            name for name in candidate_rows if name != "ensemble"
+        )
+        engine_selection["region_fusion_used"] = True
+    else:
+        engine_selection["region_fusion_used"] = False
+    used = "hybrid" if engine_selection["selected"] in {"ensemble", "region_fusion"} else engine_selection["selected"]
     quality_assessment = assess_ocr_quality(merged, w, h, expected_arabic=expected_arabic)
     quality_retry = {"attempted": False, "accepted": False, "reason": "not_needed"}
     # One bounded alternate-threshold pass only when the first result is weak.
@@ -1929,16 +2006,42 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
                 language, 6, timeout_override=8
             )
             if retry_rows:
-                retry_merged = _reading_order(_dedupe((paddle_rows or []) + retry_rows))
+                # Keep every specialist candidate in the retry path. The previous
+                # implementation rebuilt a Tesseract/Paddle-only list here, silently
+                # dropping Surya/EasyOCR and bypassing geometry-aware fusion.
+                retry_candidates = {
+                    name: rows for name, rows in candidate_rows.items()
+                    if name != "ensemble" and rows
+                }
+                retry_candidates["tesseract_retry"] = retry_rows
+                if len(retry_candidates) > 1:
+                    retry_fused, retry_fusion_info = fuse_ocr_regions(retry_candidates)
+                    retry_located = [
+                        row for row in retry_fused
+                        if isinstance(row.get("bbox"), (list, tuple))
+                        and len(row["bbox"]) == 4
+                        and all(isinstance(value, (int, float)) for value in row["bbox"])
+                        and row["bbox"][2] > row["bbox"][0]
+                        and row["bbox"][3] > row["bbox"][1]
+                    ]
+                    retry_unlocated = [row for row in retry_fused if row not in retry_located]
+                    retry_merged = _reading_order(retry_located) + retry_unlocated
+                    quality_retry["fusion"] = retry_fusion_info
+                else:
+                    retry_merged = _reading_order(retry_rows)
                 retry_quality = assess_ocr_quality(
                     retry_merged, w, h, expected_arabic=expected_arabic
                 )
                 if retry_quality["score"] > quality_assessment["score"]:
                     merged = retry_merged
                     quality_assessment = retry_quality
-                    used = "hybrid+quality-retry" if paddle_rows else "tesseract+quality-retry"
+                    used = "hybrid+quality-retry" if len(retry_candidates) > 1 else "tesseract+quality-retry"
                     quality_retry["accepted"] = True
                     quality_retry["reason"] = "higher_heuristic_score"
+                    if len(retry_candidates) > 1:
+                        engine_selection["selected"] = "region_fusion+quality_retry"
+                        engine_selection["reason"] = "quality_retry_improved_fused_candidate"
+                        engine_selection["contributing_engines"] = sorted(retry_candidates)
                 else:
                     quality_retry["reason"] = "candidate_not_better"
             elif retry_error:
@@ -1994,9 +2097,11 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
             "paddleocr": {"available": bool(paddle_rows) or paddle_error is None, "error": paddle_error},
             "surya": {"available": bool(optional_engine_rows.get("surya")), "configured": bool(SURYA_OCR_URL), "error": optional_engine_errors.get("surya", "not_run"), "role": "optional_remote_candidate"},
             "easyocr": {"available": bool(optional_engine_rows.get("easyocr")), "configured": bool(EASYOCR_OCR_URL), "error": optional_engine_errors.get("easyocr", "not_run"), "role": "optional_remote_candidate"},
+            "muharaf": {"available": bool(optional_engine_rows.get("muharaf")), "configured": bool(muharaf_url), "error": optional_engine_errors.get("muharaf", "not_run"), "role": "handwriting_line_recognizer_requires_page_segmentation"},
             "paddleocr_vl": {"available": bool(PADDLEOCR_VL_URL), "role": "advanced_layout_analysis"},
         }),
         "engine_selection": engine_selection,
+        "region_fusion": region_fusion,
         "document_focus_crop": bool(focus_offset),
         "routing": routing,
     }
@@ -2328,6 +2433,8 @@ async def pdf_to_docx(request: Request, file: UploadFile = File(...), password: 
         "X-Conversion-Advanced-Fallback": "true" if advanced_fallback else "false",
         "X-Conversion-Document-Engine": advanced_docx_engine or conversion_engine,
         "X-Conversion-Analysis": str(quality.get("analysis_status", "analysis_unavailable")),
+        "X-Conversion-Quality": str(quality.get("quality_status", "needs_review")),
+        "X-Conversion-Warning": "review_required" if quality.get("quality_status") != "good" else "",
         "X-Conversion-Text-Basis": str(quality.get("source_text_basis", "native-pdf")),
         "X-Conversion-Source-Words": str(quality.get("source_word_count", 0)),
         "X-Conversion-Output-Words": str(quality.get("output_word_count", 0)),

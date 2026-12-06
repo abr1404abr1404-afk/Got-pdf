@@ -52,12 +52,27 @@ jobs:
           from pathlib import Path
           report = json.loads(Path("tests/e2e/artifacts/surya-real-arabic-benchmark.json").read_text(encoding="utf-8"))
           rows = [row for row in report["results"] if row["engine"] == "surya"]
-          if len(rows) != 4:
-              raise SystemExit(f"Expected 4 Surya measurements, got {len(rows)}")
+          # The real corpus has 15 paired samples (5 printed, 5 handwriting,
+          # 5 decorative) across four preprocessing variants: 60 rows.
+          if len(rows) != 60:
+              raise SystemExit(f"Expected 60 Surya measurements (15 samples x 4 variants), got {len(rows)}")
           bad = [row for row in rows if row.get("error") or not row.get("prediction", "").strip()]
           if bad:
-              raise SystemExit(f"Surya returned errors or empty text for {len(bad)} preprocessing variants")
-          print(json.dumps(report["summary"], ensure_ascii=False, indent=2))
+              raise SystemExit(f"Surya returned errors or empty text for {len(bad)} of 60 measurements")
+          tesseract_rows = [row for row in report["results"] if row["engine"] == "tesseract"]
+          surya_mean = sum(row["cer"] for row in rows) / len(rows)
+          tesseract_mean = sum(row["cer"] for row in tesseract_rows) / max(1, len(tesseract_rows))
+          print(json.dumps({
+              "summary": report["summary"],
+              "surya_mean_cer": round(surya_mean, 4),
+              "tesseract_mean_cer": round(tesseract_mean, 4),
+              "candidate_decision": "surya_not_competitive" if surya_mean >= tesseract_mean else "surya_candidate_for_further_validation"
+          }, ensure_ascii=False, indent=2))
+          if surya_mean >= tesseract_mean:
+              raise SystemExit(
+                  f"Surya candidate rejected: mean CER {surya_mean:.4f} "
+                  f"does not beat Tesseract {tesseract_mean:.4f}; do not promote it."
+              )
           PY
       - name: Upload benchmark report and fixture metadata
         if: always()

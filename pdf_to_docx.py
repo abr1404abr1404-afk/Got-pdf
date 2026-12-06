@@ -588,20 +588,111 @@ def convert_pdf_to_docx(data: bytes, password: str = "") -> bytes:
             source.close()
 
 
+def _docx_tables(document) -> list:
+    """Return top-level and nested Word tables once, including tables inside cells."""
+    tables = []
+    seen_tables = set()
+
+    def visit(container):
+        for table in getattr(container, "tables", []):
+            table_xml = table._tbl
+            if table_xml in seen_tables:
+                continue
+            seen_tables.add(table_xml)
+            tables.append(table)
+            seen_cells = set()
+            for row in table.rows:
+                for cell in row.cells:
+                    cell_xml = cell._tc
+                    if cell_xml in seen_cells:
+                        continue
+                    seen_cells.add(cell_xml)
+                    visit(cell)
+
+    visit(document)
+    return tables
+
+
 def _docx_text_parts(document) -> list[str]:
-    """Collect paragraph/table text without counting merged grid cells repeatedly."""
+    """Collect text recursively without double-counting merged cells or nested tables."""
     parts = [paragraph.text for paragraph in document.paragraphs]
     seen_cells = set()
-    for table in document.tables:
-        for row in table.rows:
-            for cell in row.cells:
-                cell_xml = cell._tc
-                if cell_xml in seen_cells:
-                    continue
-                seen_cells.add(cell_xml)
-                parts.append(cell.text)
+
+    def visit(container):
+        for table in getattr(container, "tables", []):
+            for row in table.rows:
+                for cell in row.cells:
+                    cell_xml = cell._tc
+                    if cell_xml in seen_cells:
+                        continue
+                    seen_cells.add(cell_xml)
+                    parts.extend(paragraph.text for paragraph in cell.paragraphs)
+                    visit(cell)
+
+    visit(document)
     return parts
 
+
+def _docx_paragraph_count(document) -> int:
+    """Count paragraphs in the body and recursively inside all table cells."""
+    count = len(document.paragraphs)
+    seen_cells = set()
+
+    def visit(container):
+        nonlocal count
+        for table in getattr(container, "tables", []):
+            for row in table.rows:
+                for cell in row.cells:
+                    cell_xml = cell._tc
+                    if cell_xml in seen_cells:
+                        continue
+                    seen_cells.add(cell_xml)
+                    count += len(cell.paragraphs)
+                    visit(cell)
+
+    visit(document)
+    return count
+
+
+def _bounded_sequence_similarity(source_tokens: list[str], output_tokens: list[str], max_tokens: int = 10000) -> tuple[float | None, str]:
+    """Compare reading order in aligned local windows to avoid sparse-sample drift."""
+    import difflib
+    import math
+
+    if not source_tokens or not output_tokens:
+        return None, "unavailable"
+    limit = max(100, int(max_tokens))
+    block_size = 256
+    source_length, output_length = len(source_tokens), len(output_tokens)
+    sampled = source_length > limit or output_length > limit
+    if sampled:
+        block_count = max(1, limit // block_size)
+        # Select contiguous windows at evenly spaced positions. Unlike taking
+        # every Nth token, local edits cannot shift all later sample positions.
+    else:
+        block_count = max(1, math.ceil(max(source_length, output_length) / block_size))
+    matched = 0.0
+    compared = 0
+    for index in range(block_count):
+        if sampled:
+            source_start = round(index * max(0, source_length - block_size) / max(1, block_count - 1))
+            output_start = round(index * max(0, output_length - block_size) / max(1, block_count - 1))
+            source_end = min(source_length, source_start + block_size)
+            output_end = min(output_length, output_start + block_size)
+        else:
+            source_start = round(index * source_length / block_count)
+            source_end = round((index + 1) * source_length / block_count)
+            output_start = round(index * output_length / block_count)
+            output_end = round((index + 1) * output_length / block_count)
+        left = source_tokens[source_start:source_end]
+        right = output_tokens[output_start:output_end]
+        if not left and not right:
+            continue
+        ratio = difflib.SequenceMatcher(a=left, b=right, autojunk=False).ratio()
+        matched += ratio * max(len(left), len(right))
+        compared += max(len(left), len(right))
+    method = "bounded_chunks" if sampled else "chunked"
+    return (round(100 * matched / compared, 2) if compared else None), method
 
 def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_override: str | None = None) -> dict:
     """Return bounded, approximate text and structure indicators for a PDF/DOCX pair."""
@@ -620,21 +711,26 @@ def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_ov
         "text_coverage_percent": None,
         "text_precision_percent": None,
         "text_order_similarity_percent": None,
+        "text_order_analysis": "unavailable",
         "source_extractable": False,
         "source_text_basis": "native-pdf",
         "output_paragraph_count": 0,
         "output_table_count": 0,
         "output_image_count": 0,
         "source_image_count": 0,
+        "quality_status": "needs_review",
+        "quality_warning": "لم تُثبت مؤشرات الجودة أن النص والتسلسل نُقلا بالكامل؛ راجع ملف Word قبل الاعتماد.",
     }
     try:
         source = pymupdf.open(stream=pdf_bytes, filetype="pdf")
         try:
             if source.needs_pass:
                 report["analysis_status"] = "encrypted_source"
+                report["quality_warning"] = "تعذر تحليل الملف المحمي؛ راجع النص والتنسيق يدويًا بعد فتحه."
                 return report
             if not 1 <= source.page_count <= MAX_CONVERT_PAGES:
                 report["analysis_status"] = "page_limit_exceeded"
+                report["quality_warning"] = "تعذر قياس الجودة لأن عدد الصفحات خارج حد التحليل."
                 return report
             source_parts = []
             source_chars = 0
@@ -651,8 +747,8 @@ def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_ov
 
         converted = Document(io.BytesIO(docx_bytes))
         output_parts = _docx_text_parts(converted)
-        report["output_paragraph_count"] = len(converted.paragraphs)
-        report["output_table_count"] = len(converted.tables)
+        report["output_paragraph_count"] = _docx_paragraph_count(converted)
+        report["output_table_count"] = len(_docx_tables(converted))
         report["output_image_count"] = len(converted.inline_shapes)
 
         def tokens(value):
@@ -673,6 +769,7 @@ def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_ov
         report["output_word_count"] = len(output_tokens)
         if not source_tokens:
             report["analysis_status"] = "no_extractable_source_text"
+            report["quality_warning"] = "لم يُعثر على نص قابل للمقارنة في PDF؛ قد يكون ممسوحًا ضوئيًا. لا تعتبر التحويل مكتمل الجودة قبل مراجعة النص والصور يدويًا."
             return report
         report["source_extractable"] = True
         overlap = sum((Counter(source_tokens) & Counter(output_tokens)).values())
@@ -680,15 +777,41 @@ def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_ov
         report["text_coverage_percent"] = round(100 * overlap / len(source_tokens), 2)
         if output_tokens:
             report["text_precision_percent"] = round(100 * overlap / len(output_tokens), 2)
-        # Keep sequence analysis bounded for large documents.
-        if len(source_tokens) <= 3000 and len(output_tokens) <= 3000:
-            report["text_order_similarity_percent"] = round(
-                100 * difflib.SequenceMatcher(
-                    a=source_tokens, b=output_tokens, autojunk=False
-                ).ratio(),
-                2,
-            )
+        # Keep sequence analysis bounded while still evaluating long documents.
+        order_similarity, order_method = _bounded_sequence_similarity(
+            source_tokens, output_tokens, max_tokens=3000
+        )
+        report["text_order_similarity_percent"] = order_similarity
+        report["text_order_analysis"] = order_method
+        coverage = report["text_coverage_percent"]
+        precision = report["text_precision_percent"]
+        order = report["text_order_similarity_percent"]
+        if coverage is not None and precision is not None and order is not None:
+            reasons = []
+            if coverage < 95:
+                reasons.append(f"تغطية النص {coverage}% أقل من 95%")
+            if precision < 95:
+                reasons.append(f"مطابقة النص {precision}% أقل من 95%")
+            if order < 90:
+                reasons.append(f"تشابه ترتيب النص {order}% أقل من 90%")
+            source_images = report["source_image_count"]
+            output_images = report["output_image_count"]
+            if source_images > output_images:
+                reasons.append(
+                    f"عدد صور المصدر {source_images} أكبر من الصور المنقولة إلى Word {output_images}"
+                )
+            if reasons:
+                report["quality_status"] = "needs_review"
+                report["quality_warning"] = "التحويل يحتاج مراجعة: " + "؛ ".join(reasons) + "."
+            else:
+                report["quality_status"] = "good"
+                report["quality_warning"] = ""
+        else:
+            report["quality_status"] = "needs_review"
+            report["quality_warning"] = "تعذر قياس أحد مؤشرات النص؛ راجع ترتيب الفقرات ومحتوى Word يدويًا."
         return report
     except Exception:
         report["analysis_status"] = "analysis_unavailable"
+        report["quality_status"] = "needs_review"
+        report["quality_warning"] = "تعذر تحليل جودة التحويل آليًا؛ راجع النص والتنسيق يدويًا."
         return report
