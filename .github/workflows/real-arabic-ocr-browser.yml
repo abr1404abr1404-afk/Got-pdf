@@ -85,6 +85,10 @@ jobs:
         run: node tests/e2e/overlay-rotation-roundtrip.spec.cjs
       - name: Verify rotated user overlay with PyMuPDF
         run: python tests/e2e/overlay-rotation-pymupdf.py
+      - name: Verify user overlay quarter-turn round-trips in PDF.js
+        run: node tests/e2e/overlay-rotation-multi-angle.spec.cjs
+      - name: Verify user overlay quarter-turn round-trips with PyMuPDF
+        run: python tests/e2e/overlay-rotation-multi-angle-pymupdf.py
       - name: Test both Word export paths on a real Arabic PDF and scanned page
         run: python tests/e2e/real_pdf_to_docx.py
       - name: Upload OCR browser test report
