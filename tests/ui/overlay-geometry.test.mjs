@@ -54,3 +54,35 @@ test("PDF draw origin preserves centre and reverses CSS clockwise rotation",()=>
 test("zero-angle placement does not move the image",()=>{
   assert.deepEqual(geometry.pdfDrawOrigin(12,34,56,78,0),{x:12,y:34,rotation:0});
 });
+
+test("normalizes native and editor page rotations before checking placement",()=>{
+  assert.equal(geometry.pageRotation({nat:0,rot:0}),0);
+  assert.equal(geometry.pageRotation({nat:90,rot:270}),0);
+  assert.equal(geometry.pageRotation({nat:270,rot:0}),270);
+  assert.equal(geometry.canPlaceOnPage({nat:90,rot:270}),true);
+  assert.equal(geometry.canPlaceOnPage({nat:90,rot:0}),false);
+  assert.equal(geometry.canPlaceOnPage({nat:0,rot:90}),false);
+});
+
+test("rejects invalid non-quarter-turn page rotation",()=>{
+  assert.throws(()=>geometry.pageRotation({nat:45,rot:0}),RangeError);
+  assert.throws(()=>geometry.pageRotation({nat:NaN,rot:0}),TypeError);
+  assert.throws(()=>geometry.pageRotation(null),TypeError);
+});
+
+test("finds rotated pages with placed content before PDF export",()=>{
+  const pages=[
+    {nat:90,rot:0,ov:[],img:[],an:[]},
+    {nat:90,rot:0,ov:[{t:"ملاحظة"}],img:[],an:[]},
+    {nat:0,rot:0,ov:[],img:[{x:.2,y:.2}],an:[]},
+    {nat:0,rot:270,ov:[],img:[],an:[{t:"hl"}]},
+    {nat:0,rot:90,ov:[{t:"   "}],img:[],an:[]}
+  ];
+  assert.equal(geometry.hasOverlayContent(pages[0]),false);
+  assert.deepEqual(geometry.rotatedPageOverlayIndexes(pages),[1,3]);
+});
+
+test("treats cleanup covers as placed content even without replacement text",()=>{
+  assert.equal(geometry.hasOverlayContent({nat:90,rot:0,ov:[{t:"",cover:{x:0,y:0,w:1,h:1}}]}),true);
+  assert.throws(()=>geometry.rotatedPageOverlayIndexes({}),TypeError);
+});

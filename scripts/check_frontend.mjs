@@ -277,6 +277,13 @@ if (!html.includes('src="./overlay-geometry.js"')) failures.push("Overlay geomet
 for (const feature of ["rotateText(-15)", "rotateBy(15)", "pdfDrawOrigin", "rotate:degrees(placement.rotation)"]) {
   if (!html.includes(feature)) failures.push("Added-object rotation and PDF export integration is missing: " + feature);
 }
+
+if (!html.includes("canPlaceOnPage(pg)") ||
+    !html.includes("rotatedPageOverlayIndexes(list)") ||
+    !html.includes("أعدها إلى وضع 0° قبل إدراج الصور أو التوقيعات") ||
+    !html.includes("أعدها إلى وضع 0° قبل إدراج الباركود")) {
+  failures.push("Rotated source pages must block unsupported overlays and unsafe PDF export.");
+}
 if (!html.includes("ann-tools-head")) failures.push("Annotation panel must keep its close control in a dedicated header.");
 
 if (!html.includes("function setAnnotationPanelOpen") || !html.includes('menu.classList.toggle("on",open)')) failures.push("Menu panels must toggle open and closed from their trigger buttons.");

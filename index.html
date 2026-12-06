@@ -2120,8 +2120,15 @@ async function insert(blob,wf,all){
   await new Promise((res,rej)=>{t.onload=res;t.onerror=()=>rej(new Error("تعذّر قراءة الصورة"));t.src=u});
   const r=t.naturalHeight/t.naturalWidth;
   if(!pages.length)throw new Error("افتح ملف PDF أولًا");
-  if(all){pages.forEach(p=>(p.img??=[]).push({x:Math.max(0,1-wf-.04),y:Math.max(.02,1-wf*r*.72-.03),w:wf,u,b:bytes,m:"image/png",r}))}
-  else{const ws=[...document.querySelectorAll(".wrap")],mid=innerHeight/2;let bi=0,bd=1e9;ws.forEach((w,i)=>{const q=w.getBoundingClientRect(),d=q.top<=mid&&q.bottom>=mid?0:Math.min(Math.abs(q.top-mid),Math.abs(q.bottom-mid));if(d<bd){bd=d;bi=i}});const q=ws[bi].getBoundingClientRect(),y=Math.min(.7,Math.max(.02,(mid-q.top)/q.height-.1));(pages[bi].img??=[]).push({x:.35,y,w:wf,u,b:bytes,m:"image/png",r,fresh:1})}
+  if(all){
+    if(pages.some(page=>!window.AlFaqiOverlayGeometry.canPlaceOnPage(page)))throw new Error("يتعذر إدراج باركود على كل الصفحات لأن بينها صفحات مدارة؛ أعد الصفحات إلى وضع 0° أولًا.");
+    pages.forEach(p=>(p.img??=[]).push({x:Math.max(0,1-wf-.04),y:Math.max(.02,1-wf*r*.72-.03),w:wf,u,b:bytes,m:"image/png",r}))
+  }else{
+    const ws=[...document.querySelectorAll(".wrap")],mid=innerHeight/2;let bi=0,bd=1e9;
+    ws.forEach((w,i)=>{const q=w.getBoundingClientRect(),d=q.top<=mid&&q.bottom>=mid?0:Math.min(Math.abs(q.top-mid),Math.abs(q.bottom-mid));if(d<bd){bd=d;bi=i}});
+    if(!window.AlFaqiOverlayGeometry.canPlaceOnPage(pages[bi]))throw new Error("الصفحة مُدارة؛ أعدها إلى وضع 0° قبل إدراج الباركود.");
+    const q=ws[bi].getBoundingClientRect(),y=Math.min(.7,Math.max(.02,(mid-q.top)/q.height-.1));(pages[bi].img??=[]).push({x:.35,y,w:wf,u,b:bytes,m:"image/png",r,fresh:1})
+  }
   render();
 }
 $("bcok").onclick=async()=>{const o=cur();if(!o.text)return toast("اكتب الرابط أو النص أولًا.");try{const cv=window.__bcDraw(o.type,o.text,o.lvl,o.color,o.tx),blob=await new Promise(r=>cv.toBlob(r,"image/png"));await insert(blob,o.type==="qr"?.24:.5,o.all);window.bcClose();toast(o.all?"أُضيف الباركود على كل الصفحات.":"أُضيف الباركود. اسحبه لمكانه وغيّر حجمه من المقابض.")}catch(e){toast("تعذّر إنشاء الباركود: "+((e&&e.message)||e))}};
@@ -2526,7 +2533,7 @@ async function render(){
       mk("تدوير",()=>{if(pg.ov.length||(pg.img||[]).length||(pg.an||[]).length)return toast("احذف النص أو الصور أو التعليقات المضافة قبل تدوير هذه الصفحة.");pg.rot=(pg.rot+90)%360;render()}),
       mk("↑",()=>{if(n>0){[pages[n-1],pages[n]]=[pages[n],pages[n-1]];render()}}),
       mk("↓",()=>{if(n<pages.length-1){[pages[n+1],pages[n]]=[pages[n],pages[n+1]];render()}}),
-      mk("حذف",()=>{pages.splice(n,1);render()},"x"));if(window.__clip)bar.append(mk("لصق نص",()=>{pg.ov.push({...window.__clip});render()}));if(!pg.ocr){const ls=document.createElement("select");ls.setAttribute("aria-label","لغة النص");[["ara","عربي"],["eng","English"],["ara+eng","عربي + English"]].forEach(([v,t])=>ls.add(new Option(t,v)));bar.append(ls,mk(pg.src?"إعادة تحليل النص":"OCR / تحليل النص",()=>{loadImgModule();if(typeof window.imgOcr==="function")return imgOcr(pg,ls.value);toast("تعذّر تحميل وحدة OCR؛ أعد المحاولة بعد التحقق من الاتصال.")}))}else{bar.append(mk("مراجعة النص",()=>openOcrReview(pg)));if(pg.tables&&pg.tables.length)bar.append(mk("تصدير الجداول CSV",()=>downloadOcrTables(pg)));bar.append(mk("مسح التحليل",()=>{pg.ocr=null;pg.tables=null;if(pg.src&&pg.src.fromPdf)pg.src=null;pg.ov=pg.ov.filter(o=>!o.cover);render()}))}
+      mk("حذف",()=>{pages.splice(n,1);render()},"x"));if(window.__clip)bar.append(mk("لصق نص",()=>{if(!window.AlFaqiOverlayGeometry.canPlaceOnPage(pg))return toast("الصفحة مُدارة؛ أعدها إلى وضع 0° قبل لصق النص.");pg.ov.push({...window.__clip});render()}));if(!pg.ocr){const ls=document.createElement("select");ls.setAttribute("aria-label","لغة النص");[["ara","عربي"],["eng","English"],["ara+eng","عربي + English"]].forEach(([v,t])=>ls.add(new Option(t,v)));bar.append(ls,mk(pg.src?"إعادة تحليل النص":"OCR / تحليل النص",()=>{loadImgModule();if(typeof window.imgOcr==="function")return imgOcr(pg,ls.value);toast("تعذّر تحميل وحدة OCR؛ أعد المحاولة بعد التحقق من الاتصال.")}))}else{bar.append(mk("مراجعة النص",()=>openOcrReview(pg)));if(pg.tables&&pg.tables.length)bar.append(mk("تصدير الجداول CSV",()=>downloadOcrTables(pg)));bar.append(mk("مسح التحليل",()=>{pg.ocr=null;pg.tables=null;if(pg.src&&pg.src.fromPdf)pg.src=null;pg.ov=pg.ov.filter(o=>!o.cover);render()}))}
     const wrap=document.createElement("div");wrap.className="wrap"+(pg.sel?" sel":"")+(addMode?" add":"");
     const cv=document.createElement("canvas");cv.width=vp.width;cv.height=vp.height;cv.style.width=vp.width/1.3+"px";cv.style.height=vp.height/1.3+"px";
     wrap.style.width=vp.width/1.3+"px";wrap.style.height=vp.height/1.3+"px";wrap.append(cv);annLayer(pg,wrap,vp.width/1.3,vp.height/1.3);
@@ -3013,6 +3020,7 @@ async function putImg(f,w0){
   if(!ws.length){try{loadImgModule();return await imgLoad([f])}catch(e){return toast("افتح ملف PDF أولًا.")}}
   const mid=innerHeight/2;let bi=0,bd=1e9;
   ws.forEach((w,i)=>{const r=w.getBoundingClientRect(),d=r.top<=mid&&r.bottom>=mid?0:Math.min(Math.abs(r.top-mid),Math.abs(r.bottom-mid));if(d<bd){bd=d;bi=i}});
+  if(!window.AlFaqiOverlayGeometry.canPlaceOnPage(pages[bi]))return toast("الصفحة مُدارة؛ أعدها إلى وضع 0° قبل إدراج الصور أو التوقيعات.");
   try{
     const d0=await decodeImg(f),sc=Math.min(1,2000/Math.max(d0.w,d0.h)),cw=Math.max(1,Math.round(d0.w*sc)),ch=Math.max(1,Math.round(d0.h*sc));
     if(!d0.w||!d0.h)throw new Error("الصورة فارغة");
@@ -3282,6 +3290,11 @@ async function snapshotCurrentPdfVersion(){if(!pages.length)throw new Error("ل�
 async function restorePdfVersion(id){const x=(await pdfVersionDB.all()).find(v=>v.id===id);if(!x)return toast("النسخة غير موجودة.");if(!confirm("سيتم حفظ نسخة تلقائية من مساحة العمل الحالية أولًا، ثم استعادة النسخة المختارة. هل تريد المتابعة؟"))return;const oldDocs=docs.slice(),oldPages=pages.slice(),oldName=$("fn").value,oldFit=window.__fit;try{if(pages.length)await snapshotCurrentPdfVersion();const bytes=new Uint8Array(x.data);await PDFLib.PDFDocument.load(bytes.slice());docs.splice(0);pages.splice(0);$("fn").value=x.name.replace(/\.pdf$/i,"")+"-مستعاد";window.__fit=0;await load([new File([bytes],x.name,{type:"application/pdf"})],false);if(!docs.length||!pages.length)throw new Error("لم يتم تحميل النسخة.");$("pdfVersionModal").style.display="none";toast("تمت استعادة النسخة. حُفظت مساحة العمل السابقة تلقائيًا في السجل.")}catch(e){docs.splice(0,docs.length,...oldDocs);pages.splice(0,pages.length,...oldPages);$("fn").value=oldName;window.__fit=oldFit;render();toast(e.message||"تعذّرت الاستعادة.")}}
 $("pdfVersionOpen").onclick=async()=>{$("pdfVersionModal").style.display="flex";await showPdfVersions()};$("pdfVersionAutoToggle").onclick=async()=>{const enabled=(()=>{try{return localStorage.getItem("alfalqi_pdf_history_consent")==="yes"}catch(e){return pdfHistorySessionChoice===true}})();if(enabled){try{localStorage.removeItem("alfalqi_pdf_history_consent")}catch(e){}pdfHistorySessionChoice=false;toast("تم إيقاف الحفظ التلقائي. يمكنك حفظ النسخ يدويًا.");}else{pdfHistorySessionChoice=null;await requestPdfHistoryConsent();toast(pdfHistorySessionChoice?"تم تفعيل الحفظ التلقائي.":"لم يتم تفعيل الحفظ التلقائي.");}await showPdfVersions()};$("pdfVersionSnapshot").onclick=async()=>{const b=$("pdfVersionSnapshot");b.disabled=true;try{await snapshotCurrentPdfVersion();await showPdfVersions();toast("حُفظت نسخة من مساحة العمل الحالية محليًا.")}catch(e){toast(e.message||"تعذّر حفظ النسخة.")}finally{b.disabled=false}};$("pdfVersionClose").onclick=()=>$("pdfVersionModal").style.display="none";$("pdfVersionModal").addEventListener("click",e=>{if(e.target===$("pdfVersionModal"))$("pdfVersionModal").style.display="none"});
 async function buildPdf(list){
+  const blockedPages=window.AlFaqiOverlayGeometry.rotatedPageOverlayIndexes(list);
+  if(blockedPages.length){
+    const labels=blockedPages.map(index=>index+1).join("، ");
+    throw new Error("تعذّر التصدير الآمن: تحتوي الصفحات المدارة ("+labels+") على نصوص أو صور أو تعليقات مضافة بإحداثيات غير مدعومة. أزل هذه العناصر أو أعد الصفحة إلى وضع 0° قبل التصدير.");
+  }
   const {PDFDocument,degrees,rgb}=PDFLib;
   const out=await PDFDocument.create(),cache={};let wmI=null,wmE=null;
   for(const pg of list){
@@ -4493,6 +4506,7 @@ function annLayer(pg,wrap,W,H){
   (pg.an||[]).forEach(a=>annNode(a,W,H,svg));wrap.append(svg);
   wrap.addEventListener("pointerdown",e=>{
     if(!annMode||e.target.closest(".ov,.im"))return;
+    if(!window.AlFaqiOverlayGeometry.canPlaceOnPage(pg)){toast("الصفحة مُدارة؛ أعدها إلى وضع 0° قبل إضافة العلامات والتعليقات.");return}
     e.preventDefault();wrap.setPointerCapture(e.pointerId);
     const r=wrap.getBoundingClientRect(),px=ev=>[Math.min(1,Math.max(0,(ev.clientX-r.left)/r.width)),Math.min(1,Math.max(0,(ev.clientY-r.top)/r.height))],p0=px(e);
     const a=annMode==="pen"?{t:"pn",pts:[p0],c:annColor,s:annW}:{t:annMode,x:p0[0],y:p0[1],w:0,h:0,c:annColor,s:annW};
