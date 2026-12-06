@@ -164,3 +164,11 @@ such as PDF.js or Poppler must be compared before attributing the defect to the
 writer rather than extraction-order reconstruction. LibreOffice is therefore
 not accepted as a production writer; the next probe should compare at least two
 independent PDF text extractors and inspect the generated PDF's font/CMap data.
+
+
+The CI-only reference probe also invokes Poppler's `pdftotext` (installed as
+a system test utility, not a Python or product runtime dependency) on each
+generated page. Its per-fixture mismatch summary is reported separately from
+PyMuPDF so we can distinguish writer-level mapping problems from one
+extractor's reading-order reconstruction. Neither extractor's output is assumed
+to be authoritative without agreement and visual checks.
