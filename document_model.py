@@ -178,7 +178,7 @@ class DocumentPage:
     height: float
     rotation: int = 0
     crop_box: Rect | None = None
-    metadata: dict[str, Any] = field(default_factory=dict)
+    metadata: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "page_id", _uuid(self.page_id, "page_id"))
@@ -196,7 +196,7 @@ class DocumentPage:
             self.crop_box.width <= 0 or self.crop_box.height <= 0
         ):
             raise ValueError("crop_box must have positive dimensions.")
-        object.__setattr__(self, "metadata", dict(self.metadata))
+        object.__setattr__(self, "metadata", _freeze(self.metadata))
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,7 +207,7 @@ class DocumentSnapshot:
     objects: tuple[DocumentObject, ...] = ()
     schema_version: str = SCHEMA_VERSION
     source_sha256: str | None = None
-    metadata: dict[str, Any] = field(default_factory=dict)
+    metadata: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "document_id", _uuid(self.document_id, "document_id"))
@@ -234,7 +234,7 @@ class DocumentSnapshot:
             object_ids.add(item.object_id)
         if self.source_sha256 is not None and not re.fullmatch(r"[a-f0-9]{64}", self.source_sha256):
             raise ValueError("source_sha256 must be a 64-character lowercase SHA-256 digest.")
-        object.__setattr__(self, "metadata", dict(self.metadata))
+        object.__setattr__(self, "metadata", _freeze(self.metadata))
 
     def page(self, page_id: str) -> DocumentPage:
         page_id = _uuid(page_id, "page_id")
