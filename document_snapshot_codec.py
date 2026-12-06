@@ -59,12 +59,15 @@ def snapshot_from_browser_dict(
             metadata=row.get("metadata") if isinstance(row.get("metadata"), dict) else {},
         ))
 
+    pages_by_id = {page.page_id: page for page in pages}
     objects = []
     for row in raw_objects:
         if not isinstance(row, dict):
             raise ValueError("Every browser object must be a JSON object.")
         if row.get("editable") is True:
             raise ValueError("Browser inspection cannot mark imported objects editable.")
+        if row.get("kind") != "text":
+            raise ValueError("This PDF.js adapter may submit text objects only.")
         raw_refs = row.get("source_refs", [])
         if not isinstance(raw_refs, list) or not raw_refs or len(raw_refs) > 8:
             raise ValueError("Each browser object must contain 1 to 8 source references.")
@@ -83,11 +86,18 @@ def snapshot_from_browser_dict(
         text = row.get("text")
         if text is not None and (not isinstance(text, str) or len(text) > MAX_TEXT_CHARS):
             raise ValueError("Browser text exceeds the per-object limit.")
+        object_bounds = Rect(**bounds)
+        page = pages_by_id.get(row.get("page_id"))
+        if page is None:
+            raise ValueError("Browser object refers to an unknown page.")
+        page_bounds = page.crop_box or Rect(0, 0, page.width, page.height)
+        if not page_bounds.contains(object_bounds, tolerance=1.0):
+            raise ValueError("Browser text bounds fall outside the page geometry.")
         objects.append(DocumentObject(
             object_id=row.get("object_id"),
             page_id=row.get("page_id"),
             kind=row.get("kind"),
-            bounds=Rect(**bounds),
+            bounds=object_bounds,
             source_refs=tuple(refs),
             text=text,
             z_order=row.get("z_order", 0),
