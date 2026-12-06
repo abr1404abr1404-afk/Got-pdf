@@ -59,6 +59,7 @@ def reconcile_document_snapshots(
     *,
     minimum_iou: float = 0.12,
     maximum_center_distance_factor: float = 0.55,
+    preserve_unmatched_secondary: bool = True,
 ) -> DocumentSnapshot:
     """Merge corroborating secondary-engine references into a primary snapshot.
 
@@ -134,10 +135,12 @@ def reconcile_document_snapshots(
     matched_secondary_ids = {
         secondary_text[index].object_id for index in used_secondary
     }
-    merged.extend(
+    unmatched_secondary = tuple(
         obj for obj in secondary.objects
         if obj.object_id not in matched_secondary_ids
     )
+    if preserve_unmatched_secondary:
+        merged.extend(unmatched_secondary)
 
     metadata = dict(primary.metadata)
     metadata["reconciliation"] = {
@@ -145,7 +148,8 @@ def reconcile_document_snapshots(
         "primary_engine": "pymupdf",
         "secondary_engine": "pdfjs",
         "matched_text_objects": len(matches),
-        "unmatched_secondary_objects": len(secondary.objects) - len(matched_secondary_ids),
+        "unmatched_secondary_objects": len(unmatched_secondary),
+        "unmatched_secondary_preserved": bool(preserve_unmatched_secondary),
         "ambiguous_candidates_preserved": True,
     }
     return DocumentSnapshot(
