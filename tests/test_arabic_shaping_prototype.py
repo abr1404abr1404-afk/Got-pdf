@@ -35,7 +35,7 @@ def _build_experimental_pdf(cases):
     try:
         for case in cases:
             page = doc.new_page(width=595, height=842)
-            safe_text = html.escape(case["text"]).replace("\\n", "<br/>")
+            safe_text = html.escape(case["text"]).replace("\n", "<br/>")
             markup = (
                 '<div dir="rtl" lang="ar" class="sample">'
                 f"{safe_text}"
