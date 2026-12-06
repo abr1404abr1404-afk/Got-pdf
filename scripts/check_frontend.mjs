@@ -281,7 +281,8 @@ for (const feature of ["rotateText(-15)", "rotateBy(15)", "pdfDrawOrigin", "rota
 if (!html.includes("canPlaceOnPage(pg)") ||
     !html.includes("rotatedPageOverlayIndexes(list)") ||
     !html.includes("أعدها إلى وضع 0° قبل إدراج الصور أو التوقيعات") ||
-    !html.includes("أعدها إلى وضع 0° قبل إدراج الباركود")) {
+    !html.includes("أعدها إلى وضع 0° قبل إدراج الباركود") ||
+    !html.includes("أعدها إلى وضع 0° قبل تشغيل OCR")) {
   failures.push("Rotated source pages must block unsupported overlays and unsafe PDF export.");
 }
 if (!html.includes("ann-tools-head")) failures.push("Annotation panel must keep its close control in a dedicated header.");
