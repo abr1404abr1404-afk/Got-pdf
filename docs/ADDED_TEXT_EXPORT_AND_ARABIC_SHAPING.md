@@ -1,0 +1,66 @@
+# Added Text Export and Arabic Shaping — Implementation Gate
+
+Audit date: 2026-12-06
+
+## Verified current browser export
+
+The browser editor stores added text in the overlay model and exports each non-empty text overlay by:
+
+1. Rendering the text to a browser Canvas using the selected web font, weight, colour, line breaks and the browser's bidi layout.
+2. Encoding that Canvas result as PNG through `textPng()`.
+3. Embedding the PNG with pdf-lib and drawing it onto the output page, including the supported overlay rotation.
+
+This preserves the visible appearance reasonably well, but the resulting added text is **raster artwork**. It is not selectable/searchable PDF text, does not preserve glyph-level font semantics, and does not support paragraph reflow. This is distinct from the backend's searchable-PDF OCR text layer and from the existing isolated-object replacement API.
+
+## Why a direct `drawText()` substitution is unsafe
+
+The UI offers a set of externally loaded Arabic and Latin web fonts. pdf-lib's standard Helvetica/Times/Courier fonts are not equivalent to those selected faces. Substituting a standard font would silently change appearance and metrics. Further, pdf-lib does not perform Arabic contextual shaping or Unicode bidirectional layout for arbitrary mixed RTL/LTR text. Writing Arabic code points directly with `drawText()` can therefore produce disconnected, reordered or missing glyphs.
+
+A correct vector-text path needs all of the following, not just a PDF drawing call:
+
+- The exact font binary used by the overlay, with a compatible embedding/subsetting path and recorded font identity.
+- Unicode cmap coverage and font fallback for every code point in the line.
+- HarfBuzz shaping for Arabic joining, ligatures, marks and glyph positioning.
+- Unicode Bidirectional Algorithm processing for mixed Arabic/Latin/numbers/punctuation.
+- A line-layout stage that measures shaped glyph advances, applies the editor's alignment and line spacing, and maps the result into PDF points.
+- Correct rotation about the overlay's visual centre, not merely rotating a text baseline.
+- Reopen validation with PDF.js and an independent parser, including both rendered comparison and extracted Unicode text checks.
+
+## Safe implementation sequence
+
+### Stage A — preserve current behavior
+
+Keep Canvas/PNG export as the compatibility path for all overlays. Do not replace it with built-in PDF standard fonts or claim vector text.
+
+### Stage B — font and shaping spike (isolated prototype)
+
+Evaluate a browser-compatible HarfBuzz build and a font embedding route against a fixed fixture set. Do not add either to the production runtime until the prototype proves:
+- Arabic joining and marks are correct in PDF rendering and extraction.
+- Mixed RTL/LTR text and numeric runs preserve intended order.
+- The exact selected face is embedded or a documented fallback is selected.
+- The output reopens in PDF.js and PyMuPDF without repair warnings.
+- Bundle size, memory and export latency are measured against the current Canvas path.
+- Runtime and font licenses/notices are reviewed and recorded.
+
+### Stage C — opt-in vector export for verified cases
+
+Only after Stage B, add an explicit per-overlay export capability decision. Vector export must be limited to cases whose font, shaping, direction, metrics and rotation are all supported. Unsupported overlays must continue through the existing raster path without changing their visible output. The decision must be observable in diagnostics and covered by tests.
+
+### Stage D — native editing of source paragraphs
+
+This remains a separate, later milestone. It requires reconstructing source text runs, font mappings, clipping, text matrices, reading order and paragraph boundaries. Added-overlay vector export does not constitute original-PDF paragraph editing.
+
+## Acceptance tests before enabling vector export
+
+- PDF.js rendering comparison against the existing Canvas output, with documented tolerances.
+- PyMuPDF extraction contains the expected Unicode text in logical reading order.
+- Arabic joining, diacritics, ligatures, mixed-direction runs, punctuation and numerals.
+- Multiple lines, alignment modes, font weights, font fallback and missing glyph behavior.
+- 0/90/180/270 degree overlay rotations with centre and bounds checks.
+- Search and text selection after reopening the exported PDF.
+- No regression to the existing raster path for unsupported fonts or scripts.
+- Repeated export and open/save cycles do not shift geometry or lose text.
+
+## Current decision
+
+**No new shaping engine or font dependency is added in this change.** The current raster path remains the reliable compatibility behavior while the vector-text prototype is evaluated independently. The next implementation milestone is the isolated shaping/font prototype plus a reproducible Arabic/mixed-script fixture set; it is not a blind change to the production writer.
