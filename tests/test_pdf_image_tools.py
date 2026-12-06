@@ -605,7 +605,7 @@ class PdfImageToolsTests(unittest.TestCase):
         source = self.arabic_text_pdf()
         target = next(item for item in inspect_pdf_objects(source)["objects"]
                       if item["type"] == "text")
-        for replacement in ("نص\\nجديد", "نص\\rجديد"):
+        for replacement in ("نص\nجديد", "نص\rجديد"):
             with self.subTest(replacement=repr(replacement)):
                 with self.assertRaisesRegex(ValueError, "سطرًا عربيًا واحدًا"):
                     replace_isolated_arabic_pdf_text(source, {
