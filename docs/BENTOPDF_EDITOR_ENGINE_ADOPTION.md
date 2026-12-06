@@ -85,3 +85,10 @@ Do not add Fabric.js and Konva.js together. Choose one overlay interaction frame
 - pdf-lib: https://pdf-lib.js.org/
 - Konva: https://konvajs.org/
 - qpdf: https://qpdf.readthedocs.io/
+
+
+## Licensing decision for this development phase
+
+The project owner has chosen AGPL-3.0-only as the target license for this open development phase, with the intent to integrate BentoPDF's AGPL-3.0 editor. The root license file and preliminary third-party register are added in this branch. This is not a claim that the dependency audit or runtime compliance is complete. Before shipping the editor, pin the exact upstream commit and every binary/worker/font asset, preserve notices, and provide users a prominent source-code path for the exact deployed corresponding source.
+
+A future license change cannot relicense upstream BentoPDF or third-party components by itself. Any later alternative/commercial distribution must be evaluated component by component, including whether separate commercial permissions are available.
