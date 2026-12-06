@@ -2128,8 +2128,9 @@ def _tesseract_languages() -> list[str]:
 
 
 @app.post("/api/pdf/document/inspect")
-async def inspect_pdf_document(file: UploadFile = File(...)):
+async def inspect_pdf_document(request: Request, file: UploadFile = File(...)):
     """Create a read-only canonical document snapshot from a PDF upload."""
+    _guard_expensive_request(request, "pdf-document-inspect", client_limit=4, global_limit=12)
     limit_bytes = MAX_UPLOAD_MB * 1024 * 1024
     raw = await file.read(limit_bytes + 1)
     await file.close()

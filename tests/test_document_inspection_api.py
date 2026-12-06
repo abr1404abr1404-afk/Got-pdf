@@ -2,6 +2,7 @@
 import hashlib
 import json
 import unittest
+from unittest.mock import patch
 
 import httpx
 import pymupdf
@@ -131,6 +132,15 @@ class DocumentInspectionApiTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn("SHA-256", response.text)
+
+    async def test_inspect_endpoint_uses_expensive_request_guard(self):
+        with patch.object(main, "_guard_expensive_request") as guard:
+            response = await self.client.post(
+                "/api/pdf/document/inspect",
+                files={"file": ("sample.pdf", sample_pdf(), "application/pdf")},
+            )
+        self.assertEqual(response.status_code, 200, response.text[:300])
+        guard.assert_called_once()
 
     async def test_inspect_endpoint_rejects_non_pdf_upload(self):
         response = await self.client.post(
