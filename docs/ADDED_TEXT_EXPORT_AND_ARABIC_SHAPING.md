@@ -128,3 +128,21 @@ vector text. The Story route remains an experimental renderer candidate only.
 The next investigation must establish a correct glyph-to-Unicode mapping /
 ToUnicode strategy or use a writer that preserves logical text, then validate
 the same reopened-PDF fixtures. No production export switch is approved.
+
+
+## Independent reference-writer probe: LibreOffice
+
+A second isolated experiment now exports the same fixed corpus through
+LibreOffice Writer (DOCX to PDF), then reopens the PDF with PyMuPDF to check
+page count, font use, rasterization, and logical Unicode extraction. The test
+lives in `tests/test_arabic_shaping_libreoffice_probe.py` and is test-only.
+LibreOffice is already present in the CI validation image for document
+conversion, but this probe does not add it to the product runtime or select it
+as the production PDF overlay writer.
+
+The experiment answers a narrower question: can a mature shaping/layout
+pipeline produce a PDF text layer whose Unicode mapping round-trips correctly
+for the same Arabic/mixed-script cases? Even a passing result is only a
+reference point; it does not justify adopting LibreOffice as a heavyweight
+runtime dependency, and it does not replace PDF.js rendering, search/selection,
+latency, memory, or licensing evaluation.
