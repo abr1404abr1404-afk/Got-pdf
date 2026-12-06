@@ -88,7 +88,7 @@ class DocumentOperation:
     def __post_init__(self) -> None:
         object.__setattr__(self, "operation_id", _valid_uuid(self.operation_id, "operation_id"))
         object.__setattr__(self, "object_id", _valid_uuid(self.object_id, "object_id"))
-        if self.action not in SUPPORTED_ACTIONS:
+        if not isinstance(self.action, str) or self.action not in SUPPORTED_ACTIONS:
             raise ValueError(f"Unsupported document operation: {self.action}")
 
         if self.action == "add":
