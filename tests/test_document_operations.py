@@ -55,12 +55,12 @@ class DocumentOperationTests(unittest.TestCase):
         self.assertEqual(added.objects, (item,))
 
         moved = self.history.apply(self.transaction(
-            1, DocumentOperation.move_object(item.object_id, Rect(40, 50, 140, 90))
+            1, DocumentOperation.move_object(item.object_id, Rect(40, 150, 140, 190))
         ))
-        self.assertEqual(moved.objects[0].bounds, Rect(40, 50, 140, 90))
+        self.assertEqual(moved.objects[0].bounds, Rect(40, 150, 140, 190))
 
         resized = self.history.apply(self.transaction(
-            2, DocumentOperation.resize_object(item.object_id, Rect(40, 50, 240, 110))
+            2, DocumentOperation.resize_object(item.object_id, Rect(40, 150, 240, 210))
         ))
         self.assertEqual(resized.objects[0].bounds.width, 200)
         self.assertEqual(resized.objects[0].bounds.height, 60)
