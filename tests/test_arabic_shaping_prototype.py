@@ -20,7 +20,7 @@ PAGE_RECT = pymupdf.Rect(36, 36, 559, 806)
 
 def _logical_normalize(value):
     value = unicodedata.normalize("NFC", value)
-    return re.sub(r"\\s+", " ", value).strip()
+    return re.sub(r"\s+", " ", value).strip()
 
 
 def _build_experimental_pdf(cases):
@@ -103,7 +103,7 @@ class ArabicShapingPrototypeTests(unittest.TestCase):
             with self.subTest(case=case["id"]):
                 expected = _logical_normalize(case["expected_logical_text"])
                 extracted = _logical_normalize(item["extracted"])
-                expected_arabic = [c for c in expected if "\\u0600" <= c <= "\\u06ff"]
+                expected_arabic = [c for c in expected if 0x0600 <= ord(c) <= 0x06ff]
                 expected_latin_tokens = re.findall(r"[A-Za-z]+|[0-9]+", expected)
                 self.assertTrue(expected_arabic, "fixture should exercise Arabic text")
                 for char in set(expected_arabic):
