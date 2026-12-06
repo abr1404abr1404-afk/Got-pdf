@@ -28,9 +28,9 @@ def _extraction_issue_codes(extracted, expected):
     issues = []
     if any(0xFB50 <= ord(char) <= 0xFDFF or 0xFE70 <= ord(char) <= 0xFEFF for char in extracted):
         issues.append("arabic_presentation_forms")
-    if any(ord(char) < 0x20 and char not in "\\n\\r\\t" for char in extracted):
+    if any(ord(char) < 0x20 and char not in "\n\r\t" for char in extracted):
         issues.append("unexpected_control_characters")
-    if "\\ufffd" in extracted:
+    if "\ufffd" in extracted:
         issues.append("replacement_character")
     if _logical_normalize(extracted) != _logical_normalize(expected):
         issues.append("logical_unicode_mismatch")
