@@ -20,10 +20,10 @@ def _finite_confidence(value: Any) -> float | None:
 def _suspicious_character(char: str) -> bool:
     # Keep Arabic joining controls and ordinary whitespace; flag characters
     # that commonly indicate decoding/OCR corruption rather than script choice.
-    if char in "\\t\\n\\r":
+    if char in "\t\n\r":
         return False
     category = unicodedata.category(char)
-    return char == "\\ufffd" or category in {"Cc", "Cs", "Co", "Cn"}
+    return char == "\ufffd" or category in {"Cc", "Cs", "Co", "Cn"}
 
 
 def assess_ocr_quality(
@@ -35,7 +35,7 @@ def assess_ocr_quality(
     """Summarize OCR completeness signals and explain when human review is prudent."""
     width, height = max(1, int(image_width)), max(1, int(image_height))
     text = " ".join(str(row.get("text", "")) for row in rows).strip()
-    compact = re.sub(r"\\s+", "", text)
+    compact = re.sub(r"\s+", "", text)
     char_count = len(compact)
     arabic_count = sum(
         unicodedata.category(char).startswith("L")
