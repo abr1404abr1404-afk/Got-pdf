@@ -99,9 +99,10 @@ function syntheticReconciliation(browserSnapshot) {
     });
 
     await page.goto(base, { waitUntil: "domcontentloaded" });
-    await page.locator("#hybrid-tab-file").click();
+    await page.locator("#hybrid-tab-smart").click();
     await page.locator("#file").setInputFiles(fixture);
     await page.locator(".wrap").first().waitFor({ state: "visible", timeout: 90000 });
+    await page.locator("#hybrid-tab-file").click();
     await page.locator("#inspectEngines").click();
     await page.locator("#engineInspectionReport.on").waitFor({ state: "visible", timeout: 90000 });
 
