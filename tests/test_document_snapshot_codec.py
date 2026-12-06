@@ -42,6 +42,18 @@ class BrowserSnapshotCodecTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "editable"):
             snapshot_from_browser_dict(data, expected_source_sha256=HASH)
 
+    def test_rejects_non_text_browser_objects(self):
+        data = payload()
+        data["objects"][0]["kind"] = "image"
+        with self.assertRaisesRegex(ValueError, "text objects only"):
+            snapshot_from_browser_dict(data, expected_source_sha256=HASH)
+
+    def test_rejects_browser_text_outside_page(self):
+        data = payload()
+        data["objects"][0]["bounds"] = {"x0": 700, "y0": 20, "x1": 780, "y1": 40}
+        with self.assertRaisesRegex(ValueError, "outside the page"):
+            snapshot_from_browser_dict(data, expected_source_sha256=HASH)
+
     def test_rejects_non_contiguous_page_indexes(self):
         data = payload()
         data["pages"][0]["index"] = 2
