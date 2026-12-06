@@ -86,3 +86,37 @@ test("treats cleanup covers as placed content even without replacement text",()=
   assert.equal(geometry.hasOverlayContent({nat:90,rot:0,ov:[{t:"",cover:{x:0,y:0,w:1,h:1}}]}),true);
   assert.throws(()=>geometry.rotatedPageOverlayIndexes({}),TypeError);
 });
+
+test("keeps the object centre fixed at all quarter-turn rotations",()=>{
+  const rect={x:17,y:29,width:83,height:31};
+  const cx=rect.x+rect.width/2,cy=rect.y+rect.height/2;
+  for(const angle of [0,90,180,270,360,-90]){
+    const bounds=geometry.rotatedBounds(rect,angle);
+    assert.ok(Math.abs((bounds.x0+bounds.x1)/2-cx)<1e-8, "centre x at "+angle);
+    assert.ok(Math.abs((bounds.y0+bounds.y1)/2-cy)<1e-8, "centre y at "+angle);
+    const expectedSwap=Math.abs(geometry.normalizeAngle(angle))%180===90;
+    assert.ok(Math.abs(bounds.width-(expectedSwap?rect.height:rect.width))<1e-7);
+    assert.ok(Math.abs(bounds.height-(expectedSwap?rect.width:rect.height))<1e-7);
+  }
+});
+
+test("PDF export placement preserves the centre for each quarter turn",()=>{
+  const left=17,bottom=29,width=83,height=31;
+  for(const angle of [0,90,180,270]){
+    const placement=geometry.pdfDrawOrigin(left,bottom,width,height,angle);
+    const radians=placement.rotation*Math.PI/180;
+    const cx=placement.x+Math.cos(radians)*width/2-Math.sin(radians)*height/2;
+    const cy=placement.y+Math.sin(radians)*width/2+Math.cos(radians)*height/2;
+    assert.ok(Math.abs(cx-(left+width/2))<1e-7, "centre x at "+angle);
+    assert.ok(Math.abs(cy-(bottom+height/2))<1e-7, "centre y at "+angle);
+    assert.equal(placement.rotation,angle===0?0:-angle);
+  }
+});
+
+test("keeps page placement blocked for every non-zero native quarter turn",()=>{
+  for(const angle of [90,180,270]){
+    assert.equal(geometry.canPlaceOnPage({nat:angle,rot:0}),false);
+    assert.deepEqual(geometry.rotatedPageOverlayIndexes([{nat:angle,rot:0,ov:[{t:"note"}]}]),[0]);
+    assert.deepEqual(geometry.rotatedPageOverlayIndexes([{nat:angle,rot:0,ov:[]}]),[]);
+  }
+});
