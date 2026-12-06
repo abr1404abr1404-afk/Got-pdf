@@ -8,6 +8,7 @@ write to a new buffer, and pass independent round-trip validation.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+import json
 import math
 from typing import Any, Mapping
 from uuid import UUID, uuid4
@@ -18,6 +19,7 @@ from document_model import DocumentObject, DocumentSnapshot, Rect
 USER_OBJECT_ORIGIN = "alfalqi_user"
 SUPPORTED_ACTIONS = {"add", "move", "resize", "rotate", "delete"}
 MAX_TRANSACTION_OPERATIONS = 100
+MAX_TRANSACTION_PAYLOAD_BYTES = 2 * 1024 * 1024
 DEFAULT_HISTORY_LIMIT = 100
 MAX_HISTORY_ENTRIES = 100
 SUPPORTED_USER_OBJECT_KINDS = frozenset({"text", "image", "path", "annotation"})
@@ -75,6 +77,71 @@ def _object_to_dict(item: DocumentObject) -> dict[str, Any]:
         "metadata": _thaw(item.metadata),
     }
 
+
+def _validate_payload_size(payload: Any) -> None:
+    try:
+        encoded = json.dumps(
+            payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+        ).encode("utf-8")
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise ValueError("Operation payload must contain finite JSON-compatible values.") from exc
+    if len(encoded) > MAX_TRANSACTION_PAYLOAD_BYTES:
+        raise ValueError("Operation payload exceeds the 2 MB transaction limit.")
+
+
+def _require_exact_keys(payload: Any, expected: set[str], name: str) -> dict[str, Any]:
+    if not isinstance(payload, dict) or set(payload) != expected:
+        raise ValueError(f"{name} must contain exactly: {', '.join(sorted(expected))}.")
+    return payload
+
+
+def _rect_from_dict(value: Any, name: str) -> Rect:
+    row = _require_exact_keys(value, {"x0", "y0", "x1", "y1"}, name)
+    for coordinate in row.values():
+        if isinstance(coordinate, bool) or not isinstance(coordinate, (int, float)):
+            raise ValueError(f"{name} coordinates must be finite numbers.")
+    return Rect(**row)
+
+
+def _user_object_from_dict(value: Any) -> DocumentObject:
+    keys = {
+        "object_id", "page_id", "kind", "bounds", "source_refs", "text",
+        "z_order", "editable", "confidence", "metadata",
+    }
+    row = _require_exact_keys(value, keys, "Added object")
+    if row["source_refs"] != []:
+        raise ReadOnlyObjectError("Serialized add operations cannot contain imported engine references.")
+    if row["editable"] is not True:
+        raise ReadOnlyObjectError("Serialized add operations must describe a user-created editable object.")
+    if not isinstance(row["metadata"], dict) or any(
+        not isinstance(key, str) for key in row["metadata"]
+    ):
+        raise ValueError("Added object metadata must be a JSON object with string keys.")
+    if row["text"] is not None and (
+        not isinstance(row["text"], str) or len(row["text"]) > 100_000
+    ):
+        raise ValueError("Added object text exceeds the 100,000-character limit.")
+    if not isinstance(row["z_order"], int) or isinstance(row["z_order"], bool):
+        raise ValueError("Added object z_order must be an integer.")
+    confidence = row["confidence"]
+    if confidence is not None and (
+        isinstance(confidence, bool) or not isinstance(confidence, (int, float))
+    ):
+        raise ValueError("Added object confidence must be a number or null.")
+    item = DocumentObject(
+        object_id=row["object_id"],
+        page_id=row["page_id"],
+        kind=row["kind"],
+        bounds=_rect_from_dict(row["bounds"], "Added object bounds"),
+        source_refs=(),
+        text=row["text"],
+        z_order=row["z_order"],
+        editable=True,
+        confidence=confidence,
+        metadata=row["metadata"],
+    )
+    _require_user_object(item)
+    return item
 
 @dataclass(frozen=True, slots=True)
 class DocumentOperation:
@@ -139,6 +206,26 @@ class DocumentOperation:
     def delete_object(cls, object_id: str) -> "DocumentOperation":
         return cls(action="delete", object_id=object_id)
 
+    @classmethod
+    def from_dict(cls, payload: Any) -> "DocumentOperation":
+        _validate_payload_size(payload)
+        row = _require_exact_keys(
+            payload,
+            {"operation_id", "action", "object_id", "object", "bounds", "rotation_degrees"},
+            "Document operation",
+        )
+        action = row["action"]
+        item = _user_object_from_dict(row["object"]) if action == "add" else None
+        bounds = _rect_from_dict(row["bounds"], "Operation bounds") if row["bounds"] is not None else None
+        return cls(
+            action=action,
+            object_id=row["object_id"],
+            operation_id=row["operation_id"],
+            object=item,
+            bounds=bounds,
+            rotation_degrees=row["rotation_degrees"],
+        )
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "operation_id": self.operation_id,
@@ -182,6 +269,27 @@ class OperationTransaction:
         object.__setattr__(self, "operations", operations)
         if not isinstance(self.label, str) or not self.label.strip() or len(self.label) > 160:
             raise ValueError("label must contain 1..160 characters.")
+
+    @classmethod
+    def from_dict(cls, payload: Any) -> "OperationTransaction":
+        _validate_payload_size(payload)
+        row = _require_exact_keys(
+            payload,
+            {"transaction_id", "document_id", "expected_revision", "label", "operations"},
+            "Operation transaction",
+        )
+        operations = row["operations"]
+        if not isinstance(operations, list) or not 1 <= len(operations) <= MAX_TRANSACTION_OPERATIONS:
+            raise ValueError(
+                f"Operation transaction must contain 1 to {MAX_TRANSACTION_OPERATIONS} operations."
+            )
+        return cls(
+            document_id=row["document_id"],
+            expected_revision=row["expected_revision"],
+            transaction_id=row["transaction_id"],
+            label=row["label"],
+            operations=tuple(DocumentOperation.from_dict(item) for item in operations),
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -420,6 +528,7 @@ __all__ = [
     "USER_OBJECT_ORIGIN",
     "SUPPORTED_ACTIONS",
     "MAX_TRANSACTION_OPERATIONS",
+    "MAX_TRANSACTION_PAYLOAD_BYTES",
     "DEFAULT_HISTORY_LIMIT",
     "MAX_HISTORY_ENTRIES",
     "SUPPORTED_USER_OBJECT_KINDS",

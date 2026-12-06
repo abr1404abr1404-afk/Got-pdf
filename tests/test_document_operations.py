@@ -272,5 +272,45 @@ class DocumentOperationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "between 1 and"):
             DocumentOperationHistory(self.snapshot, max_history=MAX_HISTORY_ENTRIES + 1)
 
+    def test_transaction_payload_round_trips_all_operation_types(self):
+        item = self.user_object()
+        transaction = self.transaction(
+            0,
+            DocumentOperation.add_object(item),
+            DocumentOperation.move_object(item.object_id, Rect(30, 40, 130, 80)),
+            DocumentOperation.resize_object(item.object_id, Rect(30, 40, 150, 90)),
+            DocumentOperation.rotate_object(item.object_id, 45),
+            DocumentOperation.delete_object(item.object_id),
+            label="Round trip operations",
+        )
+        decoded = OperationTransaction.from_dict(transaction.to_dict())
+        self.assertEqual(decoded.to_dict(), transaction.to_dict())
+
+    def test_transaction_decoder_rejects_unknown_fields(self):
+        payload = self.transaction(
+            0, DocumentOperation.add_object(self.user_object())
+        ).to_dict()
+        payload["unexpected"] = True
+        with self.assertRaisesRegex(ValueError, "exactly"):
+            OperationTransaction.from_dict(payload)
+
+    def test_transaction_decoder_rejects_imported_objects(self):
+        imported = DocumentObject(
+            object_id=str(uuid4()), page_id=self.page_id, kind="text",
+            bounds=Rect(20, 20, 100, 40), source_refs=(self.import_ref,),
+            text="Original PDF text", editable=True, metadata={"origin": USER_OBJECT_ORIGIN},
+        )
+        payload = self.transaction(0, DocumentOperation.add_object(imported)).to_dict()
+        with self.assertRaises(ReadOnlyObjectError):
+            OperationTransaction.from_dict(payload)
+
+    def test_transaction_decoder_rejects_oversized_payload(self):
+        payload = self.transaction(
+            0, DocumentOperation.add_object(self.user_object())
+        ).to_dict()
+        payload["padding"] = "x" * (2 * 1024 * 1024)
+        with self.assertRaisesRegex(ValueError, "2 MB"):
+            OperationTransaction.from_dict(payload)
+
 if __name__ == "__main__":
     unittest.main()
