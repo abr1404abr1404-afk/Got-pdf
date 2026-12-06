@@ -24,7 +24,7 @@ FONT_NAME = "Noto Naskh Arabic"
 
 
 def _normalize(value):
-    return re.sub(r"\\s+", " ", unicodedata.normalize("NFC", value)).strip()
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", value)).strip()
 
 
 def _set_rtl(paragraph, run):
@@ -82,7 +82,7 @@ class LibreOfficeArabicPdfProbeTests(unittest.TestCase):
             run.font.name = FONT_NAME
             run.font.size = Pt(14)
             _set_rtl(paragraph, run)
-            pieces = case["text"].split("\\n")
+            pieces = case["text"].split("\n")
             for part_index, piece in enumerate(pieces):
                 if part_index:
                     run.add_break(WD_BREAK.LINE)
