@@ -632,8 +632,14 @@ def _docx_text_parts(document) -> list[str]:
                 parts.append(Paragraph(child, container).text)
             elif child.tag == qn("w:tbl"):
                 table = Table(child, container)
+                bidi_visual = table._tbl.tblPr.find(qn("w:bidiVisual")) is not None
                 for row in table.rows:
-                    for cell in row.cells:
+                    # Word stores cells in logical XML order, but bidiVisual
+                    # displays RTL tables from the opposite visual edge.
+                    # Follow the visible reading order used by the converter's
+                    # RTL table renderer and by the E2E structure audit.
+                    cells = reversed(row.cells) if bidi_visual else row.cells
+                    for cell in cells:
                         cell_xml = cell._tc
                         if cell_xml in seen_cells:
                             continue
