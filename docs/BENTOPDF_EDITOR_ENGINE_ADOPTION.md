@@ -92,3 +92,18 @@ Do not add Fabric.js and Konva.js together. Choose one overlay interaction frame
 The project owner has chosen AGPL-3.0-only as the target license for this open development phase, with the intent to integrate BentoPDF's AGPL-3.0 editor. The root license file and preliminary third-party register are added in this branch. This is not a claim that the dependency audit or runtime compliance is complete. Before shipping the editor, pin the exact upstream commit and every binary/worker/font asset, preserve notices, and provide users a prominent source-code path for the exact deployed corresponding source.
 
 A future license change cannot relicense upstream BentoPDF or third-party components by itself. Any later alternative/commercial distribution must be evaluated component by component, including whether separate commercial permissions are available.
+
+
+## Upstream version pin and engine packaging findings
+
+The inspected upstream release is **BentoPDF v2.8.12**, release commit
+`f1d685bcf607c904f0c6fb385e8048974a2bc8b0`:
+https://github.com/alam00000/bentopdf/commit/f1d685bcf607c904f0c6fb385e8048974a2bc8b0
+
+Its `package.json` declares `bentopdf-pdfium` and `bentopdf-viewer` as local vendored tarballs, not ordinary CDN scripts:
+- `vendor/bentopdf-pdfium/bentopdf-pdfium-3f6b6114b166.tgz`
+- `vendor/bentopdf-viewer/bentopdf-viewer-3f6b6114b166.tgz`
+
+The editor loader imports `bentopdf-pdfium` as an ES module and resolves `editcore.wasm` relative to the module URL. Therefore, integration must preserve package resolution, WASM URL handling, Vite/static asset copying, and all engine worker/data assets. Copying only the JavaScript editor files or loading a guessed public WASM URL is not a valid integration.
+
+The upstream release package manifest also contains a large dependency graph. Do not copy the entire BentoPDF package manifest into Alfalqi: isolate the editor's runtime dependency closure and its license notices, and keep unrelated tools out of the Alfalqi bundle.
