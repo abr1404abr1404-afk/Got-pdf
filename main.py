@@ -51,6 +51,7 @@ from ocr_quality import assess_ocr_quality, should_retry_ocr_quality
 from ocr_engine_selection import select_ocr_candidate, engine_capability_report
 from optional_ocr_workers import run_optional_ocr_worker
 from ocr_region_fusion import fuse_ocr_regions
+from pdf_engine_planner import build_operation_plan
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
@@ -137,6 +138,11 @@ class ExportPage(BaseModel):
 
 class ExportRequest(BaseModel):
     pages: list[ExportPage] = Field(..., min_length=1, max_length=100)
+
+
+class PdfOperationPlanRequest(BaseModel):
+    operations: list[str] = Field(..., min_length=1, max_length=20)
+    context: dict[str, Any] = Field(default_factory=dict)
 
 
 
@@ -2113,6 +2119,15 @@ def _tesseract_languages() -> list[str]:
         return sorted(pytesseract.get_languages(config=""))
     except Exception:
         return []
+
+
+@app.post("/api/pdf/operations/plan")
+async def pdf_operation_plan(payload: PdfOperationPlanRequest):
+    """Return a read-only multi-engine plan; this endpoint never accepts or changes PDF bytes."""
+    try:
+        return build_operation_plan(payload.operations, context=payload.context)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.get("/api/health")
