@@ -52,6 +52,10 @@ for (const match of html.matchAll(scriptPattern)) {
   }
 }
 
+for (const feature of ['id="inspectEngines"', 'AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib)', '/api/pdf/document/reconcile', 'doc.engineInspection=result']) {
+  if (!html.includes(feature)) failures.push("Explicit cross-engine PDF inspection action is missing or incomplete: " + feature);
+}
+
 for (const id of ["main", "file", "fn", "info", "toast", "fcam", "camfinish", "camclear", "cammode", "cammodewrap"]) {
   if (!html.includes('id="' + id + '"') && !html.includes("id='" + id + "'")) {
     failures.push("Required application element is missing: #" + id);
