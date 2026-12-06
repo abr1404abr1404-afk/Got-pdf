@@ -81,6 +81,6 @@ jobs:
       - name: Validate frontend scripts and local assets
         run: node scripts/check_frontend.mjs
       - name: Test PDF.js canonical document adapter
-        run: node --check pdfjs-document-adapter.js && node --test --test-reporter=spec tests/ui/pdfjs-document-adapter.test.mjs && node --check overlay-geometry.js && node --test --test-reporter=spec tests/ui/overlay-geometry.test.mjs
+        run: node --check pdfjs-document-adapter.js && node --test --test-reporter=spec tests/ui/pdfjs-document-adapter.test.mjs && node --check overlay-geometry.js && node --test --test-reporter=spec tests/ui/overlay-geometry.test.mjs && node --check engine-inspection-report.js && node --test --test-reporter=spec tests/ui/engine-inspection-report.test.mjs
       - name: Test local-first device runtime
         run: node --check device-runtime.js && node --check local-image-worker.js && node tests/ui/device-runtime.test.mjs
