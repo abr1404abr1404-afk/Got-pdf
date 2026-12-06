@@ -632,7 +632,12 @@ def _docx_text_parts(document) -> list[str]:
                 parts.append(Paragraph(child, container).text)
             elif child.tag == qn("w:tbl"):
                 table = Table(child, container)
-                bidi_visual = table._tbl.tblPr.find(qn("w:bidiVisual")) is not None
+                bidi_element = table._tbl.tblPr.find(qn("w:bidiVisual"))
+                bidi_value = (
+                    bidi_element.get(qn("w:val"), "1").strip().lower()
+                    if bidi_element is not None else "0"
+                )
+                bidi_visual = bidi_element is not None and bidi_value not in {"0", "false", "off"}
                 for row in table.rows:
                     # Word stores cells in logical XML order, but bidiVisual
                     # displays RTL tables from the opposite visual edge.
