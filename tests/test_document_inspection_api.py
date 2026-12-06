@@ -65,21 +65,34 @@ class DocumentInspectionApiTests(unittest.IsolatedAsyncioTestCase):
             text=native_text["text"],
             editable=False,
         )
+        forged_ref = EngineObjectRef("pdfjs", "page:0/text:999", "e" * 64)
+        forged_object = DocumentObject(
+            object_id=stable_object_id(server["document_id"], page["page_id"], forged_ref),
+            page_id=page["page_id"],
+            kind="text",
+            bounds=Rect(10, 350, 180, 370),
+            source_refs=(forged_ref,),
+            text="FORGED BROWSER TEXT",
+            editable=False,
+        )
         browser_snapshot = {
             "schema_version": "1.0",
             "document_id": server["document_id"],
             "revision": 0,
             "source_sha256": hashlib.sha256(pdf_bytes).hexdigest(),
             "pages": server["pages"],
-            "objects": [browser_object.to_dict()] if hasattr(browser_object, "to_dict") else [{
-                "object_id": browser_object.object_id,
-                "page_id": browser_object.page_id,
-                "kind": browser_object.kind,
-                "bounds": browser_object.bounds.to_dict(),
-                "source_refs": [{"engine": ref.engine, "source_id": ref.source_id, "fingerprint": ref.fingerprint}],
-                "text": browser_object.text,
-                "editable": False,
-            }],
+            "objects": [
+                {
+                    "object_id": item.object_id,
+                    "page_id": item.page_id,
+                    "kind": item.kind,
+                    "bounds": item.bounds.to_dict(),
+                    "source_refs": [{"engine": source.engine, "source_id": source.source_id, "fingerprint": source.fingerprint}],
+                    "text": item.text,
+                    "editable": False,
+                }
+                for item, source in ((browser_object, ref), (forged_object, forged_ref))
+            ],
         }
         response = await self.client.post(
             "/api/pdf/document/reconcile",
@@ -94,6 +107,7 @@ class DocumentInspectionApiTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse(corroborated["editable"])
         self.assertEqual(corroborated["text"], native_text["text"])
+        self.assertNotIn("FORGED BROWSER TEXT", [item.get("text") for item in merged["objects"]])
 
     async def test_reconcile_endpoint_rejects_snapshot_for_another_pdf(self):
         pdf_bytes = sample_pdf()
