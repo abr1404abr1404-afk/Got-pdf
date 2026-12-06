@@ -312,3 +312,9 @@ Verified in source and unit tests:
 ### Transaction payload boundary
 
 `DocumentOperation.from_dict()` and `OperationTransaction.from_dict()` now provide a strict JSON-compatible decoding boundary for persisted or future API-supplied transactions. Unknown/missing fields are rejected; the payload is capped at 2 MB and 100 operations; `add` payloads cannot smuggle source-engine references or claim non-user provenance. This is still a domain decoder, not a public HTTP endpoint or a PDF writer.
+
+### Rotation of user-created overlay objects
+
+The browser editor now supports 15-degree rotation controls for user-added text and images. Rotation is rendered on the object itself (not on the PDF page), checked against the page's rotated axis-aligned bounds, and exported through the existing pdf-lib writer using a center-preserving transform. Existing page-snapshot undo/redo includes the rotation property, so the UI does not introduce a competing history stack. Dragging and image resizing clamp or reject changes that would push a rotated object outside the visible page. Imported PDF content remains unchanged and read-only.
+
+Verification is covered by Node geometry tests for angle normalization, rotated extents, page-bound clamping and PDF coordinate transforms, plus the existing browser/device emulation suite. The generated PDF visual round-trip still requires E2E validation before this feature should be treated as production-ready.

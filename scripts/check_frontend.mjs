@@ -273,6 +273,10 @@ try {
 
 
 
+if (!html.includes('src="./overlay-geometry.js"')) failures.push("Overlay geometry helper is not loaded by the editor.");
+for (const feature of ["rotateText(-15)", "rotateBy(15)", "pdfDrawOrigin", "rotate:degrees(placement.rotation)"]) {
+  if (!html.includes(feature)) failures.push("Added-object rotation and PDF export integration is missing: " + feature);
+}
 if (!html.includes("ann-tools-head")) failures.push("Annotation panel must keep its close control in a dedicated header.");
 
 if (!html.includes("function setAnnotationPanelOpen") || !html.includes('menu.classList.toggle("on",open)')) failures.push("Menu panels must toggle open and closed from their trigger buttons.");
