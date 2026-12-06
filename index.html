@@ -2948,7 +2948,7 @@ function mkOv(pg,o,s,wrap){
   const rotateRight=mkB("↷","تدوير النص 15 درجة مع عقارب الساعة",()=>rotateText(15));
   const rotateReset=mkB("0°","إعادة اتجاه النص إلى الوضع الأصلي",()=>rotateText(-currentRotation()));
   const more=mkB("Aa","خيارات الخط واللون",()=>{tb.classList.toggle("open");more.classList.toggle("on",tb.classList.contains("open"));place()});
-  const dup=mkB("⧉","تكرار النص",()=>{const n={...o,x:Math.min(1,o.x+.03),y:Math.min(.96,o.y+.025)};delete n.cover;delete n.key;pg.ov.push(n);const e2=mkOv(pg,n,s,wrap);wrap.append(e2);if(e2.select)e2.select();toast("تم تكرار النص. اسحب النسخة إلى مكانها.")});
+  const dup=mkB("⧉","تكرار النص",()=>{if(!window.AlFaqiOverlayGeometry.canPlaceOnPage(pg))return toast("الصفحة مُدارة؛ أعدها إلى وضع 0° قبل تكرار النص.");const n={...o,x:Math.min(1,o.x+.03),y:Math.min(.96,o.y+.025)};delete n.cover;delete n.key;pg.ov.push(n);const e2=mkOv(pg,n,s,wrap);wrap.append(e2);if(e2.select)e2.select();toast("تم تكرار النص. اسحب النسخة إلى مكانها.")});
   const cpy=mkB("نسخ","نسخ النص للصقه في صفحة أخرى",()=>{const n={...o};delete n.cover;delete n.key;window.__clip=n;toast("تم نسخ النص. اضغط «لصق نص» في شريط أي صفحة.");render()});
   r1.append(mv,ed,mb,szl,pb,bb,al,rotateLeft,rotateRight,rotateReset,more,...(cleanupBtn?[cleanupBtn]:[]),cleanupUndoBtn,d);r2.append(nb,dup,cpy,sel,col,...sw);
   if(o.cover){
@@ -4305,7 +4305,7 @@ $("qrev").onclick=()=>{pages=pages.slice().reverse();$("tlm").classList.remove("
 $("qsel").onclick=()=>{const all=pages.every(p=>p.sel);pages.forEach(p=>p.sel=!all);$("tlm").classList.remove("on");render()};
 $("qdel").onclick=()=>{const n=pages.filter(p=>p.sel).length;if(!n)return toast("حدّد صفحات بالمربعات أولًا.");pages=pages.filter(p=>!p.sel);$("tlm").classList.remove("on");render();toast("تم حذف "+n+" صفحة. يمكنك التراجع.")};
 
-$("ocg").onclick=async()=>{const L=pages.filter(p=>!p.ocr);if(!L.length)return toast("كل الصفحات حُلّلت بالفعل. امسح تحليل صفحة لإعادته.");$("tlm").classList.remove("on");for(const p of L){if(!window.imgOcr)break;await window.imgOcr(p,$("ocl").value)}};
+$("ocg").onclick=async()=>{const L=pages.filter(p=>!p.ocr);if(!L.length)return toast("كل الصفحات حُلّلت بالفعل. امسح تحليل صفحة لإعادته.");const blocked=L.filter(p=>!window.AlFaqiOverlayGeometry.canPlaceOnPage(p));if(blocked.length)return toast("تخطّيت OCR الجماعي: أعد الصفحات المُدارة إلى وضع 0° أولًا.");$("tlm").classList.remove("on");for(const p of L){if(!window.imgOcr)break;await window.imgOcr(p,$("ocl").value)}};
 // ===== باركود =====
 function loadBc(){if(window.bcOpen)return;const s=document.createElement("script");s.textContent=$("bcmod").textContent;document.head.append(s)}
 $("bcb").onclick=()=>{if(!pages.length)return toast("افتح ملف PDF أولًا.");try{loadBc();bcOpen()}catch(e){toast("تعذّر تشغيل الباركود: "+e.message)}};
