@@ -17,7 +17,7 @@ ENGINE_CATALOG: dict[str, dict[str, Any]] = {
                 "capabilities": ["render", "text_extract", "text_geometry", "object_inspect",
                                  "isolated_text_delete", "guarded_text_replace", "image_edit",
                                  "simple_vector_edit", "redact", "compress", "page_operations",
-                                 "pdf_to_docx_source"]},
+                                 "pdf_to_docx_source", "searchable_pdf_layer"]},
     "pillow": {"layer": "server", "state": "declared_dependency",
                "capabilities": ["image_render_compare", "raster_composition"]},
     "opencv": {"layer": "server_and_browser", "state": "declared_dependency_and_floating_browser_cdn",
@@ -86,7 +86,7 @@ OPERATION_PLANS: dict[str, list[dict[str, Any]]] = {
         {"id": "render_scan", "engine": "pymupdf", "capability": "render", "purpose": "Render only pages that need OCR."},
         {"id": "recognize", "engine": "tesseract", "capability": "ocr_words", "purpose": "Run baseline OCR; optional workers may be selected for difficult pages."},
         {"id": "fuse", "engine": "pymupdf", "capability": "text_geometry", "purpose": "Normalize OCR geometry and compare with native text."},
-        {"id": "write_layer", "engine": "pymupdf", "capability": "pdf_to_docx_source", "purpose": "Create a searchable text layer using the existing pipeline."},
+        {"id": "write_layer", "engine": "pymupdf", "capability": "searchable_pdf_layer", "purpose": "Create a searchable text layer using the existing pipeline."},
         {"id": "validate", "engine": "pdfjs", "capability": "text_extract", "purpose": "Reopen and verify search/copy text and page alignment."},
     ],
     "redact": [
@@ -149,14 +149,17 @@ def build_operation_plan(
             capability = template["capability"]
             state = _engine_state(engine, runtime)
             catalog = ENGINE_CATALOG[engine]
+            if capability not in catalog["capabilities"] and state != "unavailable":
+                state = "capability_not_implemented"
             step_id = f"{op_index + 1}.{template['id']}"
-            ready = state in {
-                "available", "source_present", "declared_dependency",
+            declared = state in {
+                "source_present", "declared_dependency",
                 "declared_dependency_and_floating_browser_cdn",
+                "runtime_probe_required", "optional_opt_in",
             }
-            if state in {"runtime_probe_required", "optional_opt_in"}:
+            if state not in {"available", "candidate_not_installed", "unavailable", "capability_not_implemented"}:
                 partial = True
-            if state in {"candidate_not_installed", "unavailable"}:
+            if state in {"candidate_not_installed", "unavailable", "capability_not_implemented"}:
                 blocked = True
                 unavailable.append({
                     "engine": engine,
@@ -171,7 +174,8 @@ def build_operation_plan(
                 "layer": catalog["layer"],
                 "capability": capability,
                 "engine_state": state,
-                "ready_from_source": ready,
+                "declared_in_source": declared,
+                "runtime_available": state == "available",
                 "purpose": template["purpose"],
                 "depends_on": [previous_step] if previous_step else [],
                 "modifies_pdf_bytes": template["id"] in {
