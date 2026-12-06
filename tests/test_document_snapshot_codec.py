@@ -26,6 +26,18 @@ class BrowserSnapshotCodecTests(unittest.TestCase):
         self.assertFalse(result.objects[0].editable)
         self.assertEqual(result.objects[0].source_refs[0].engine, "pdfjs")
 
+    def test_rejects_invalid_page_limit(self):
+        for limit in (0, -1, MAX_LIMIT := 501, True, 1.5):
+            with self.subTest(limit=limit):
+                with self.assertRaisesRegex(ValueError, "max_pages"):
+                    snapshot_from_browser_dict(payload(), expected_source_sha256=HASH, max_pages=limit)
+
+    def test_rejects_malformed_expected_source_hash(self):
+        for digest in ("", "A" * 64, "g" * 64, "a" * 63, None):
+            with self.subTest(digest=digest):
+                with self.assertRaisesRegex(ValueError, "expected_source_sha256"):
+                    snapshot_from_browser_dict(payload(), expected_source_sha256=digest)
+
     def test_rejects_different_source_hash(self):
         with self.assertRaisesRegex(ValueError, "SHA-256"):
             snapshot_from_browser_dict(payload(), expected_source_sha256="c" * 64)

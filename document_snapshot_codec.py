@@ -7,6 +7,7 @@ objects to remain read-only.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from document_model import (
@@ -28,6 +29,10 @@ def snapshot_from_browser_dict(
     """Validate a PDF.js snapshot and bind it to the exact uploaded PDF bytes."""
     if not isinstance(payload, dict):
         raise ValueError("Browser snapshot must be a JSON object.")
+    if not isinstance(max_pages, int) or isinstance(max_pages, bool) or not 1 <= max_pages <= MAX_BROWSER_PAGES:
+        raise ValueError(f"max_pages must be an integer between 1 and {MAX_BROWSER_PAGES}.")
+    if not isinstance(expected_source_sha256, str) or not re.fullmatch(r"[a-f0-9]{64}", expected_source_sha256):
+        raise ValueError("expected_source_sha256 must be a lowercase SHA-256 hex digest.")
     try:
         encoded_size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
     except (TypeError, ValueError, RecursionError) as exc:
