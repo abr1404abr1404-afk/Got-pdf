@@ -4878,6 +4878,27 @@ function engineInspectionReports(){
     }
   }).filter(Boolean);
 }
+function downloadEngineInspectionReport(reports){
+  const payload={
+    schema_version:"1.0",
+    generated_at:new Date().toISOString(),
+    report_scope:"PDF structure and cross-engine text matching only; no PDF bytes are included.",
+    documents:reports.map(report=>({
+      file_name:report.fileName||"PDF",
+      inspected_at:report.inspectedAt||null,
+      summary:report.summary
+    }))
+  };
+  const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json;charset=utf-8"});
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement("a");
+  link.href=url;
+  link.download="alfalqi-pdf-inspection-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 function showEngineInspectionReport(reports){
   const reportApi=window.AlFaqiEngineInspectionReport;
   if(!reportApi||!Array.isArray(reports)||!reports.length){
@@ -4909,7 +4930,10 @@ function showEngineInspectionReport(reports){
     const done=engineReportElement("button","","إغلاق");
     done.type="button";
     done.addEventListener("click",closeEngineInspectionReport);
-    actions.append(done);
+    const download=engineReportElement("button","","تنزيل التقرير JSON");
+    download.type="button";
+    download.addEventListener("click",()=>downloadEngineInspectionReport(reports));
+    actions.append(download,done);
     card.append(header,intro,list,note,actions);
     overlay.append(card);
     overlay.addEventListener("click",event=>{
@@ -4960,7 +4984,7 @@ function showEngineInspectionReport(reports){
     const table=engineReportElement("table","engine-report-table");
     const thead=engineReportElement("thead","");
     const headerRow=engineReportElement("tr","");
-    ["الصفحة","الأبعاد (نقطة)","الدوران","نوع المحتوى","النص","الصور","المتجهات","أخرى"].forEach(label=>{
+    ["الصفحة","الأبعاد (نقطة)","الدوران","نوع المحتوى","النص","المتطابق","الصور","المتجهات","أخرى"].forEach(label=>{
       headerRow.append(engineReportElement("th","",label));
     });
     thead.append(headerRow);
@@ -4972,7 +4996,7 @@ function showEngineInspectionReport(reports){
       [
         page.pageNumber,dimensions,(page.rotation||0)+"°",
         contentLabels[page.contentType]||contentLabels.no_detected_content,
-        page.counts.text,page.counts.image,page.counts.path,other
+        page.counts.text,page.matchedTextObjects,page.counts.image,page.counts.path,other
       ].forEach(value=>row.append(engineReportElement("td","",value)));
       tbody.append(row);
     }
@@ -4998,6 +5022,15 @@ if(engineInspectButton){
     if(!window.AlFaqiPdfJsAdapter||typeof window.AlFaqiPdfJsAdapter.inspect!=="function")return toast("محول PDF.js للفحص غير متاح؛ أعد تحميل الصفحة.");
     if(!window.AlFaqiEngineInspectionReport||typeof window.AlFaqiEngineInspectionReport.summarizeInspection!=="function")return toast("وحدة تقرير الفحص غير متاحة؛ أعد تحميل الصفحة.");
     if(!confirm("يتطلب فحص المحركات إرسال نسخة من ملفات PDF المحددة إلى خادم الفلقي لإجراء الفحص والمطابقة. هل توافق على إرسالها؟"))return;
+    for(const index of documentIndexes){
+      const doc=docs[index];
+      if(doc){
+        delete doc.engineInspection;
+        delete doc.engineInspectionBrowserTextCount;
+        delete doc.engineInspectionTimestamp;
+      }
+    }
+    if(viewEngineReportButton)viewEngineReportButton.disabled=true;
     const button=engineInspectButton;
     button.disabled=true;
     const originalLabel=button.querySelector(".lb")?.textContent||"فحص المحركات";
@@ -5027,7 +5060,10 @@ if(engineInspectButton){
       toast("اكتمل فحص "+completed+" ملف/ملفات: "+totalText+" مقطع نصي من PDF.js، ومطابقة "+matched+" مقطعًا مع PyMuPDF.");
     }catch(error){
       console.error("Alfaqi cross-engine inspection failed:",error);
-      toast("تعذّر إكمال فحص المحركات: "+((error&&error.message)||"خطأ غير معروف"));
+      const completedReports=engineInspectionReports();
+      if(viewEngineReportButton)viewEngineReportButton.disabled=completedReports.length===0;
+      if(completedReports.length)showEngineInspectionReport(completedReports);
+      toast("تعذّر إكمال فحص المحركات: "+((error&&error.message)||"خطأ غير معروف")+(completedReports.length?" ويمكن مراجعة الملفات التي اكتمل فحصها.":""));
     }finally{
       button.disabled=false;
       if(button.querySelector(".lb"))button.querySelector(".lb").textContent=originalLabel;
