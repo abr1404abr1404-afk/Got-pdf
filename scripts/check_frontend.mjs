@@ -5,6 +5,9 @@ import vm from "node:vm";
 const root = process.cwd();
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 
+const failures = [];
+let inlineScripts = 0;
+
 const inspectionReportPath = path.join(root, "engine-inspection-report.js");
 try {
   const inspectionReport = fs.readFileSync(inspectionReportPath, "utf8");
@@ -15,9 +18,6 @@ try {
 } catch (error) {
   failures.push("Cross-engine inspection report module is missing or invalid: " + error.message);
 }
-const failures = [];
-let inlineScripts = 0;
-
 const hybridToolbarPath = path.join(root, "experience-toolbar.js");
 try {
   const hybridToolbar = fs.readFileSync(hybridToolbarPath, "utf8");
