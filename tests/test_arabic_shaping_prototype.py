@@ -98,18 +98,12 @@ class ArabicShapingPrototypeTests(unittest.TestCase):
                     f"Expected embedded Noto Naskh font, got: {font_names}",
                 )
 
-    def test_extracted_text_retains_arabic_and_latin_content(self):
+    def test_extracted_text_retains_logical_unicode_content(self):
         for case, item in zip(self.cases, self.diagnostics):
             with self.subTest(case=case["id"]):
                 expected = _logical_normalize(case["expected_logical_text"])
                 extracted = _logical_normalize(item["extracted"])
-                expected_arabic = [c for c in expected if 0x0600 <= ord(c) <= 0x06ff]
-                expected_latin_tokens = re.findall(r"[A-Za-z]+|[0-9]+", expected)
-                self.assertTrue(expected_arabic, "fixture should exercise Arabic text")
-                for char in set(expected_arabic):
-                    self.assertIn(char, extracted)
-                for token in expected_latin_tokens:
-                    self.assertIn(token, extracted)
+                self.assertEqual(extracted, expected)
 
     def test_generated_pdf_reopens_and_renders_with_all_pages(self):
         with pymupdf.open(stream=self.pdf_bytes, filetype="pdf") as reopened:
