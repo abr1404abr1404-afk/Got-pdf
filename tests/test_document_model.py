@@ -25,12 +25,12 @@ class DocumentModelTests(unittest.TestCase):
     def test_rejects_boolean_integer_fields(self):
         ref = EngineObjectRef("pdfjs", "text:0", "b" * 64)
         with self.assertRaisesRegex(ValueError, "Page index"):
-            DocumentPage(PAGE, True, 600, 800)
+            DocumentPage(self.page_id, True, 600, 800)
         with self.assertRaisesRegex(ValueError, "revision"):
-            DocumentSnapshot(DOC, True, (DocumentPage(PAGE, 0, 600, 800),))
+            DocumentSnapshot(self.document_id, True, (DocumentPage(self.page_id, 0, 600, 800),))
         with self.assertRaisesRegex(ValueError, "z_order"):
             DocumentObject(
-                stable_object_id(DOC, PAGE, ref), PAGE, "text",
+                stable_object_id(self.document_id, self.page_id, ref), self.page_id, "text",
                 Rect(0, 0, 10, 10), (ref,), z_order=True,
             )
 

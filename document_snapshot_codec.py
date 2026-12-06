@@ -74,8 +74,8 @@ def snapshot_from_browser_dict(
 
     pages = []
     for index, row in enumerate(raw_pages):
-        if not isinstance(row, dict) or row.get("index") != index:
-            raise ValueError("Browser snapshot pages must have contiguous zero-based indexes.")
+        if not isinstance(row, dict):
+            raise ValueError("Every browser page must be a JSON object.")
         page_index = row.get("index")
         if not isinstance(page_index, int) or isinstance(page_index, bool) or page_index != index:
             raise ValueError("Browser snapshot pages must have contiguous zero-based integer indexes.")
