@@ -649,7 +649,7 @@ def replace_isolated_arabic_pdf_text(data: bytes, operation: dict[str, Any]) -> 
         for annotation in page.annots() or []:
             if _overlap_ratio(target_rect, pymupdf.Rect(annotation.rect)) > 0:
                 raise ValueError("يتداخل النص مع تعليق؛ لن يتم استبداله.")
-        if "\\n" in replacement or "\\r" in replacement:
+        if "\n" in replacement or "\r" in replacement:
             raise ValueError("يدعم الاستبدال حاليًا سطرًا عربيًا واحدًا فقط.")
         fontsize = max(4.0, min(72.0, float(target.get("size") or 11)))
         color_int = int(target.get("color") or 0)
