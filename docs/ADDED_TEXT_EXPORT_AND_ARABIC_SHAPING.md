@@ -81,3 +81,28 @@ glyph shaping, visual correctness, PDF font embedding, text extraction, or
 vector export. Those require a renderer/writer prototype and independent
 PDF reopen checks; passing this manifest test must not be described as passing
 the Arabic shaping milestone.
+
+
+## Isolated writer spike: PyMuPDF Story
+
+A test-only prototype now evaluates the existing PyMuPDF dependency's
+HTML/Story writer path through `Page.insert_htmlbox()`. It uses the CI-installed
+Noto Naskh Arabic font via a local font archive and the fixed fixture corpus.
+The prototype is isolated in `tests/test_arabic_shaping_prototype.py`; it is
+not imported by application code and does not change browser export.
+
+The prototype checks four independent properties:
+
+1. Each fixture can be laid out into a PDF page without a failed layout result.
+2. The expected Noto Naskh font appears in each page's embedded-font inventory.
+3. Reopened PDF text extraction matches the fixture's normalized logical
+   Unicode text, including Arabic and mixed Latin/numeric runs.
+4. The generated PDF reopens and rasterizes with the expected page count.
+
+This is a deliberately narrow feasibility probe, not production approval.
+It does not yet compare rendered glyph shapes against the browser Canvas
+baseline, measure bundle/memory/export latency, validate all available UI
+fonts or weights, or cover rotated overlays and fallback fonts. A passing
+prototype is evidence for this one PyMuPDF/Story/font combination only; it
+does not enable vector export and does not establish source-paragraph editing.
+The browser Canvas/PNG route remains the production compatibility path.
