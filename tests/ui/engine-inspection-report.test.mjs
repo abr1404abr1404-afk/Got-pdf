@@ -43,6 +43,8 @@ test("summarizes object kinds and page content without making editability claims
   assert.equal(summary.counts.link, 1);
   assert.deepEqual(summary.pages.map(page => page.contentType), ["mixed", "native_text"]);
   assert.equal(summary.pages[1].rotation, 90);
+  assert.equal(summary.pages[0].matchedTextObjects, 1);
+  assert.equal(summary.pages[1].matchedTextObjects, 0);
 });
 
 test("reports cross-engine match coverage and unmatched browser text", () => {
