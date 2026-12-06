@@ -1,8 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
 const require = createRequire(import.meta.url);
 const adapter = require("../../pdfjs-document-adapter.js");
+
+function uuid5Url(name) {
+  const namespace = Buffer.from("6ba7b8119dad11d180b400c04fd430c8", "hex");
+  const digest = createHash("sha1").update(Buffer.concat([namespace, Buffer.from(name)])).digest();
+  digest[6] = (digest[6] & 0x0f) | 0x50;
+  digest[8] = (digest[8] & 0x3f) | 0x80;
+  const hex = digest.subarray(0, 16).toString("hex");
+  return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" +
+    hex.slice(12, 16) + "-" + hex.slice(16, 20) + "-" + hex.slice(20);
+}
 
 test("maps PDF.js text matrices into unrotated CropBox top-left points", () => {
   const mapped = adapter.transformTextItem(
@@ -53,6 +64,10 @@ test("inspects a PDF into read-only canonical text objects without mutating byte
   };
   const snapshot = await adapter.inspect(bytes, pdfjs);
   assert.equal(snapshot.schema_version, "1.0");
+  const sourceHash = createHash("sha256").update(original).digest("hex");
+  const expectedDocumentId = uuid5Url("alfaqi:pdf:sha256:" + sourceHash);
+  assert.equal(snapshot.document_id, expectedDocumentId);
+  assert.equal(snapshot.pages[0].page_id, uuid5Url("alfqi:" + expectedDocumentId + ":page:0"));
   assert.equal(snapshot.pages.length, 1);
   assert.deepEqual(snapshot.pages[0].crop_box, { x0: 0, y0: 0, x1: 200, y1: 300 });
   assert.equal(snapshot.pages[0].rotation, 90);
