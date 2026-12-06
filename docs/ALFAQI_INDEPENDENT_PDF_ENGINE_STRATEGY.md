@@ -38,7 +38,7 @@ BentoPDF's public releases demonstrate useful product capabilities worth evaluat
 
 The feature branch now has two read-only paths into the canonical model: the PyMuPDF server inspection endpoint and a browser-side PDF.js text-run adapter. The PDF.js bridge uses the existing viewer runtime and converts its text matrices through an unrotated, scale-1 viewport into the model's CropBox-local coordinate system. Both paths preserve page rotation separately and use deterministic document/page identities.
 
-This is not yet a live multi-engine editor: the browser adapter is an explicit inspection API and is not automatically run during file opening; cross-engine object reconciliation, a shared transaction journal, undo/redo across engines, and all source-content writers remain outstanding. Text-run bounds are approximations and must not be treated as glyph-accurate editing geometry. All imported objects remain read-only.
+This is not yet a live multi-engine editor: the browser adapter is an explicit inspection API and is not automatically run during file opening; a conservative in-memory text reconciliation primitive now exists in `document_reconciliation.py`, but automatic cross-engine snapshot assembly, a shared transaction journal, undo/redo across engines, and all source-content writers remain outstanding. Text-run bounds are approximations and must not be treated as glyph-accurate editing geometry. All imported objects remain read-only.
 
 ## Alfalqi-owned text editing system
 
