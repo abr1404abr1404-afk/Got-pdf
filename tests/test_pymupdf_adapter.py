@@ -57,7 +57,7 @@ class PyMuPDFAdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unlocked"):
             inspect_pdf_to_snapshot(encrypted)
         with self.assertRaisesRegex(ValueError, "inspection limit"):
-            inspect_pdf_to_snapshot(make_pdf(), max_pages=1) if False else self._too_many_pages()
+            self._too_many_pages()
 
     def _too_many_pages(self):
         doc = pymupdf.open()
