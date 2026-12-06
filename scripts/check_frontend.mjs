@@ -4,6 +4,17 @@ import vm from "node:vm";
 
 const root = process.cwd();
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+
+const inspectionReportPath = path.join(root, "engine-inspection-report.js");
+try {
+  const inspectionReport = fs.readFileSync(inspectionReportPath, "utf8");
+  new vm.Script(inspectionReport, { filename: "engine-inspection-report.js" });
+  for (const feature of ["summarizeInspection", "matchedTextObjects", "unmatchedBrowserTextObjects", "possible_scan"]) {
+    if (!inspectionReport.includes(feature)) failures.push("Cross-engine inspection report logic is incomplete: " + feature);
+  }
+} catch (error) {
+  failures.push("Cross-engine inspection report module is missing or invalid: " + error.message);
+}
 const failures = [];
 let inlineScripts = 0;
 
@@ -52,11 +63,11 @@ for (const match of html.matchAll(scriptPattern)) {
   }
 }
 
-for (const feature of ['id="inspectEngines"', 'AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib)', '/api/pdf/document/reconcile', 'doc.engineInspection=result', 'يتطلب فحص المحركات إرسال نسخة من ملفات PDF المحددة إلى خادم الفلقي']) {
+for (const feature of ['id="inspectEngines"', 'id="viewEngineReport"', 'AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib)', 'AlFaqiEngineInspectionReport.summarizeInspection', '/api/pdf/document/reconcile', 'doc.engineInspection=result', 'showEngineInspectionReport(engineInspectionReports())', 'يتطلب فحص المحركات إرسال نسخة من ملفات PDF المحددة إلى خادم الفلقي']) {
   if (!html.includes(feature)) failures.push("Explicit cross-engine PDF inspection action is missing or incomplete: " + feature);
 }
 
-for (const id of ["main", "file", "fn", "info", "toast", "fcam", "camfinish", "camclear", "cammode", "cammodewrap"]) {
+for (const id of ["main", "file", "fn", "info", "toast", "fcam", "camfinish", "camclear", "cammode", "cammodewrap", "viewEngineReport"]) {
   if (!html.includes('id="' + id + '"') && !html.includes("id='" + id + "'")) {
     failures.push("Required application element is missing: #" + id);
   }
