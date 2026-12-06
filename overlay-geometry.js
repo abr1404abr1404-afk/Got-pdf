@@ -42,7 +42,7 @@
   function pdfDrawOrigin(left,bottom,width,height,cssAngle){
     left=finite(left,"left");bottom=finite(bottom,"bottom");width=finite(width,"width");height=finite(height,"height");
     if(width<=0||height<=0)throw new RangeError("Draw dimensions must be positive.");
-    const cssRotation=normalizeAngle(cssAngle),pdfRotation=-cssRotation,radians=pdfRotation*Math.PI/180;
+    const cssRotation=normalizeAngle(cssAngle),pdfRotation=cssRotation===0?0:-cssRotation,radians=pdfRotation*Math.PI/180;
     const cosine=Math.cos(radians),sine=Math.sin(radians),centerX=left+width/2,centerY=bottom+height/2;
     return {x:centerX-(cosine*width/2-sine*height/2),y:centerY-(sine*width/2+cosine*height/2),rotation:pdfRotation};
   }
