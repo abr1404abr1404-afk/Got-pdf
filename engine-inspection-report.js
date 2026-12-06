@@ -80,14 +80,17 @@
       }
     }
 
-    const matched = nonNegativeInteger(
+    const reportedMatched = nonNegativeInteger(
       reconciliation.matched_text_objects, matchedTextObjects
     );
     const unmatched = nonNegativeInteger(
       reconciliation.unmatched_secondary_objects, 0
     );
-    const inferredBrowserCount = matched + unmatched;
+    const inferredBrowserCount = reportedMatched + unmatched;
     const browserCount = nonNegativeInteger(browserTextObjectCount, inferredBrowserCount);
+    // Never let inconsistent server counts produce a misleading percentage
+    // above 100%. Preserve the raw count and flag the discrepancy for audit.
+    const matched = Math.min(reportedMatched, browserCount);
     const matchPercent = browserCount > 0
       ? Math.round((matched / browserCount) * 1000) / 10
       : null;
@@ -115,8 +118,11 @@
       matching: {
         browserTextObjects: browserCount,
         matchedTextObjects: matched,
+        reportedMatchedTextObjects: reportedMatched,
         unmatchedBrowserTextObjects: Math.max(0, browserCount - matched),
         reportedUnmatchedObjects: unmatched,
+        inconsistentCounts: reportedMatched > browserCount ||
+          reportedMatched + unmatched !== browserCount,
         percent: matchPercent
       },
       pages: pageCounts
