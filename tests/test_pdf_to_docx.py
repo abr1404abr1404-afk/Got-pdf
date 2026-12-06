@@ -654,5 +654,24 @@ class PdfToDocxTests(unittest.TestCase):
                 self.assertIsNotNone(paragraph._p.pPr.find(qn("w:bidi")))
 
 
+
+    def test_quality_metrics_normalize_arabic_tatweel_and_diacritics(self):
+        source_doc = pymupdf.open()
+        page = source_doc.new_page()
+        page.insert_text((72, 100), "المجلس نص عربي", fontsize=12)
+        source = source_doc.tobytes()
+        source_doc.close()
+
+        output_doc = Document()
+        output_doc.add_paragraph("الـمَجلِسُ نَصٌّ عَرَبِيّ")
+        buffer = io.BytesIO()
+        output_doc.save(buffer)
+
+        report = analyze_pdf_docx_quality(source, buffer.getvalue())
+        self.assertEqual(report["text_coverage_percent"], 100.0)
+        self.assertEqual(report["text_precision_percent"], 100.0)
+        self.assertEqual(report["text_order_similarity_percent"], 100.0)
+
+
 if __name__ == "__main__":
     unittest.main()
