@@ -236,7 +236,7 @@ class DocumentOperationTests(unittest.TestCase):
         self.assertEqual(journal.snapshot.objects[0].bounds, first.bounds)
         self.assertEqual(journal.snapshot.revision, 3)
         self.assertTrue(journal.can_undo is False)
-        self.assertFalse(journal.can_redo)
+        self.assertTrue(journal.can_redo)
 
 
 if __name__ == "__main__":
