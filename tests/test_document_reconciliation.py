@@ -13,7 +13,7 @@ PAGE_ID = "22222222-2222-4222-8222-222222222222"
 
 
 def make_object(engine, source_id, text, bounds, index=0):
-    fingerprint = (str(index + 1) * 64)[:64]
+    fingerprint = f"{index + 1:064x}"
     ref = EngineObjectRef(engine, source_id, fingerprint)
     return DocumentObject(
         object_id=stable_object_id(DOCUMENT_ID, PAGE_ID, ref),
@@ -68,6 +68,33 @@ class DocumentReconciliationTests(unittest.TestCase):
         self.assertTrue(all(len(item.source_refs) == 1 for item in result.objects))
         self.assertEqual(result.metadata["reconciliation"]["matched_text_objects"], 0)
         self.assertTrue(result.metadata["reconciliation"]["ambiguous_candidates_preserved"])
+
+    def test_large_duplicate_text_bucket_is_skipped_as_ambiguous(self):
+        primary = [
+            make_object("pymupdf", f"span:{index}", "متكرر", (10, 10, 50, 25), index)
+            for index in range(501)
+        ]
+        secondary = [
+            make_object("pdfjs", f"text:{index}", "متكرر", (10, 10, 50, 25), index + 1000)
+            for index in range(501)
+        ]
+        result = reconcile_document_snapshots(
+            make_snapshot("pymupdf", primary),
+            make_snapshot("pdfjs", secondary),
+        )
+        self.assertEqual(result.metadata["reconciliation"]["matched_text_objects"], 0)
+        self.assertEqual(len(result.objects), 1002)
+
+    def test_api_mode_can_exclude_unmatched_secondary_objects(self):
+        primary = make_object("pymupdf", "span:1", "الأصل", (10, 10, 50, 25))
+        unmatched = make_object("pdfjs", "text:2", "غير مطابق", (10, 40, 50, 55), 2)
+        result = reconcile_document_snapshots(
+            make_snapshot("pymupdf", [primary]),
+            make_snapshot("pdfjs", [unmatched]),
+            preserve_unmatched_secondary=False,
+        )
+        self.assertEqual([item.object_id for item in result.objects], [primary.object_id])
+        self.assertEqual(result.metadata["reconciliation"]["unmatched_secondary_preserved"], False)
 
     def test_rejects_different_source_files(self):
         left = make_snapshot("pymupdf", [])
