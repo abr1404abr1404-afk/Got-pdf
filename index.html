@@ -332,6 +332,16 @@ label.btn{position:relative}
 </style>
   <link rel="stylesheet" href="./experience.css">
   <link rel="stylesheet" href="./viewer-upgrade.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "onnxruntime-web": "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.29.0/dist/ort.all.bundle.min.mjs",
+        "ppu-ocv/web": "https://cdn.jsdelivr.net/npm/ppu-ocv@4.0.1/index.web.js",
+        "ppu-ocv/canvas-web": "https://cdn.jsdelivr.net/npm/ppu-ocv@4.0.1/index.canvas-web.js"
+      }
+    }
+  </script>
+  <script src="./paddleocr-browser.js" defer></script>
 </head>
 <body>
 <header>
@@ -387,7 +397,7 @@ label.btn{position:relative}
 <div class="tsec"><h3>إضافة سريعة</h3><div class="qa"><button id="qdh">تاريخ اليوم (هجري)</button><button id="qdg">تاريخ اليوم (ميلادي)</button></div></div>
 <div class="tsec"><h3>سجل نسخ PDF المحلي</h3><p class="dshint">يمكنك تفعيل الحفظ التلقائي بموافقتك؛ تُحفظ الملفات محليًا في هذا المتصفح فقط (آخر 5 نسخ وبحد أقصى 100 ميجابايت). كما يمكنك حفظ نسخة يدويًا أو استعادة نسخة سابقة.</p><div class="qa"><button id="pdfVersionOpen" type="button">فتح سجل النسخ</button></div></div>
 <div class="tsec"><h3>المشروع (لمتابعة العمل لاحقًا)</h3><div class="qa"><button id="prs">حفظ المشروع</button><label class="btn" for="pro">فتح مشروع</label><input id="pro" type="file" accept=".afq,application/json" class="native-picker"></div></div>
-<div class="tsec"><h3>قراءة نص الصور (تحتاج اتصالًا بالإنترنت لتحميل محرك OCR)</h3><div class="r" style="margin-top:0"><select id="ocl"><option value="ara">عربي</option><option value="eng">English</option><option value="ara+eng">عربي + English</option></select><button id="ocg">حلّل صفحات الصور</button></div></div>
+<div class="tsec"><h3>قراءة نص الصور</h3><p class="dshint">اختر Tesseract أو جرّب PaddleOCR المحلي. عند اختيار PaddleOCR تُعالج الصورة على جهازك ولا تُرفع إلى الخادم؛ يحتاج تنزيل النموذج أول مرة وقد يبطئ الصفحة على الأجهزة الضعيفة.</p><div class="r" style="margin-top:0"><select id="ocl" aria-label="لغة النص"><option value="ara">عربي</option><option value="eng">English</option><option value="ara+eng">عربي + English</option></select><select id="oce" aria-label="محرك OCR"><option value="tesseract">Tesseract المحلي (افتراضي)</option><option value="paddle">PaddleOCR المحلي (تجريبي)</option></select><button id="ocg">حلّل صفحات الصور</button></div></div>
 <div class="r"><button id="tlx">إغلاق</button><span class="sp"></span><button id="tlok" class="p">حفظ الإعدادات</button></div></div></div>
 <div id="pdfImageManager" class="on" style="display:none"><div class="bx" role="dialog" aria-modal="true" aria-labelledby="pdfImageTitle"><h2 id="pdfImageTitle">الصور داخل ملف PDF</h2><p class="dshint" id="pdfImageStatus">جارٍ تحميل الصور…</p><div class="r"><button id="pdfImageSelectAll" type="button">تحديد الكل</button><button id="pdfImageClearAll" type="button">إلغاء التحديد</button></div><div id="pdfImageList" class="pdf-image-grid"></div><div class="r"><button id="pdfImageClose" type="button">إغلاق</button><span class="sp"></span><button id="pdfImageApply" class="p" type="button" disabled>تطبيق التعديلات الجماعية وتنزيل نسخة</button></div></div></div>\n<div id="pdfVersionModal" class="on" style="display:none"><div class="bx" role="dialog" aria-modal="true" aria-labelledby="pdfVersionTitle"><h2 id="pdfVersionTitle">سجل نسخ PDF المحلي</h2><p class="dshint" id="pdfVersionStatus">الحفظ التلقائي يتطلب موافقتك. النسخ اليدوية تبقى في هذا المتصفح فقط.</p><div class="r"><button id="pdfVersionSnapshot" type="button">حفظ نسخة من العمل الحالي</button><button id="pdfVersionAutoToggle" type="button">إعداد الحفظ التلقائي</button></div><div class="r"><button id="pdfVersionCompare" type="button" disabled>مقارنة النسختين المحددتين</button></div><div id="pdfVersionCompareStatus" class="dshint" role="status" aria-live="polite">حدّد نسختين من القائمة لبدء المقارنة.</div><div id="pdfVersionCompareResult" class="pdf-image-grid"></div><div id="pdfVersionList" class="pdf-image-grid"></div><div class="r"><button id="pdfVersionClose" type="button">إغلاق</button></div></div></div>
 <div id="pdfObjectInspector" class="on" style="display:none"><div class="bx" role="dialog" aria-modal="true" aria-labelledby="pdfObjectTitle"><h2 id="pdfObjectTitle">عناصر ملف PDF</h2><p class="dshint" id="pdfObjectStatus">جارٍ الفحص…</p><div id="pdfObjectWarnings" class="pdf-image-grid"></div><div id="pdfObjectList" class="pdf-image-grid"></div><div class="r"><button id="pdfObjectClose" type="button">إغلاق</button></div></div></div>
@@ -657,9 +667,12 @@ function makeOcrRecoveryVariants(source){
   return variants;
 }
 window.addEventListener("pagehide",()=>{const cached=window.__alfalqiTessWorker;window.__alfalqiTessWorker=null;if(cached&&cached.worker){try{cached.worker.terminate()}catch(e){}}},{once:true});
-window.imgOcr=async function(pg,lang,auto){
+window.imgOcr=async function(pg,lang,auto,engine){
   if(window.ocrBusy)return toast("يوجد تحليل جارٍ، انتظر حتى ينتهي.");
   window.ocrBusy=true;
+  const requestedEngine=engine==="paddle"?"paddle":engine==="tesseract"?"tesseract":"auto";
+  window.__ALFALQI_LAST_OCR_ENGINE="";
+  window.__ALFALQI_LAST_OCR_ENGINE_ERROR="";
   try{
     toast("جارٍ تجهيز الصفحة وقراءة النص… تتم المعالجة محليًا على جهازك.");
     // دعم صفحات PDF الممسوحة ضوئيًا: تحويل الصفحة إلى صورة عالية الدقة قبل OCR.
@@ -674,7 +687,7 @@ window.imgOcr=async function(pg,lang,auto){
       pg.src={blob:sourceBlob,ox:0,oy:0,dw:sourceViewport.width/3,dh:sourceViewport.height/3,fromPdf:true};
     }
     const {ox=0,oy=0,dw,dh}=pg.src;
-    let raw=[], backendUsed=false, backendQuality=null;
+    let raw=[], backendUsed=false, backendQuality=null, engineUsed="";
     // OCR runs on the user device by default: the Render Free API repeatedly times out on real Arabic scans.
     // A dedicated OCR service can be opted into without changing the API used by other PDF features.
     const configuredOcrBase=window.ALFALQI_OCR_API_BASE;
@@ -684,7 +697,7 @@ window.imgOcr=async function(pg,lang,auto){
       catch(error){console.warn("Invalid OCR API endpoint; using local browser OCR instead.",error)}
     }
     if(configuredOcrBase&&!apiBase)console.warn("ALFALQI_OCR_API_BASE must be a valid HTTPS origin; using local browser OCR instead.");
-    if(apiBase){
+    if(apiBase&&requestedEngine==="auto"){
       toast("جارٍ تحليل الصفحة عبر خادم OCR العربي…");
       const fd=new FormData();
       fd.append("file",pg.src.blob,"page.png");
@@ -698,6 +711,7 @@ window.imgOcr=async function(pg,lang,auto){
         raw=(result.lines||[]).map(l=>({t:(l.text||"").trim().replace(/\s+/g," "),c:Number(l.confidence)||0,x0:ox+l.bbox[0]*mx,x1:ox+l.bbox[2]*mx,y0:oy+l.bbox[1]*my,y1:oy+l.bbox[3]*my,engine:l.engine,style:l.visual_style||null}));
         pg.tables=(result.tables||[]).map(table=>({rows:table.rows||[],row_count:table.row_count||0,column_count:table.column_count||0,direction:table.direction||"ltr"}));
         backendUsed=true;
+        engineUsed=result.engine||"محرك OCR على الخادم";
         backendQuality=result.quality_assessment||null;
         toast("اكتمل التحليل باستخدام "+(result.engine||"محرك الخادم")+"…");
       }catch(serverError){
@@ -706,8 +720,40 @@ window.imgOcr=async function(pg,lang,auto){
       }finally{clearTimeout(timer)}
     }
     if(!backendUsed){
-      await loadTess();
-      const c=await prep(pg.src.blob),langs=(lang||"ara").split("+").map(x=>x.trim()).filter(Boolean);
+      const c=await prep(pg.src.blob);
+      let paddleUsed=false;
+      if(requestedEngine==="paddle"){
+        try{
+          if(!window.GotPdfPaddleOCR||typeof window.GotPdfPaddleOCR.recognize!=="function")
+            throw new Error("محوّل PaddleOCR المحلي غير محمّل.");
+          toast("جارٍ تهيئة PaddleOCR العربي. قد يستغرق تنزيل النموذج وقتًا في أول استخدام…");
+          const paddleResult=await window.GotPdfPaddleOCR.recognize(c,lang||"ara",{
+            onStatus:message=>{if(message)toast(message)}
+          });
+          const mx=dw/Math.max(1,c.width),my=dh/Math.max(1,c.height);
+          raw=(paddleResult.lines||[]).map(line=>({
+            t:(line.text||"").trim().replace(/\s+/g," "),
+            c:Number(line.confidence)||0,
+            x0:ox+line.bbox[0]*mx,x1:ox+line.bbox[2]*mx,
+            y0:oy+line.bbox[1]*my,y1:oy+line.bbox[3]*my,
+            engine:"paddleocr-browser"
+          })).filter(line=>line.t&&Number.isFinite(line.x0)&&Number.isFinite(line.y0));
+          if(!raw.length)throw new Error("لم يعثر PaddleOCR على أسطر نصية قابلة للتحرير.");
+          paddleUsed=true;
+          engineUsed="PaddleOCR المحلي";
+          pg.tables=[];
+          toast("اكتمل التعرف باستخدام PaddleOCR المحلي؛ راجع النص قبل اعتماده.");
+        }catch(paddleError){
+          console.warn("Local PaddleOCR unavailable; falling back to Tesseract.js.",paddleError);
+          window.__ALFALQI_LAST_OCR_ENGINE_ERROR=String((paddleError&&paddleError.message)||paddleError||"");
+          raw=[];
+          toast("تعذّر تشغيل PaddleOCR ("+((paddleError&&paddleError.message)||"خطأ غير معروف")+ ")؛ سنستخدم Tesseract المحلي بدلًا منه.");
+        }
+      }
+      if(!paddleUsed){
+        engineUsed="Tesseract المحلي";
+        await loadTess();
+        const langs=(lang||"ara").split("+").map(x=>x.trim()).filter(Boolean);
       const workerKey=langs.slice().sort().join("+");
       const lg=m=>{if(m&&typeof m.progress==="number"){const pc=Math.round(m.progress*100),st=/load|init|download/i.test(m.status||"")?"تحميل نموذج اللغة":"قراءة النص";toast(st+" "+pc+"٪ …")}};
       // Keep one language-specific worker alive between pages. This avoids downloading
@@ -725,7 +771,7 @@ window.imgOcr=async function(pg,lang,auto){
       const w=cached.worker,mx=dw/c.width,my=dh/c.height;
       const addLines=(data,originX=0,originY=0,inverseScale=1)=>(data.lines||[]).forEach(l=>{
         const t=(l.text||"").trim().replace(/\s+/g," ");
-        if(t)raw.push({t,c:Number(l.confidence)||0,
+        if(t)raw.push({t,c:Number(l.confidence)||0,engine:"tesseract-browser",
           x0:ox+(originX+l.bbox.x0*inverseScale)*mx,
           x1:ox+(originX+l.bbox.x1*inverseScale)*mx,
           y0:oy+(originY+l.bbox.y0*inverseScale)*my,
@@ -775,7 +821,8 @@ window.imgOcr=async function(pg,lang,auto){
         try{await w.terminate()}catch(cleanupError){console.warn("OCR worker cleanup failed",cleanupError)}
         throw recognitionError;
       }
-      pg.tables=[];
+        pg.tables=[];
+      }
     }
     // Recover approximate ink/background styling from the original color image,
     // not the grayscale OCR canvas. This guides Arabic overlay color and cleanup review.
@@ -815,6 +862,7 @@ window.imgOcr=async function(pg,lang,auto){
       return arA?(Number(b.x1||0)-Number(a.x1||0)):(Number(a.x0||0)-Number(b.x0||0));
     });
     pg.ocr=keep;
+    window.__ALFALQI_LAST_OCR_ENGINE=engineUsed;
     const qualityConfidence=keep.length?keep.reduce((sum,line)=>sum+(Number(line.c)||0),0)/keep.length:0;
     const qualityText=keep.map(line=>line.t||"").join(" ");
     const qualityArabic=(qualityText.match(/[\u0600-\u06FF]/g)||[]).length;
@@ -828,7 +876,7 @@ window.imgOcr=async function(pg,lang,auto){
     render();
     if(keep.length&&!editing)document.getElementById("edt").click();
     const tableCount=(pg.tables||[]).length;
-    toast(keep.length?"تم التعرّف على "+keep.length+" سطرًا"+(tableCount?" واكتشاف "+tableCount+" جدول. يمكنك تصديرها CSV من شريط الصفحة.":"")+". فعّل «تعديل النص» واضغط أي سطر لمراجعته.":"لم أجد نصًا واضحًا في الصورة. جرّب لغة أخرى أو ارفع الدقة.");
+    toast(keep.length?"تم التعرّف على "+keep.length+" سطرًا"+(engineUsed?" باستخدام "+engineUsed:"")+(tableCount?" واكتشاف "+tableCount+" جدول. يمكنك تصديرها CSV من شريط الصفحة.":"")+". فعّل «تعديل النص» واضغط أي سطر لمراجعته.":"لم أجد نصًا واضحًا في الصورة. جرّب لغة أخرى أو ارفع الدقة.");
   }catch(e){console.error(e);toast("تعذّر تحليل النص: يحتاج إنترنت ولا يعمل داخل تطبيق Claude، افتح الملف مباشرة من Safari. ("+((e&&e.message)||e)+")")}
   finally{window.ocrBusy=false}
 };
@@ -2519,7 +2567,7 @@ async function render(){
       mk("تدوير",()=>{if(pg.ov.length||(pg.img||[]).length||(pg.an||[]).length)return toast("احذف النص أو الصور أو التعليقات المضافة قبل تدوير هذه الصفحة.");pg.rot=(pg.rot+90)%360;render()}),
       mk("↑",()=>{if(n>0){[pages[n-1],pages[n]]=[pages[n],pages[n-1]];render()}}),
       mk("↓",()=>{if(n<pages.length-1){[pages[n+1],pages[n]]=[pages[n],pages[n+1]];render()}}),
-      mk("حذف",()=>{pages.splice(n,1);render()},"x"));if(window.__clip)bar.append(mk("لصق نص",()=>{pg.ov.push({...window.__clip});render()}));if(!pg.ocr){const ls=document.createElement("select");ls.setAttribute("aria-label","لغة النص");[["ara","عربي"],["eng","English"],["ara+eng","عربي + English"]].forEach(([v,t])=>ls.add(new Option(t,v)));bar.append(ls,mk(pg.src?"إعادة تحليل النص":"OCR / تحليل النص",()=>{loadImgModule();if(typeof window.imgOcr==="function")return imgOcr(pg,ls.value);toast("تعذّر تحميل وحدة OCR؛ أعد المحاولة بعد التحقق من الاتصال.")}))}else{bar.append(mk("مراجعة النص",()=>openOcrReview(pg)));if(pg.tables&&pg.tables.length)bar.append(mk("تصدير الجداول CSV",()=>downloadOcrTables(pg)));bar.append(mk("مسح التحليل",()=>{pg.ocr=null;pg.tables=null;if(pg.src&&pg.src.fromPdf)pg.src=null;pg.ov=pg.ov.filter(o=>!o.cover);render()}))}
+      mk("حذف",()=>{pages.splice(n,1);render()},"x"));if(window.__clip)bar.append(mk("لصق نص",()=>{pg.ov.push({...window.__clip});render()}));if(!pg.ocr){const ls=document.createElement("select");ls.setAttribute("aria-label","لغة النص");[["ara","عربي"],["eng","English"],["ara+eng","عربي + English"]].forEach(([v,t])=>ls.add(new Option(t,v)));const es=document.createElement("select");es.setAttribute("aria-label","محرك OCR");[["tesseract","Tesseract"],["paddle","PaddleOCR تجريبي"]].forEach(([v,t])=>es.add(new Option(t,v)));es.value="tesseract";bar.append(ls,es,mk(pg.src?"إعادة تحليل النص":"OCR / تحليل النص",()=>{loadImgModule();if(typeof window.imgOcr==="function")return imgOcr(pg,ls.value,false,es.value);toast("تعذّر تحميل وحدة OCR؛ أعد المحاولة بعد التحقق من الاتصال.")}))}else{bar.append(mk("مراجعة النص",()=>openOcrReview(pg)));if(pg.tables&&pg.tables.length)bar.append(mk("تصدير الجداول CSV",()=>downloadOcrTables(pg)));bar.append(mk("مسح التحليل",()=>{pg.ocr=null;pg.tables=null;if(pg.src&&pg.src.fromPdf)pg.src=null;pg.ov=pg.ov.filter(o=>!o.cover);render()}))}
     const wrap=document.createElement("div");wrap.className="wrap"+(pg.sel?" sel":"")+(addMode?" add":"");
     const cv=document.createElement("canvas");cv.width=vp.width;cv.height=vp.height;cv.style.width=vp.width/1.3+"px";cv.style.height=vp.height/1.3+"px";
     wrap.style.width=vp.width/1.3+"px";wrap.style.height=vp.height/1.3+"px";wrap.append(cv);annLayer(pg,wrap,vp.width/1.3,vp.height/1.3);
@@ -4247,7 +4295,7 @@ $("qrev").onclick=()=>{pages=pages.slice().reverse();$("tlm").classList.remove("
 $("qsel").onclick=()=>{const all=pages.every(p=>p.sel);pages.forEach(p=>p.sel=!all);$("tlm").classList.remove("on");render()};
 $("qdel").onclick=()=>{const n=pages.filter(p=>p.sel).length;if(!n)return toast("حدّد صفحات بالمربعات أولًا.");pages=pages.filter(p=>!p.sel);$("tlm").classList.remove("on");render();toast("تم حذف "+n+" صفحة. يمكنك التراجع.")};
 
-$("ocg").onclick=async()=>{const L=pages.filter(p=>!p.ocr);if(!L.length)return toast("كل الصفحات حُلّلت بالفعل. امسح تحليل صفحة لإعادته.");$("tlm").classList.remove("on");for(const p of L){if(!window.imgOcr)break;await window.imgOcr(p,$("ocl").value)}};
+$("ocg").onclick=async()=>{const L=pages.filter(p=>!p.ocr);if(!L.length)return toast("كل الصفحات حُلّلت بالفعل. امسح تحليل صفحة لإعادته.");$("tlm").classList.remove("on");for(const p of L){if(!window.imgOcr)break;await window.imgOcr(p,$("ocl").value,false,$("oce").value)}};
 // ===== باركود =====
 function loadBc(){if(window.bcOpen)return;const s=document.createElement("script");s.textContent=$("bcmod").textContent;document.head.append(s)}
 $("bcb").onclick=()=>{if(!pages.length)return toast("افتح ملف PDF أولًا.");try{loadBc();bcOpen()}catch(e){toast("تعذّر تشغيل الباركود: "+e.message)}};

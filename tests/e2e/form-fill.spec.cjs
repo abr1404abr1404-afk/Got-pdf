@@ -8,13 +8,24 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      acceptDownloads: true,
+      // Force the documented browser save-sheet path instead of the ChatGPT
+      // host-only downloads bridge, which is unavailable in CI.
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+    });
     const page = await context.newPage();
     page.setDefaultTimeout(60000);
+    page.on("dialog", dialog => dialog.dismiss());
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
 
-    await page.goto(base, { waitUntil: "domcontentloaded" });
+    await page.addInitScript(() => {
+      window.confirm = () => false; // Decline optional local history consent deterministically.
+      window.claude = { use: async () => null };
+    });
+        await page.goto(base, { waitUntil: "domcontentloaded" });
     await page.locator("#hybrid-tab-smart").click();
     await page.locator("#file").setInputFiles(fixture);
     await page.locator(".wrap").first().waitFor({ state: "visible", timeout: 90000 });
@@ -64,8 +75,30 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
 
     // Normal browser mode exposes the generated PDF through the save sheet.
     // The host-only downloads bridge is not present in the CI browser.
-    await page.locator("#save").click();
-    await page.locator("#rdm.on").waitFor({ state: "visible" });
+    const saveButton = page.locator("#save");
+    await saveButton.waitFor({ state: "visible" });
+    if (await saveButton.isDisabled()) throw new Error("Save is disabled after applying PDF form values.");
+    await saveButton.click();
+    try {
+      await page.waitForFunction(() => {
+        const modal = document.querySelector("#rdm");
+        const message = document.querySelector("#toast")?.textContent || "";
+        return modal?.classList.contains("on") || /تعذّر|خطأ|فشل/.test(message);
+      }, null, { timeout: 20000 });
+    } catch (error) {
+      const diagnostic = await page.evaluate(() => ({
+        saveDisabled: !!document.querySelector("#save")?.disabled,
+        readyModalClass: document.querySelector("#rdm")?.className || "",
+        toast: document.querySelector("#toast")?.textContent || "",
+        toastDisplay: getComputedStyle(document.querySelector("#toast")).display
+      }));
+      throw new Error("Form-filled PDF save did not finish: " + JSON.stringify(diagnostic));
+    }
+    const saveState = await page.evaluate(() => ({
+      modalVisible: !!document.querySelector("#rdm")?.classList.contains("on"),
+      toast: document.querySelector("#toast")?.textContent || ""
+    }));
+    if (!saveState.modalVisible) throw new Error("PDF save preparation failed: " + saveState.toast);
     const savedName = await page.locator("#rdd").getAttribute("download");
     const savedArray = await page.evaluate(async () => {
       const link = document.querySelector("#rdd");
