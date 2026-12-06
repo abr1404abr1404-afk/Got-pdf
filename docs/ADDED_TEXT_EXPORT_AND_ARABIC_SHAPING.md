@@ -95,8 +95,8 @@ The prototype checks four independent properties:
 
 1. Each fixture can be laid out into a PDF page without a failed layout result.
 2. The expected Noto Naskh font appears in each page's embedded-font inventory.
-3. Reopened PDF text extraction matches the fixture's normalized logical
-   Unicode text, including Arabic and mixed Latin/numeric runs.
+3. Reopened PDF text extraction is compared with the fixture's normalized
+   logical Unicode text, and any mismatch remains an explicit blocking gate.
 4. The generated PDF reopens and rasterizes with the expected page count.
 
 This is a deliberately narrow feasibility probe, not production approval.
@@ -106,3 +106,21 @@ fonts or weights, or cover rotated overlays and fallback fonts. A passing
 prototype is evidence for this one PyMuPDF/Story/font combination only; it
 does not enable vector export and does not establish source-paragraph editing.
 The browser Canvas/PNG route remains the production compatibility path.
+
+
+### Prototype finding: visual shaping is not enough
+
+A local run of the prototype produced rendered pages and embedded the Noto
+Naskh font, but the extracted text did **not** preserve the original logical
+Unicode sequence consistently. Examples included Arabic presentation-form
+characters, unexpected glyph-code values around lam-alef forms, and reordered
+or split mixed-direction runs. The test therefore records and explicitly
+expects this known extraction gap rather than treating it as a passing vector
+text milestone.
+
+This is a substantive blocker: a PDF that looks shaped but cannot reliably
+round-trip its logical Unicode text is not acceptable as searchable/selectable
+vector text. The Story route remains an experimental renderer candidate only.
+The next investigation must establish a correct glyph-to-Unicode mapping /
+ToUnicode strategy or use a writer that preserves logical text, then validate
+the same reopened-PDF fixtures. No production export switch is approved.
