@@ -52,8 +52,10 @@ test("reports cross-engine match coverage and unmatched browser text", () => {
   assert.deepEqual(summary.matching, {
     browserTextObjects: 3,
     matchedTextObjects: 1,
+    reportedMatchedTextObjects: 1,
     unmatchedBrowserTextObjects: 2,
     reportedUnmatchedObjects: 2,
+    inconsistentCounts: false,
     percent: 33.3
   });
 });
