@@ -10,7 +10,6 @@ from dataclasses import replace
 import math
 import re
 import unicodedata
-from typing import Iterable
 
 from document_model import DocumentObject, DocumentSnapshot, Rect
 
@@ -33,6 +32,9 @@ def _center_distance(a: Rect, b: Rect) -> float:
     ax, ay = (a.x0 + a.x1) / 2, (a.y0 + a.y1) / 2
     bx, by = (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2
     return math.hypot(ax - bx, ay - by)
+
+
+MAX_MATCH_COMPARISONS = 250_000
 
 
 def _validate_compatible(primary: DocumentSnapshot, secondary: DocumentSnapshot) -> None:
@@ -76,19 +78,31 @@ def reconcile_document_snapshots(
     primary_text = [obj for obj in primary.objects if obj.kind == "text" and _normalized_text(obj.text)]
     secondary_text = [obj for obj in secondary.objects if obj.kind == "text" and _normalized_text(obj.text)]
     candidates: list[tuple[float, float, int, int]] = []
+    primary_by_key: dict[tuple[str, str], list[tuple[int, DocumentObject]]] = {}
+    secondary_by_key: dict[tuple[str, str], list[tuple[int, DocumentObject]]] = {}
+    for index, item in enumerate(primary_text):
+        primary_by_key.setdefault((item.page_id, _normalized_text(item.text)), []).append((index, item))
+    for index, item in enumerate(secondary_text):
+        secondary_by_key.setdefault((item.page_id, _normalized_text(item.text)), []).append((index, item))
 
-    for secondary_index, right in enumerate(secondary_text):
-        right_text = _normalized_text(right.text)
-        for primary_index, left in enumerate(primary_text):
-            if left.page_id != right.page_id or _normalized_text(left.text) != right_text:
-                continue
-            iou = _intersection_over_union(left.bounds, right.bounds)
-            distance = _center_distance(left.bounds, right.bounds)
-            scale = max(1.0, left.bounds.height, right.bounds.height)
-            if iou >= minimum_iou or distance <= scale * maximum_center_distance_factor:
-                # Higher IoU wins; near-identical centers break low-overlap ties.
-                score = iou + max(0.0, 1.0 - distance / (scale * 2)) * 0.05
-                candidates.append((score, distance, primary_index, secondary_index))
+    # Repeated identical strings can otherwise create a quadratic candidate
+    # explosion. Treat oversized duplicate buckets as ambiguous, not as a guess.
+    comparisons = 0
+    for key, right_items in secondary_by_key.items():
+        left_items = primary_by_key.get(key, ())
+        bucket_cost = len(left_items) * len(right_items)
+        if comparisons + bucket_cost > MAX_MATCH_COMPARISONS:
+            continue
+        comparisons += bucket_cost
+        for secondary_index, right in right_items:
+            for primary_index, left in left_items:
+                iou = _intersection_over_union(left.bounds, right.bounds)
+                distance = _center_distance(left.bounds, right.bounds)
+                scale = max(1.0, left.bounds.height, right.bounds.height)
+                if iou >= minimum_iou or distance <= scale * maximum_center_distance_factor:
+                    # Higher IoU wins; near-identical centers break low-overlap ties.
+                    score = iou + max(0.0, 1.0 - distance / (scale * 2)) * 0.05
+                    candidates.append((score, distance, primary_index, secondary_index))
 
     candidates.sort(key=lambda row: (-row[0], row[1], row[2], row[3]))
     used_primary: set[int] = set()
@@ -163,4 +177,4 @@ def reconcile_document_snapshots(
     )
 
 
-__all__ = ["reconcile_document_snapshots"]
+__all__ = ["reconcile_document_snapshots", "MAX_MATCH_COMPARISONS"]
