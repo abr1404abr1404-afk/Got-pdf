@@ -23,6 +23,20 @@ def _logical_normalize(value):
     return re.sub(r"\s+", " ", value).strip()
 
 
+def _extraction_issue_codes(extracted, expected):
+    """Classify observable extraction defects without altering source text."""
+    issues = []
+    if any(0xFB50 <= ord(char) <= 0xFDFF or 0xFE70 <= ord(char) <= 0xFEFF for char in extracted):
+        issues.append("arabic_presentation_forms")
+    if any(ord(char) < 0x20 and char not in "\\n\\r\\t" for char in extracted):
+        issues.append("unexpected_control_characters")
+    if "\\ufffd" in extracted:
+        issues.append("replacement_character")
+    if _logical_normalize(extracted) != _logical_normalize(expected):
+        issues.append("logical_unicode_mismatch")
+    return issues
+
+
 def _build_experimental_pdf(cases):
     if not hasattr(pymupdf.Page, "insert_htmlbox"):
         raise RuntimeError("This PyMuPDF build does not expose Page.insert_htmlbox().")
@@ -61,12 +75,14 @@ def _build_experimental_pdf(cases):
             )
             if spare_height < 0:
                 raise AssertionError(f"Story layout failed for fixture {case['id']}")
+            extracted = page.get_text("text", sort=False)
             diagnostics.append({
                 "id": case["id"],
                 "spare_height": spare_height,
                 "scale": scale,
-                "extracted": page.get_text("text", sort=False),
-                "logical_text_matches": _logical_normalize(page.get_text("text", sort=False)) == _logical_normalize(case["expected_logical_text"]),
+                "extracted": extracted,
+                "logical_text_matches": _logical_normalize(extracted) == _logical_normalize(case["expected_logical_text"]),
+                "extraction_issue_codes": _extraction_issue_codes(extracted, case["expected_logical_text"]),
                 "fonts": page.get_fonts(full=True),
                 "rendered_area": page.get_pixmap(matrix=pymupdf.Matrix(1, 1), alpha=False).width,
             })
@@ -111,6 +127,24 @@ class ArabicShapingPrototypeTests(unittest.TestCase):
             mismatches,
             "Extraction behavior changed; reassess this gate before approving vector export.",
         )
+
+    def test_known_extraction_defects_are_characterized(self):
+        # Keep the release blocker specific: this is not merely whitespace or
+        # line-break normalization. Story currently exposes shaped presentation
+        # forms and, in affected runs, non-whitespace control-code artifacts.
+        issue_codes = {
+            issue
+            for item in self.diagnostics
+            for issue in item["extraction_issue_codes"]
+        }
+        self.assertIn("arabic_presentation_forms", issue_codes)
+        self.assertIn("unexpected_control_characters", issue_codes)
+        self.assertIn("logical_unicode_mismatch", issue_codes)
+
+        by_id = {item["id"]: item for item in self.diagnostics}
+        self.assertFalse(by_id["arabic-joining"]["logical_text_matches"])
+        self.assertFalse(by_id["arabic-diacritics"]["logical_text_matches"])
+        self.assertFalse(by_id["lam-alef-forms"]["logical_text_matches"])
 
     def test_generated_pdf_reopens_and_renders_with_all_pages(self):
         with pymupdf.open(stream=self.pdf_bytes, filetype="pdf") as reopened:
