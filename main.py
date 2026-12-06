@@ -52,6 +52,7 @@ from ocr_engine_selection import select_ocr_candidate, engine_capability_report
 from optional_ocr_workers import run_optional_ocr_worker
 from ocr_region_fusion import fuse_ocr_regions
 from pdf_engine_planner import build_operation_plan
+from pymupdf_adapter import inspect_pdf_to_snapshot
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
@@ -2119,6 +2120,25 @@ def _tesseract_languages() -> list[str]:
         return sorted(pytesseract.get_languages(config=""))
     except Exception:
         return []
+
+
+@app.post("/api/pdf/document/inspect")
+async def inspect_pdf_document(file: UploadFile = File(...)):
+    """Create a read-only canonical document snapshot from a PDF upload."""
+    limit_bytes = MAX_UPLOAD_MB * 1024 * 1024
+    raw = await file.read(limit_bytes + 1)
+    await file.close()
+    if len(raw) > limit_bytes:
+        raise HTTPException(413, f"PDF exceeds the {MAX_UPLOAD_MB} MB upload limit.")
+    if not raw.startswith(b"%PDF-"):
+        raise HTTPException(400, "The uploaded file does not have a PDF header.")
+    try:
+        snapshot = await run_in_threadpool(
+            inspect_pdf_to_snapshot, raw, max_pages=MAX_PDF_PAGES
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return snapshot.to_dict()
 
 
 @app.post("/api/pdf/operations/plan")
