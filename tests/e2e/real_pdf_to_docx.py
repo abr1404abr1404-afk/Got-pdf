@@ -159,7 +159,12 @@ def docx_structure_metrics(data: bytes, reference: str) -> dict:
         elif isinstance(child, CT_Tbl):
             table = Table(child, document)
             for row in table.rows:
-                bidi_visual = table._tbl.tblPr.find(qn("w:bidiVisual")) is not None
+                bidi_element = table._tbl.tblPr.find(qn("w:bidiVisual"))
+                bidi_value = (
+                    bidi_element.get(qn("w:val"), "1").strip().lower()
+                    if bidi_element is not None else "0"
+                )
+                bidi_visual = bidi_element is not None and bidi_value not in {"0", "false", "off"}
                 cells = reversed(row.cells) if bidi_visual else row.cells
                 for cell in cells:
                     for paragraph in cell.paragraphs:
