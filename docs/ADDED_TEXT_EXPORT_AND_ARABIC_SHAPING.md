@@ -64,3 +64,20 @@ This remains a separate, later milestone. It requires reconstructing source text
 ## Current decision
 
 **No new shaping engine or font dependency is added in this change.** The current raster path remains the reliable compatibility behavior while the vector-text prototype is evaluated independently. The next implementation milestone is the isolated shaping/font prototype plus a reproducible Arabic/mixed-script fixture set; it is not a blind change to the production writer.
+
+
+## Reproducible logical-text fixture corpus
+
+The first isolated-prototype prerequisite is now checked into
+[`tests/fixtures/arabic-shaping-cases.json`](../tests/fixtures/arabic-shaping-cases.json).
+It contains stable cases for Arabic joining, combining marks, lam-alef forms,
+mixed Arabic/Latin runs, both digit systems, paired punctuation, multiline
+layout, long-line wrapping, and font fallback. The accompanying
+`tests/test_arabic_shaping_fixtures.py` checks manifest integrity, unique case
+IDs, exact logical-text preservation, and feature coverage.
+
+**Scope limit:** these tests validate only the fixture data. They do not test
+glyph shaping, visual correctness, PDF font embedding, text extraction, or
+vector export. Those require a renderer/writer prototype and independent
+PDF reopen checks; passing this manifest test must not be described as passing
+the Arabic shaping milestone.
