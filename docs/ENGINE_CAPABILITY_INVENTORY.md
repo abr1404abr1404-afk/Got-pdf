@@ -248,7 +248,7 @@ The feature branch now contains `document_model.py`, an engine-neutral, read-onl
 - Immutable page/object/snapshot records with revision number, schema version, source SHA-256, confidence and editability flags.
 - Validation for malformed identifiers, geometry, page indexes, duplicate IDs, engine provenance and confidence values.
 
-This is a model contract only: it does not parse, edit, or serialize PDF bytes. No engine adapter has been connected to it yet. Both Docker images include the module so subsequent API integration can import it consistently.
+The model contract itself does not parse, edit, or serialize PDF bytes. It is now consumed by a read-only PyMuPDF API adapter and a separate browser-side PDF.js text adapter. Both Docker images include the Python model and PyMuPDF adapter; the PDF.js bridge remains a browser asset.
 
 
 ## 10. First connected engine adapter
@@ -262,3 +262,17 @@ The feature branch now includes `pymupdf_adapter.py` and `POST /api/pdf/document
 - Tests generate PDFs in memory and cover extraction, stable IDs, malformed uploads, encryption and page limits.
 
 This is the first real parser connected to the shared model, not yet a multi-engine editing transaction. OCR regions and PDF.js cross-reference adapters remain to be added. The current PyMuPDF import marks all source objects read-only until an operation-specific writer can prove it preserves the original object semantics. Native paragraph rewriting is still not implemented.
+
+
+## 11. Browser-side PDF.js text adapter (PR #41 prototype)
+
+The feature branch adds `pdfjs-document-adapter.js`, loaded after the existing PDF.js 3.11.174 runtime.
+
+- Exposes `window.AlFaqiPdfJsAdapter.inspect(pdfBytes, pdfjsLib)` to create a canonical-schema snapshot of positioned PDF.js text runs.
+- Converts PDF.js text matrices through a scale-1, rotation-0 viewport into unrotated CropBox coordinates with a top-left origin; page rotation and original view-box coordinates remain metadata.
+- Uses the same deterministic UUIDv5 document/page identity scheme as the PyMuPDF adapter, and the model's SHA-256-based object-ID construction for engine-specific source objects.
+- Preserves text direction, font name/size, transform, line-end marker and PDF.js source index as provenance.
+- The bridge is read-only: imported text objects have `editable=false`; geometry is explicitly marked as a text-run approximation, not a glyph-accurate editable paragraph.
+- The adapter does not change the existing PDF opening/rendering path and is not yet invoked automatically by the editor. It is an independently testable bridge for subsequent reconciliation work.
+
+Automated Node tests cover affine matrix composition, non-zero CropBox offsets, RTL text metadata, rotated-page metadata, read-only flags, byte immutability and invalid input. The next step is cross-engine reconciliation against PyMuPDF snapshots using text, geometry and source fingerprints before any editing writer is enabled.
