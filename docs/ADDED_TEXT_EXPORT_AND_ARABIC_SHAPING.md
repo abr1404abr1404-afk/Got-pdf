@@ -146,3 +146,21 @@ for the same Arabic/mixed-script cases? Even a passing result is only a
 reference point; it does not justify adopting LibreOffice as a heavyweight
 runtime dependency, and it does not replace PDF.js rendering, search/selection,
 latency, memory, or licensing evaluation.
+
+
+### LibreOffice probe finding
+
+The first CI run of the LibreOffice probe produced a PDF and rendered all fixture
+pages, but PyMuPDF text extraction diverged from the expected logical strings
+in seven of the nine cases. The observed gaps include combining-mark duplication
+or reordering, split/reordered mixed Arabic-Latin and numeric runs, and altered
+multiline reading order. The test now characterizes those known mismatches
+instead of failing the entire CI suite or incorrectly treating the writer as
+Unicode-safe.
+
+This result is specifically a **PyMuPDF extraction comparison**. It does not
+by itself prove that the PDF's ToUnicode CMaps are invalid: a separate extractor
+such as PDF.js or Poppler must be compared before attributing the defect to the
+writer rather than extraction-order reconstruction. LibreOffice is therefore
+not accepted as a production writer; the next probe should compare at least two
+independent PDF text extractors and inspect the generated PDF's font/CMap data.
