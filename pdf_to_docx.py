@@ -614,20 +614,31 @@ def _docx_tables(document) -> list:
 
 
 def _docx_text_parts(document) -> list[str]:
-    """Collect text recursively without double-counting merged cells or nested tables."""
-    parts = [paragraph.text for paragraph in document.paragraphs]
+    """Collect Word text in document order, including nested tables exactly once."""
+    from docx.oxml.ns import qn
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+
+    parts = []
     seen_cells = set()
 
     def visit(container):
-        for table in getattr(container, "tables", []):
-            for row in table.rows:
-                for cell in row.cells:
-                    cell_xml = cell._tc
-                    if cell_xml in seen_cells:
-                        continue
-                    seen_cells.add(cell_xml)
-                    parts.extend(paragraph.text for paragraph in cell.paragraphs)
-                    visit(cell)
+        # Document body and table cells both expose ordered XML children. Walking
+        # those children preserves paragraph/table interleaving, unlike the
+        # separate .paragraphs and .tables collections.
+        parent = container._tc if hasattr(container, "_tc") else container.element.body
+        for child in parent.iterchildren():
+            if child.tag == qn("w:p"):
+                parts.append(Paragraph(child, container).text)
+            elif child.tag == qn("w:tbl"):
+                table = Table(child, container)
+                for row in table.rows:
+                    for cell in row.cells:
+                        cell_xml = cell._tc
+                        if cell_xml in seen_cells:
+                            continue
+                        seen_cells.add(cell_xml)
+                        visit(cell)
 
     visit(document)
     return parts
