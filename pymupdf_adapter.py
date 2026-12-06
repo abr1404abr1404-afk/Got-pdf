@@ -296,6 +296,10 @@ def inspect_pdf_to_snapshot(pdf_bytes: bytes, *, max_pages: int = 500) -> Docume
                 rect = link.get("from")
                 if rect is None:
                     continue
+                # PyMuPDF returns link rectangles in rotated display coordinates;
+                # map them back before storing the canonical unrotated page geometry.
+                if page.rotation:
+                    rect = rect * page.derotation_matrix
                 x0, y0, x1, y1 = (
                     float(rect.x0) - float(crop.x0),
                     float(rect.y0) - float(crop.y0),
