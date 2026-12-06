@@ -236,3 +236,16 @@ The requirement is not that every engine rewrite the PDF bytes in sequence. That
 ## 11. Acceptance criteria for the first code milestone
 
 The first runtime milestone should be a **read-only operation planner** that can inspect a PDF and explain which existing/future adapters would be used for a requested task, why they are selected, which objects are at risk, and what validation is required. It must not modify the PDF. Its tests should cover capability selection, coordinate-space declarations, missing adapters, unsupported objects, stale fingerprints and deterministic plan output.
+
+
+## 9. Canonical multi-engine document model (PR #41 implementation)
+
+The feature branch now contains `document_model.py`, an engine-neutral, read-only data contract:
+
+- Stable document/page/object identifiers, including deterministic object identity derived from document, page, engine source reference and source fingerprint.
+- Canonical geometry in PDF points using an unrotated CropBox space with top-left origin; page rotation is kept as separate metadata so adapters must convert coordinates explicitly.
+- One logical object can retain provenance references from multiple engines (for example, PyMuPDF extraction and PDF.js text-layer geometry).
+- Immutable page/object/snapshot records with revision number, schema version, source SHA-256, confidence and editability flags.
+- Validation for malformed identifiers, geometry, page indexes, duplicate IDs, engine provenance and confidence values.
+
+This is a model contract only: it does not parse, edit, or serialize PDF bytes. No engine adapter has been connected to it yet. Both Docker images include the module so subsequent API integration can import it consistently.
