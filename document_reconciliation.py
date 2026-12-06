@@ -104,6 +104,39 @@ def reconcile_document_snapshots(
                     score = iou + max(0.0, 1.0 - distance / (scale * 2)) * 0.05
                     candidates.append((score, distance, primary_index, secondary_index))
 
+    # Keep only the two strongest alternatives for each endpoint. This
+    # preserves the near-tie ambiguity rule without rescanning the entire
+    # candidate graph for every edge (which was quadratic in candidate count).
+    best_for_secondary: dict[int, list[tuple[float, int]]] = {}
+    best_for_primary: dict[int, list[tuple[float, int]]] = {}
+
+    def keep_best_two(
+        table: dict[int, list[tuple[float, int]]],
+        key: int,
+        other_index: int,
+        score: float,
+    ) -> None:
+        entries = table.setdefault(key, [])
+        entries.append((score, other_index))
+        entries.sort(key=lambda row: (-row[0], row[1]))
+        del entries[2:]
+
+    for score, _distance, primary_index, secondary_index in candidates:
+        keep_best_two(best_for_secondary, secondary_index, primary_index, score)
+        keep_best_two(best_for_primary, primary_index, secondary_index, score)
+
+    def has_near_alternative(
+        table: dict[int, list[tuple[float, int]]],
+        key: int,
+        selected_other: int,
+        score: float,
+    ) -> bool:
+        best = table.get(key, [])
+        alternative = best[0] if best and best[0][1] != selected_other else (
+            best[1] if len(best) > 1 else None
+        )
+        return alternative is not None and alternative[0] >= score - 0.05
+
     candidates.sort(key=lambda row: (-row[0], row[1], row[2], row[3]))
     used_primary: set[int] = set()
     used_secondary: set[int] = set()
@@ -113,26 +146,24 @@ def reconcile_document_snapshots(
         if primary_index in used_primary or secondary_index in used_secondary:
             continue
         # Refuse a near-tie: duplicate words/lines must not be merged by guesswork.
-        alternatives = [
-            item for item in candidates
-            if item[3] == secondary_index and item[2] != primary_index and item[0] >= score - 0.05
-        ]
-        reverse_alternatives = [
-            item for item in candidates
-            if item[2] == primary_index and item[3] != secondary_index and item[0] >= score - 0.05
-        ]
-        if alternatives or reverse_alternatives:
+        if (
+            has_near_alternative(best_for_secondary, secondary_index, primary_index, score)
+            or has_near_alternative(best_for_primary, primary_index, secondary_index, score)
+        ):
             continue
         matches[primary_index] = secondary_index
         used_primary.add(primary_index)
         used_secondary.add(secondary_index)
 
+    primary_text_index_by_id = {
+        item.object_id: index for index, item in enumerate(primary_text)
+    }
     merged: list[DocumentObject] = []
     for index, item in enumerate(primary.objects):
         if item.kind != "text":
             merged.append(item)
             continue
-        primary_index = next((i for i, candidate in enumerate(primary_text) if candidate.object_id == item.object_id), None)
+        primary_index = primary_text_index_by_id.get(item.object_id)
         if primary_index is None or primary_index not in matches:
             merged.append(item)
             continue

@@ -85,6 +85,22 @@ class DocumentReconciliationTests(unittest.TestCase):
         self.assertEqual(result.metadata["reconciliation"]["matched_text_objects"], 0)
         self.assertEqual(len(result.objects), 1002)
 
+    def test_dense_candidate_graph_keeps_ambiguous_matches_without_quadratic_scans(self):
+        primary = [
+            make_object("pymupdf", f"span:{index}", "متكرر", (10, 10, 50, 25), index)
+            for index in range(80)
+        ]
+        secondary = [
+            make_object("pdfjs", f"text:{index}", "متكرر", (10, 10, 50, 25), index + 1000)
+            for index in range(80)
+        ]
+        result = reconcile_document_snapshots(
+            make_snapshot("pymupdf", primary),
+            make_snapshot("pdfjs", secondary),
+        )
+        self.assertEqual(result.metadata["reconciliation"]["matched_text_objects"], 0)
+        self.assertEqual(len(result.objects), 160)
+
     def test_api_mode_can_exclude_unmatched_secondary_objects(self):
         primary = make_object("pymupdf", "span:1", "الأصل", (10, 10, 50, 25))
         unmatched = make_object("pdfjs", "text:2", "غير مطابق", (10, 40, 50, 55), 2)
