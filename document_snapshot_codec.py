@@ -30,7 +30,7 @@ def snapshot_from_browser_dict(
         raise ValueError("Browser snapshot must be a JSON object.")
     try:
         encoded_size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:
         raise ValueError("Browser snapshot contains unsupported JSON values.") from exc
     if encoded_size > MAX_BROWSER_SNAPSHOT_BYTES:
         raise ValueError("Browser snapshot exceeds the 5 MB inspection limit.")
