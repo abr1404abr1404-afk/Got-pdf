@@ -163,6 +163,23 @@ class PdfToDocxTests(unittest.TestCase):
         self.assertEqual(report["text_precision_percent"], 100.0)
 
 
+    def test_docx_text_parts_respect_explicit_ltr_table_direction(self):
+        from docx.oxml import OxmlElement
+        from docx.oxml.ns import qn
+
+        document = Document()
+        table = document.add_table(rows=1, cols=2)
+        table.cell(0, 0).text = "left column"
+        table.cell(0, 1).text = "right column"
+        bidi = OxmlElement("w:bidiVisual")
+        bidi.set(qn("w:val"), "0")
+        table._tbl.tblPr.append(bidi)
+
+        self.assertEqual(
+            [part for part in _docx_text_parts(document) if part.strip()],
+            ["left column", "right column"],
+        )
+
     def test_docx_text_parts_follow_rtl_visual_table_cell_order(self):
         from docx.oxml import OxmlElement
         from docx.oxml.ns import qn
