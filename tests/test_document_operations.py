@@ -295,9 +295,10 @@ class DocumentOperationTests(unittest.TestCase):
             OperationTransaction.from_dict(payload)
 
     def test_transaction_decoder_rejects_imported_objects(self):
+        imported_ref = EngineObjectRef("pymupdf", "page:0/span:imported", "c" * 64)
         imported = DocumentObject(
             object_id=str(uuid4()), page_id=self.page_id, kind="text",
-            bounds=Rect(20, 20, 100, 40), source_refs=(self.import_ref,),
+            bounds=Rect(20, 20, 100, 40), source_refs=(imported_ref,),
             text="Original PDF text", editable=True, metadata={"origin": USER_OBJECT_ORIGIN},
         )
         payload = self.transaction(0, DocumentOperation.add_object(imported)).to_dict()
