@@ -19,6 +19,8 @@ USER_OBJECT_ORIGIN = "alfalqi_user"
 SUPPORTED_ACTIONS = {"add", "move", "resize", "rotate", "delete"}
 MAX_TRANSACTION_OPERATIONS = 100
 DEFAULT_HISTORY_LIMIT = 100
+MAX_HISTORY_ENTRIES = 100
+SUPPORTED_USER_OBJECT_KINDS = frozenset({"text", "image", "path", "annotation"})
 
 
 class RevisionConflictError(ValueError):
@@ -37,7 +39,12 @@ def _valid_uuid(value: str, field_name: str) -> str:
 
 
 def _finite(value: float, field_name: str) -> float:
-    number = float(value)
+    if isinstance(value, bool):
+        raise ValueError(f"{field_name} must be finite.")
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"{field_name} must be finite.") from exc
     if not math.isfinite(number):
         raise ValueError(f"{field_name} must be finite.")
     return number
@@ -198,6 +205,7 @@ def _require_user_object(item: DocumentObject) -> None:
     if (
         item.editable is not True
         or item.source_refs
+        or item.kind not in SUPPORTED_USER_OBJECT_KINDS
         or item.metadata.get("origin") != USER_OBJECT_ORIGIN
     ):
         raise ReadOnlyObjectError(
@@ -205,11 +213,43 @@ def _require_user_object(item: DocumentObject) -> None:
         )
 
 
-def _validate_page_bounds(snapshot: DocumentSnapshot, item: DocumentObject, bounds: Rect) -> None:
+def _object_rotation(item: DocumentObject) -> float:
+    transform = item.metadata.get("alfalqi_transform", {})
+    if not isinstance(transform, Mapping):
+        raise ValueError("alfalqi_transform metadata must be an object.")
+    return _finite(transform.get("rotation_degrees", 0.0), "rotation_degrees") % 360.0
+
+
+def _validate_page_bounds(
+    snapshot: DocumentSnapshot,
+    item: DocumentObject,
+    bounds: Rect,
+    *,
+    rotation_degrees: float | None = None,
+) -> None:
     page = snapshot.page(item.page_id)
     page_rect = Rect(0.0, 0.0, page.width, page.height)
-    if bounds.width <= 0 or bounds.height <= 0 or not page_rect.contains(bounds):
-        raise ValueError("Object bounds must have positive dimensions and remain inside the page.")
+    if not isinstance(bounds, Rect):
+        raise ValueError("Object bounds must be a Rect.")
+    if bounds.width < 0.25 or bounds.height < 0.25:
+        raise ValueError("Object bounds must be at least 0.25 PDF points in each dimension.")
+    angle = _object_rotation(item) if rotation_degrees is None else _finite(
+        rotation_degrees, "rotation_degrees"
+    ) % 360.0
+    radians = math.radians(angle)
+    cosine, sine = abs(math.cos(radians)), abs(math.sin(radians))
+    rotated_width = bounds.width * cosine + bounds.height * sine
+    rotated_height = bounds.width * sine + bounds.height * cosine
+    center_x = (bounds.x0 + bounds.x1) / 2.0
+    center_y = (bounds.y0 + bounds.y1) / 2.0
+    rotated_bounds = Rect(
+        center_x - rotated_width / 2.0,
+        center_y - rotated_height / 2.0,
+        center_x + rotated_width / 2.0,
+        center_y + rotated_height / 2.0,
+    )
+    if not page_rect.contains(rotated_bounds, tolerance=1e-5):
+        raise ValueError("Object bounds, including rotation, must remain inside the page.")
 
 
 def _apply_one(
@@ -257,6 +297,7 @@ def _apply_one(
         if angle is None:  # Defensive: validated by DocumentOperation.
             raise ValueError("rotate operation is missing rotation_degrees.")
         normalized = ((angle + 180.0) % 360.0) - 180.0
+        _validate_page_bounds(snapshot, item, item.bounds, rotation_degrees=normalized)
         metadata = dict(item.metadata)
         existing_transform = metadata.get("alfalqi_transform", {})
         if not isinstance(existing_transform, Mapping):
@@ -283,8 +324,12 @@ class DocumentOperationHistory:
     ) -> None:
         if not isinstance(snapshot, DocumentSnapshot):
             raise TypeError("snapshot must be a DocumentSnapshot.")
-        if not isinstance(max_history, int) or isinstance(max_history, bool) or max_history < 1:
-            raise ValueError("max_history must be a positive integer.")
+        if (
+            not isinstance(max_history, int)
+            or isinstance(max_history, bool)
+            or not 1 <= max_history <= MAX_HISTORY_ENTRIES
+        ):
+            raise ValueError("max_history must be between 1 and 100.")
         self._snapshot = snapshot
         self._max_history = max_history
         self._undo: list[_HistoryEntry] = []
@@ -376,6 +421,8 @@ __all__ = [
     "SUPPORTED_ACTIONS",
     "MAX_TRANSACTION_OPERATIONS",
     "DEFAULT_HISTORY_LIMIT",
+    "MAX_HISTORY_ENTRIES",
+    "SUPPORTED_USER_OBJECT_KINDS",
     "RevisionConflictError",
     "ReadOnlyObjectError",
     "DocumentOperation",

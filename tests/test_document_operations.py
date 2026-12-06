@@ -8,6 +8,7 @@ from document_operations import (
     DocumentOperation,
     DocumentOperationHistory,
     MAX_TRANSACTION_OPERATIONS,
+    MAX_HISTORY_ENTRIES,
     OperationTransaction,
     ReadOnlyObjectError,
     RevisionConflictError,
@@ -238,6 +239,38 @@ class DocumentOperationTests(unittest.TestCase):
         self.assertTrue(journal.can_undo is False)
         self.assertTrue(journal.can_redo)
 
+
+    def test_rotated_extent_must_remain_inside_page(self):
+        item = self.user_object(bounds=Rect(550, 100, 590, 180))
+        self.history.apply(self.transaction(0, DocumentOperation.add_object(item)))
+        before = self.history.snapshot
+        with self.assertRaisesRegex(ValueError, "including rotation"):
+            self.history.apply(self.transaction(1, DocumentOperation.rotate_object(item.object_id, 90)))
+        self.assertIs(self.history.snapshot, before)
+        self.assertEqual(self.history.snapshot.revision, 1)
+
+    def test_move_checks_current_rotated_extent(self):
+        item = self.user_object(bounds=Rect(480, 100, 520, 180))
+        self.history.apply(self.transaction(0, DocumentOperation.add_object(item)))
+        self.history.apply(self.transaction(1, DocumentOperation.rotate_object(item.object_id, 90)))
+        before = self.history.snapshot
+        with self.assertRaisesRegex(ValueError, "including rotation"):
+            self.history.apply(self.transaction(2, DocumentOperation.move_object(item.object_id, Rect(550, 100, 590, 180))))
+        self.assertIs(self.history.snapshot, before)
+
+    def test_boolean_rotation_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "finite"):
+            DocumentOperation.rotate_object(str(uuid4()), True)
+
+    def test_non_overlay_kinds_are_read_only(self):
+        item = self.user_object(kind="form_field")
+        with self.assertRaises(ReadOnlyObjectError):
+            self.history.apply(self.transaction(0, DocumentOperation.add_object(item)))
+        self.assertEqual(self.history.snapshot.objects, ())
+
+    def test_history_limit_has_a_hard_upper_bound(self):
+        with self.assertRaisesRegex(ValueError, "between 1 and"):
+            DocumentOperationHistory(self.snapshot, max_history=MAX_HISTORY_ENTRIES + 1)
 
 if __name__ == "__main__":
     unittest.main()
