@@ -172,3 +172,21 @@ generated page. Its per-fixture mismatch summary is reported separately from
 PyMuPDF so we can distinguish writer-level mapping problems from one
 extractor's reading-order reconstruction. Neither extractor's output is assumed
 to be authoritative without agreement and visual checks.
+
+
+### Latest Poppler result and next diagnostic
+
+On CI head `8b8012a41ad427a1dd6d801ce50c4f1d296915ac`, Poppler's
+`pdftotext` output differed from the expected logical text in **all nine
+fixtures**. This is a stronger warning than the earlier PyMuPDF-only result,
+but it still does not prove that the PDF's ToUnicode maps are invalid: the
+fixture comparison also includes bidi ordering, whitespace, and line-break
+normalization, and neither extractor is a specification oracle.
+
+The follow-up test change records, for every fixture, the expected text and
+both PyMuPDF and Poppler extracted strings alongside separate match flags.
+The next investigation is to compare these outputs with PDF.js text extraction
+and inspect the actual font dictionaries/ToUnicode CMaps before deciding
+whether the defect is in the writer, the extractors, or the fixture's reading
+order. Until that investigation passes, neither LibreOffice nor PyMuPDF Story
+is approved as a production vector-text writer.
