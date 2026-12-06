@@ -97,3 +97,29 @@ test("does not mislabel vector-only pages or image-plus-vector pages as blank sc
   assert.equal(summary.pages[0].contentType, "graphics_only");
   assert.equal(summary.pages[1].contentType, "graphics_only");
 });
+
+
+test("caps inconsistent server match counts and exposes an integrity warning", () => {
+  const snapshot = makeSnapshot();
+  snapshot.metadata.reconciliation = {
+    matched_text_objects: 9,
+    unmatched_secondary_objects: 1
+  };
+  const summary = report.summarizeInspection(snapshot, 3);
+  assert.equal(summary.matching.matchedTextObjects, 3);
+  assert.equal(summary.matching.reportedMatchedTextObjects, 9);
+  assert.equal(summary.matching.percent, 100);
+  assert.equal(summary.matching.inconsistentCounts, true);
+  assert.equal(summary.matching.unmatchedBrowserTextObjects, 0);
+});
+
+test("flags internally inconsistent reconciliation totals even when percentage is bounded", () => {
+  const snapshot = makeSnapshot();
+  snapshot.metadata.reconciliation = {
+    matched_text_objects: 1,
+    unmatched_secondary_objects: 5
+  };
+  const summary = report.summarizeInspection(snapshot, 3);
+  assert.equal(summary.matching.percent, 33.3);
+  assert.equal(summary.matching.inconsistentCounts, true);
+});
