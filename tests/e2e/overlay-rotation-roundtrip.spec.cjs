@@ -39,7 +39,8 @@ const path = require("node:path");
       });
       const bytes = await pdf.save();
 
-      const reopened = await pdfjsLib.getDocument({ data: bytes }).promise;
+      // PDF.js transfers its input buffer to the worker; give it a copy so the original remains serializable.
+      const reopened = await pdfjsLib.getDocument({ data: new Uint8Array(bytes) }).promise;
       if (reopened.numPages !== 1) throw new Error("PDF.js reopened an unexpected page count.");
       const reopenedPage = await reopened.getPage(1);
       const viewport = reopenedPage.getViewport({ scale: 2 });
