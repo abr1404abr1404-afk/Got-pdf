@@ -92,7 +92,7 @@
   }
 
   async function stableObjectId(documentId, pageId, engine, sourceId, fingerprint) {
-    const value = [documentId, pageId, engine, sourceId, fingerprint].join("\\0");
+    const value = [documentId, pageId, engine, sourceId, fingerprint].join("\0");
     return uuidFromHex(await sha256Hex(new TextEncoder().encode(value)));
   }
 
