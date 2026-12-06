@@ -276,3 +276,16 @@ The feature branch adds `pdfjs-document-adapter.js`, loaded after the existing P
 - The adapter does not change the existing PDF opening/rendering path and is not yet invoked automatically by the editor. It is an independently testable bridge for subsequent reconciliation work.
 
 Automated Node tests cover affine matrix composition, non-zero CropBox offsets, RTL text metadata, rotated-page metadata, read-only flags, byte immutability and invalid input. The next step is cross-engine reconciliation against PyMuPDF snapshots using text, geometry and source fingerprints before any editing writer is enabled.
+
+
+## 12. Conservative cross-engine reconciliation prototype
+
+The branch adds `document_reconciliation.py` with `reconcile_document_snapshots(primary, secondary)`.
+
+- Requires matching source SHA-256, canonical document ID, page IDs, page count, page rotation and compatible page dimensions before comparing objects.
+- Merges PDF.js provenance into a PyMuPDF text object only when normalized NFC text matches exactly and the text-run geometry is sufficiently close.
+- Uses one-to-one candidate assignment and refuses near-ties, preserving ambiguous repeated words as separate records instead of guessing.
+- Keeps the primary engine's geometry/text and all source objects read-only; unmatched secondary objects remain in the resulting snapshot.
+- Tests cover Arabic whitespace normalization, provenance merge, duplicate-text ambiguity and different-source rejection.
+
+This is a conservative in-memory reconciliation primitive, not yet an API endpoint or an automatic file-open step. It does not merge arbitrary object kinds, perform fuzzy OCR matching, or authorize any PDF content writer.
