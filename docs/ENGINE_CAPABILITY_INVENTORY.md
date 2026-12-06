@@ -127,7 +127,13 @@ The object inspection documentation and implementation establish the following b
 
 The inspection IDs are request-local and must be refreshed after transformations. This is not yet a persistent semantic object graph. The object inspection documentation should be kept synchronized with the implementation as these operations evolve.
 
-## 5. OCR and document-intelligence inventory
+## 5. Browser added-text export boundary
+
+The browser's current `buildPdf()` writer renders added text overlays through `textPng()` to PNG before embedding them with pdf-lib. This preserves the selected browser font and bidi-rendered appearance, but the overlay is raster artwork rather than selectable/searchable PDF text. It is not native paragraph editing. Do not replace it with pdf-lib standard fonts as a shortcut: the UI offers multiple web fonts and Arabic requires shaping plus bidi processing.
+
+The implementation gate, staged prototype plan and acceptance tests are documented in [Added Text Export and Arabic Shaping](./ADDED_TEXT_EXPORT_AND_ARABIC_SHAPING.md). No new shaping engine or font dependency is approved until rendering, extraction, performance and license checks pass.
+
+## 6. OCR and document-intelligence inventory
 
 | Component | Role | Deployment status |
 |---|---|---|
