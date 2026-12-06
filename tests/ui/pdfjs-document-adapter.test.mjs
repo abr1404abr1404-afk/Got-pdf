@@ -1,9 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { webcrypto } from "node:crypto";
-
-globalThis.crypto = webcrypto;
 const require = createRequire(import.meta.url);
 const adapter = require("../../pdfjs-document-adapter.js");
 
