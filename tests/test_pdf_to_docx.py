@@ -163,6 +163,26 @@ class PdfToDocxTests(unittest.TestCase):
         self.assertEqual(report["text_precision_percent"], 100.0)
 
 
+    def test_docx_text_parts_preserve_paragraph_table_interleaving(self):
+        document = Document()
+        document.add_paragraph("before table")
+        outer = document.add_table(rows=1, cols=1)
+        cell = outer.cell(0, 0)
+        cell.paragraphs[0].text = "inside outer table"
+        nested = cell.add_table(rows=1, cols=1)
+        nested.cell(0, 0).text = "inside nested table"
+        cell.add_paragraph("after nested table")
+        document.add_paragraph("after table")
+
+        parts = [part for part in _docx_text_parts(document) if part.strip()]
+        self.assertEqual(parts, [
+            "before table",
+            "inside outer table",
+            "inside nested table",
+            "after nested table",
+            "after table",
+        ])
+
     def test_quality_report_counts_nested_tables_and_text(self):
         source_doc = pymupdf.open()
         page = source_doc.new_page()
