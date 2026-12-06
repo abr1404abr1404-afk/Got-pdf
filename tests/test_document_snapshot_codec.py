@@ -27,7 +27,7 @@ class BrowserSnapshotCodecTests(unittest.TestCase):
         self.assertEqual(result.objects[0].source_refs[0].engine, "pdfjs")
 
     def test_rejects_invalid_page_limit(self):
-        for limit in (0, -1, MAX_LIMIT := 501, True, 1.5):
+        for limit in (0, -1, 501, True, 1.5):
             with self.subTest(limit=limit):
                 with self.assertRaisesRegex(ValueError, "max_pages"):
                     snapshot_from_browser_dict(payload(), expected_source_sha256=HASH, max_pages=limit)
