@@ -69,12 +69,31 @@
   }
 
   function uuidFromHex(hex) {
-    const s = hex.slice(0, 32).split("");
-    s[12] = "5";
-    s[16] = ((parseInt(s[16], 16) & 3) | 8).toString(16);
-    const value = s.join("");
+    const value = hex.slice(0, 32);
     return value.slice(0, 8) + "-" + value.slice(8, 12) + "-" +
       value.slice(12, 16) + "-" + value.slice(16, 20) + "-" + value.slice(20);
+  }
+
+  const URL_NAMESPACE = new Uint8Array([
+    0x6b,0xa7,0xb8,0x11,0x9d,0xad,0x11,0xd1,
+    0x80,0xb4,0x00,0xc0,0x4f,0xd4,0x30,0xc8
+  ]);
+
+  async function uuid5(name) {
+    const nameBytes = new TextEncoder().encode(name);
+    const input = new Uint8Array(URL_NAMESPACE.length + nameBytes.length);
+    input.set(URL_NAMESPACE, 0);
+    input.set(nameBytes, URL_NAMESPACE.length);
+    const digest = new Uint8Array(await root.crypto.subtle.digest("SHA-1", input));
+    digest[6] = (digest[6] & 0x0f) | 0x50;
+    digest[8] = (digest[8] & 0x3f) | 0x80;
+    const hex = Array.from(digest.slice(0, 16), b => b.toString(16).padStart(2, "0")).join("");
+    return uuidFromHex(hex);
+  }
+
+  async function stableObjectId(documentId, pageId, engine, sourceId, fingerprint) {
+    const value = [documentId, pageId, engine, sourceId, fingerprint].join("\\0");
+    return uuidFromHex(await sha256Hex(new TextEncoder().encode(value)));
   }
 
   async function inspect(pdfBytes, pdfjs) {
@@ -95,7 +114,7 @@
       for (let index = 0; index < pdf.numPages; index++) {
         const page = await pdf.getPage(index + 1);
         const viewport = page.getViewport({ scale: 1, rotation: 0 });
-        const pageId = uuidFromHex(await sha256Hex(new TextEncoder().encode(sourceHash + ":page:" + index)));
+        const pageId = await uuid5("alfqi:" + documentId + ":page:" + index);
         const view = Array.isArray(page.view) ? page.view : [0, 0, viewport.width, viewport.height];
         pages.push({
           page_id: pageId, index: index,
@@ -115,7 +134,7 @@
             sourceHash + ":" + index + ":" + itemIndex + ":" + JSON.stringify(mapped)
           ));
           objects.push({
-            object_id: uuidFromHex(fingerprint), page_id: pageId, kind: "text",
+            object_id: await stableObjectId(documentId, pageId, "pdfjs", "page:" + index + "/text:" + itemIndex, fingerprint), page_id: pageId, kind: "text",
             bounds: mapped.bounds,
             source_refs: [{ engine: "pdfjs", source_id: "page:" + index + "/text:" + itemIndex, fingerprint: fingerprint }],
             text: mapped.text, z_order: textIndex++, editable: false, confidence: null,
@@ -132,7 +151,7 @@
       await pdf.destroy();
     }
     return {
-      schema_version: "1.0", document_id: uuidFromHex(sourceHash),
+      schema_version: "1.0", document_id: await uuid5("alfaqi:pdf:sha256:" + sourceHash),
       revision: 0, source_sha256: sourceHash, pages: pages, objects: objects,
       metadata: { import_engine: "pdfjs", import_mode: "read_only_text_layer", page_count: pages.length, object_count: objects.length }
     };
