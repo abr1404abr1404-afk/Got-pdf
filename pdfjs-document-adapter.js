@@ -106,6 +106,7 @@
       throw new Error("Input does not have a PDF header.");
     }
     const sourceHash = await sha256Hex(bytes);
+    const documentId = await uuid5("alfqi:pdf:sha256:" + sourceHash);
     const loadingTask = pdfjs.getDocument({ data: bytes.slice() });
     const pdf = await loadingTask.promise;
     const pages = [];
@@ -151,7 +152,7 @@
       await pdf.destroy();
     }
     return {
-      schema_version: "1.0", document_id: await uuid5("alfaqi:pdf:sha256:" + sourceHash),
+      schema_version: "1.0", document_id: await documentId,
       revision: 0, source_sha256: sourceHash, pages: pages, objects: objects,
       metadata: { import_engine: "pdfjs", import_mode: "read_only_text_layer", page_count: pages.length, object_count: objects.length }
     };
