@@ -1,0 +1,120 @@
+/* User-facing summary helpers for cross-engine PDF inspection.
+ * Pure reporting logic only: no PDF reads, writes, or mutation.
+ */
+(function (root) {
+  "use strict";
+
+  const KNOWN_KINDS = new Set([
+    "text", "image", "path", "annotation", "form_field", "widget", "link", "group"
+  ]);
+
+  const KIND_LABELS = Object.freeze({
+    text: "مقاطع النص",
+    image: "الصور",
+    path: "العناصر المتجهية",
+    annotation: "التعليقات",
+    form_field: "حقول النماذج",
+    widget: "عناصر النماذج",
+    link: "الروابط",
+    group: "المجموعات",
+    unknown: "عناصر أخرى"
+  });
+
+  const CONTENT_LABELS = Object.freeze({
+    mixed: "نصوص وصور",
+    native_text: "نص قابل للاستخراج",
+    possible_scan: "صور فقط — قد تكون صفحات ممسوحة",
+    no_detected_content: "لم تُكتشف عناصر"
+  });
+
+  function nonNegativeInteger(value, fallback) {
+    const number = Number(value);
+    return Number.isSafeInteger(number) && number >= 0 ? number : fallback;
+  }
+
+  function countMap() {
+    return {
+      text: 0, image: 0, path: 0, annotation: 0,
+      form_field: 0, widget: 0, link: 0, group: 0, unknown: 0
+    };
+  }
+
+  function summarizeInspection(snapshot, browserTextObjectCount) {
+    if (!snapshot || typeof snapshot !== "object" ||
+        !Array.isArray(snapshot.pages) || !Array.isArray(snapshot.objects)) {
+      throw new TypeError("A reconciled document snapshot is required.");
+    }
+
+    const metadata = snapshot.metadata && typeof snapshot.metadata === "object"
+      ? snapshot.metadata : {};
+    const reconciliation = metadata.reconciliation &&
+      typeof metadata.reconciliation === "object" ? metadata.reconciliation : {};
+    const counts = countMap();
+    const pageCounts = snapshot.pages.map((page, index) => ({
+      pageNumber: Number.isInteger(page && page.index) ? page.index + 1 : index + 1,
+      pageId: page && typeof page.page_id === "string" ? page.page_id : "",
+      width: Number(page && page.width) || 0,
+      height: Number(page && page.height) || 0,
+      rotation: Number(page && page.rotation) || 0,
+      counts: countMap()
+    }));
+    const pageIndexById = new Map(pageCounts.map((page, index) => [page.pageId, index]));
+    let matchedTextObjects = 0;
+    let totalObjects = 0;
+
+    for (const item of snapshot.objects) {
+      if (!item || typeof item !== "object") continue;
+      const rawKind = typeof item.kind === "string" ? item.kind : "unknown";
+      const kind = KNOWN_KINDS.has(rawKind) ? rawKind : "unknown";
+      counts[kind] += 1;
+      totalObjects += 1;
+      const pageIndex = pageIndexById.get(item.page_id);
+      if (pageIndex !== undefined) pageCounts[pageIndex].counts[kind] += 1;
+      if (kind === "text" && Array.isArray(item.source_refs) &&
+          item.source_refs.some(ref => ref && ref.engine === "pdfjs")) {
+        matchedTextObjects += 1;
+      }
+    }
+
+    const matched = nonNegativeInteger(
+      reconciliation.matched_text_objects, matchedTextObjects
+    );
+    const unmatched = nonNegativeInteger(
+      reconciliation.unmatched_secondary_objects, 0
+    );
+    const inferredBrowserCount = matched + unmatched;
+    const browserCount = nonNegativeInteger(browserTextObjectCount, inferredBrowserCount);
+    const matchPercent = browserCount > 0
+      ? Math.round((matched / browserCount) * 1000) / 10
+      : null;
+
+    for (const page of pageCounts) {
+      const text = page.counts.text;
+      const images = page.counts.image;
+      page.contentType = text > 0 && images > 0 ? "mixed"
+        : text > 0 ? "native_text"
+        : images > 0 ? "possible_scan"
+        : "no_detected_content";
+    }
+
+    return {
+      documentId: typeof snapshot.document_id === "string" ? snapshot.document_id : "",
+      sourceSha256: typeof snapshot.source_sha256 === "string" ? snapshot.source_sha256 : "",
+      pageCount: pageCounts.length,
+      totalObjects,
+      counts,
+      matching: {
+        browserTextObjects: browserCount,
+        matchedTextObjects: matched,
+        unmatchedBrowserTextObjects: Math.max(0, browserCount - matched),
+        reportedUnmatchedObjects: unmatched,
+        percent: matchPercent
+      },
+      pages: pageCounts
+    };
+  }
+
+  const api = { summarizeInspection, KIND_LABELS, CONTENT_LABELS };
+  root.AlFaqiEngineInspectionReport = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);
