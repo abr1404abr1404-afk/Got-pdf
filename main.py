@@ -2174,7 +2174,9 @@ async def reconcile_pdf_document(
         server_model = await run_in_threadpool(
             inspect_pdf_to_snapshot, raw, max_pages=MAX_PDF_PAGES
         )
-        reconciled = reconcile_document_snapshots(server_model, browser_model)
+        reconciled = reconcile_document_snapshots(
+            server_model, browser_model, preserve_unmatched_secondary=False
+        )
     except json.JSONDecodeError as exc:
         raise HTTPException(400, "Browser snapshot is not valid JSON.") from exc
     except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as exc:
