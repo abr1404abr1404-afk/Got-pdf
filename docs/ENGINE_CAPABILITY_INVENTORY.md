@@ -256,9 +256,9 @@ This is a model contract only: it does not parse, edit, or serialize PDF bytes. 
 The feature branch now includes `pymupdf_adapter.py` and `POST /api/pdf/document/inspect`.
 
 - The endpoint accepts a PDF upload, enforces the configured upload/page limits, and returns a canonical snapshot.
-- The PyMuPDF adapter extracts native text spans, page dimensions/rotation, CropBox metadata, font attributes, text direction, and source provenance.
+- The PyMuPDF adapter extracts native text spans, image placements, vector drawing bounds, annotations, form widgets and links, plus page dimensions/rotation, CropBox metadata, font attributes, text direction, and source provenance.
 - Deterministic source fingerprints and object IDs let the model reconcile references from different engines.
 - Input bytes are never modified; the endpoint is inspection-only and marks imported source text objects as not yet editable.
 - Tests generate PDFs in memory and cover extraction, stable IDs, malformed uploads, encryption and page limits.
 
-This is the first real parser connected to the shared model, not yet a multi-engine editing transaction. Images, vector paths, annotations, OCR regions, and PDF.js cross-reference adapters remain to be added. Native paragraph rewriting is still not implemented.
+This is the first real parser connected to the shared model, not yet a multi-engine editing transaction. OCR regions and PDF.js cross-reference adapters remain to be added. The current PyMuPDF import marks all source objects read-only until an operation-specific writer can prove it preserves the original object semantics. Native paragraph rewriting is still not implemented.
