@@ -34,6 +34,12 @@ BentoPDF's public releases demonstrate useful product capabilities worth evaluat
 - **PDFium is an engine, not a ready-made word-processor-like PDF editor**. An Alfalqi-owned editing layer is still needed.
 - **MuPDF.js is a possible separate benchmark**, not a default dependency: its current distribution is AGPL/commercial and its exact capabilities, package terms and browser performance must be evaluated. Do not introduce it just because another product uses it.
 
+## Current adapter milestone
+
+The feature branch now has two read-only paths into the canonical model: the PyMuPDF server inspection endpoint and a browser-side PDF.js text-run adapter. The PDF.js bridge uses the existing viewer runtime and converts its text matrices through an unrotated, scale-1 viewport into the model's CropBox-local coordinate system. Both paths preserve page rotation separately and use deterministic document/page identities.
+
+This is not yet a live multi-engine editor: the browser adapter is an explicit inspection API and is not automatically run during file opening; cross-engine object reconciliation, a shared transaction journal, undo/redo across engines, and all source-content writers remain outstanding. Text-run bounds are approximations and must not be treated as glyph-accurate editing geometry. All imported objects remain read-only.
+
 ## Alfalqi-owned text editing system
 
 Build a modular editing pipeline instead of importing another application's editor:
