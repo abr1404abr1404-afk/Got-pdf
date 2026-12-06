@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import hashlib
 import io
 import json
 import math
@@ -53,6 +54,8 @@ from optional_ocr_workers import run_optional_ocr_worker
 from ocr_region_fusion import fuse_ocr_regions
 from pdf_engine_planner import build_operation_plan
 from pymupdf_adapter import inspect_pdf_to_snapshot
+from document_reconciliation import reconcile_document_snapshots
+from document_snapshot_codec import snapshot_from_browser_dict, MAX_BROWSER_SNAPSHOT_BYTES
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
@@ -2139,6 +2142,44 @@ async def inspect_pdf_document(file: UploadFile = File(...)):
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return snapshot.to_dict()
+
+
+@app.post("/api/pdf/document/reconcile")
+async def reconcile_pdf_document(
+    request: Request,
+    file: UploadFile = File(...),
+    browser_snapshot: str = Form(...),
+):
+    """Validate and reconcile a PDF.js snapshot against a fresh PyMuPDF inspection.
+
+    This endpoint is read-only: the uploaded PDF is never rewritten and all
+    imported source objects remain non-editable.
+    """
+    _guard_expensive_request(request, "pdf-document-reconcile", client_limit=4, global_limit=12)
+    limit_bytes = MAX_UPLOAD_MB * 1024 * 1024
+    raw = await file.read(limit_bytes + 1)
+    await file.close()
+    if len(raw) > limit_bytes:
+        raise HTTPException(413, f"PDF exceeds the {MAX_UPLOAD_MB} MB upload limit.")
+    if not raw.startswith(b"%PDF-"):
+        raise HTTPException(400, "The uploaded file does not have a PDF header.")
+    if len(browser_snapshot.encode("utf-8")) > MAX_BROWSER_SNAPSHOT_BYTES:
+        raise HTTPException(413, "Browser snapshot exceeds the 5 MB inspection limit.")
+    try:
+        browser_data = json.loads(browser_snapshot)
+        source_hash = hashlib.sha256(raw).hexdigest()
+        browser_model = snapshot_from_browser_dict(
+            browser_data, expected_source_sha256=source_hash, max_pages=MAX_PDF_PAGES
+        )
+        server_model = await run_in_threadpool(
+            inspect_pdf_to_snapshot, raw, max_pages=MAX_PDF_PAGES
+        )
+        reconciled = reconcile_document_snapshots(server_model, browser_model)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(400, "Browser snapshot is not valid JSON.") from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return reconciled.to_dict()
 
 
 @app.post("/api/pdf/operations/plan")
