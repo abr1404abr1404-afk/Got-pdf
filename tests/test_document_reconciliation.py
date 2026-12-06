@@ -53,7 +53,7 @@ class DocumentReconciliationTests(unittest.TestCase):
         self.assertEqual(merged.bounds, primary_object.bounds)
         self.assertEqual({ref.engine for ref in merged.source_refs}, {"pymupdf", "pdfjs"})
         self.assertFalse(merged.editable)
-        self.assertEqual(merged.metadata["reconciled_engines"], ["pdfjs"])
+        self.assertEqual(merged.metadata["reconciled_engines"], ("pdfjs",))
         self.assertEqual(result.metadata["reconciliation"]["matched_text_objects"], 1)
 
     def test_preserves_unmatched_and_ambiguous_repeated_text(self):
