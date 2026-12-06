@@ -2177,8 +2177,8 @@ async def reconcile_pdf_document(
         reconciled = reconcile_document_snapshots(server_model, browser_model)
     except json.JSONDecodeError as exc:
         raise HTTPException(400, "Browser snapshot is not valid JSON.") from exc
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
+    except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as exc:
+        raise HTTPException(400, str(exc) or "Browser snapshot schema is invalid.") from exc
     return reconciled.to_dict()
 
 
