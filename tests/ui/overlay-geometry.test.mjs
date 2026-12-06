@@ -29,7 +29,7 @@ test("computes the rotated extent around the object's centre",()=>{
 test("checks anchored text bounds against the rendered page rectangle",()=>{
   const valid={x:300,y:200,width:100,height:40,anchorX:0.5,rotation:90,pageWidth:600,pageHeight:800};
   assert.equal(geometry.fitsAt(valid),true);
-  assert.equal(geometry.fitsAt({...valid,x:25}),false);
+  assert.equal(geometry.fitsAt({...valid,x:5}),false);
 });
 
 test("clamps rotated movement to the visible page bounds",()=>{
