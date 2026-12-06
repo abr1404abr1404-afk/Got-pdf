@@ -4878,6 +4878,7 @@ function engineInspectionReports(){
     }
   }).filter(Boolean);
 }
+let currentEngineInspectionReports=[];
 function downloadEngineInspectionReport(reports){
   const payload={
     schema_version:"1.0",
@@ -4901,6 +4902,7 @@ function downloadEngineInspectionReport(reports){
 }
 function showEngineInspectionReport(reports){
   const reportApi=window.AlFaqiEngineInspectionReport;
+  currentEngineInspectionReports=Array.isArray(reports)?reports.slice():[];
   if(!reportApi||!Array.isArray(reports)||!reports.length){
     toast("لا توجد نتائج فحص محفوظة في هذه الجلسة.");
     return;
@@ -4932,7 +4934,7 @@ function showEngineInspectionReport(reports){
     done.addEventListener("click",closeEngineInspectionReport);
     const download=engineReportElement("button","","تنزيل التقرير JSON");
     download.type="button";
-    download.addEventListener("click",()=>downloadEngineInspectionReport(reports));
+    download.addEventListener("click",()=>downloadEngineInspectionReport(currentEngineInspectionReports));
     actions.append(download,done);
     card.append(header,intro,list,note,actions);
     overlay.append(card);
@@ -4946,7 +4948,6 @@ function showEngineInspectionReport(reports){
   }
   const list=overlay.querySelector("#engineInspectionReportList");
   list.replaceChildren();
-  const labelMap=reportApi.KIND_LABELS||{};
   const contentLabels=reportApi.CONTENT_LABELS||{};
   const appendMetric=(container,value,label)=>{
     const stat=engineReportElement("div","engine-report-stat");
