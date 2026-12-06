@@ -84,3 +84,16 @@ test("rejects a missing or malformed snapshot", () => {
   assert.throws(() => report.summarizeInspection(null, 0), /snapshot is required/i);
   assert.throws(() => report.summarizeInspection({ pages: [] }, 0), /snapshot is required/i);
 });
+
+test("does not mislabel vector-only pages or image-plus-vector pages as blank scans", () => {
+  const snapshot = makeSnapshot();
+  snapshot.objects = [
+    { page_id: "page-1", kind: "path", source_refs: [] },
+    { page_id: "page-2", kind: "image", source_refs: [] },
+    { page_id: "page-2", kind: "path", source_refs: [] }
+  ];
+  snapshot.metadata.reconciliation = { matched_text_objects: 0, unmatched_secondary_objects: 0 };
+  const summary = report.summarizeInspection(snapshot, 0);
+  assert.equal(summary.pages[0].contentType, "graphics_only");
+  assert.equal(summary.pages[1].contentType, "graphics_only");
+});
