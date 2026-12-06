@@ -1,9 +1,12 @@
 """API integration tests for canonical PDF inspection."""
+import hashlib
+import json
 import unittest
 
 import httpx
 import pymupdf
 import main
+from document_model import DocumentObject, EngineObjectRef, Rect, stable_object_id
 
 
 def sample_pdf():
@@ -38,6 +41,82 @@ class DocumentInspectionApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Alfalqi API inspection", " ".join(
             item.get("text") or "" for item in payload["objects"]
         ))
+
+    async def test_reconcile_endpoint_validates_and_merges_pdfjs_provenance(self):
+        pdf_bytes = sample_pdf()
+        inspected = await self.client.post(
+            "/api/pdf/document/inspect",
+            files={"file": ("sample.pdf", pdf_bytes, "application/pdf")},
+        )
+        self.assertEqual(inspected.status_code, 200, inspected.text[:300])
+        server = inspected.json()
+        native_text = next(
+            item for item in server["objects"]
+            if item.get("kind") == "text" and item.get("text")
+        )
+        page = server["pages"][0]
+        ref = EngineObjectRef("pdfjs", "page:0/text:0", "f" * 64)
+        browser_object = DocumentObject(
+            object_id=stable_object_id(server["document_id"], page["page_id"], ref),
+            page_id=page["page_id"],
+            kind="text",
+            bounds=Rect(**native_text["bounds"]),
+            source_refs=(ref,),
+            text=native_text["text"],
+            editable=False,
+        )
+        browser_snapshot = {
+            "schema_version": "1.0",
+            "document_id": server["document_id"],
+            "revision": 0,
+            "source_sha256": hashlib.sha256(pdf_bytes).hexdigest(),
+            "pages": server["pages"],
+            "objects": [browser_object.to_dict()] if hasattr(browser_object, "to_dict") else [{
+                "object_id": browser_object.object_id,
+                "page_id": browser_object.page_id,
+                "kind": browser_object.kind,
+                "bounds": browser_object.bounds.to_dict(),
+                "source_refs": [{"engine": ref.engine, "source_id": ref.source_id, "fingerprint": ref.fingerprint}],
+                "text": browser_object.text,
+                "editable": False,
+            }],
+        }
+        response = await self.client.post(
+            "/api/pdf/document/reconcile",
+            files={"file": ("sample.pdf", pdf_bytes, "application/pdf")},
+            data={"browser_snapshot": json.dumps(browser_snapshot, ensure_ascii=False)},
+        )
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        merged = response.json()
+        corroborated = next(
+            item for item in merged["objects"]
+            if any(source["engine"] == "pdfjs" for source in item["source_refs"])
+        )
+        self.assertFalse(corroborated["editable"])
+        self.assertEqual(corroborated["text"], native_text["text"])
+
+    async def test_reconcile_endpoint_rejects_snapshot_for_another_pdf(self):
+        pdf_bytes = sample_pdf()
+        inspected = await self.client.post(
+            "/api/pdf/document/inspect",
+            files={"file": ("sample.pdf", pdf_bytes, "application/pdf")},
+        )
+        server = inspected.json()
+        browser_snapshot = {
+            "schema_version": "1.0",
+            "document_id": server["document_id"],
+            "revision": 0,
+            "source_sha256": "0" * 64,
+            "pages": server["pages"],
+            "objects": [],
+        }
+        response = await self.client.post(
+            "/api/pdf/document/reconcile",
+            files={"file": ("sample.pdf", pdf_bytes, "application/pdf")},
+            data={"browser_snapshot": json.dumps(browser_snapshot)},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("SHA-256", response.text)
 
     async def test_inspect_endpoint_rejects_non_pdf_upload(self):
         response = await self.client.post(
