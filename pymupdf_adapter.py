@@ -144,6 +144,179 @@ def inspect_pdf_to_snapshot(pdf_bytes: bytes, *, max_pages: int = 500) -> Docume
                             },
                         ))
 
+            # Image placements are separate logical objects from their underlying
+            # shared image resources; each placement gets its own source identity.
+            try:
+                image_records = page.get_image_info(xrefs=True)
+            except (AttributeError, RuntimeError):
+                image_records = []
+            for image_index, info in enumerate(image_records):
+                bbox = info.get("bbox")
+                if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
+                    continue
+                x0, y0, x1, y1 = (
+                    float(bbox[0]) - float(crop.x0),
+                    float(bbox[1]) - float(crop.y0),
+                    float(bbox[2]) - float(crop.x0),
+                    float(bbox[3]) - float(crop.y0),
+                )
+                if x1 <= x0 or y1 <= y0:
+                    continue
+                image_xref = int(info.get("xref", 0) or 0)
+                image_payload = {
+                    "xref": image_xref, "width": info.get("width"),
+                    "height": info.get("height"), "bpc": info.get("bpc"),
+                    "colorspace": info.get("colorspace"),
+                    "bbox": [round(value, 4) for value in (x0, y0, x1, y1)],
+                    "digest": bytes(info.get("digest", b"")).hex()
+                        if isinstance(info.get("digest"), (bytes, bytearray)) else str(info.get("digest", "")),
+                }
+                image_ref = EngineObjectRef(
+                    "pymupdf", f"page:{page_index}/image:{image_index}/xref:{image_xref}",
+                    _digest(image_payload),
+                )
+                objects.append(DocumentObject(
+                    object_id=stable_object_id(document_id, page_id, image_ref),
+                    page_id=page_id, kind="image", bounds=Rect(x0, y0, x1, y1),
+                    source_refs=(image_ref,), z_order=len(objects), editable=False,
+                    metadata={
+                        "xref": image_xref, "pixel_width": info.get("width"),
+                        "pixel_height": info.get("height"), "bits_per_component": info.get("bpc"),
+                        "colorspace": info.get("colorspace"),
+                    },
+                ))
+
+            # Vector paths are kept as source-backed objects. They are not
+            # advertised as editable until an edit adapter can preserve semantics.
+            try:
+                drawing_records = page.get_drawings()
+            except (AttributeError, RuntimeError):
+                drawing_records = []
+            for path_index, drawing in enumerate(drawing_records):
+                rect = drawing.get("rect")
+                if rect is None:
+                    continue
+                x0, y0, x1, y1 = (
+                    float(rect.x0) - float(crop.x0),
+                    float(rect.y0) - float(crop.y0),
+                    float(rect.x1) - float(crop.x0),
+                    float(rect.y1) - float(crop.y0),
+                )
+                if x1 < x0 or y1 < y0:
+                    continue
+                path_payload = {
+                    "rect": [round(value, 4) for value in (x0, y0, x1, y1)],
+                    "items": [str(item) for item in drawing.get("items", [])],
+                    "type": drawing.get("type"), "fill": drawing.get("fill"),
+                    "color": drawing.get("color"), "width": drawing.get("width"),
+                }
+                path_ref = EngineObjectRef(
+                    "pymupdf", f"page:{page_index}/path:{path_index}", _digest(path_payload)
+                )
+                objects.append(DocumentObject(
+                    object_id=stable_object_id(document_id, page_id, path_ref),
+                    page_id=page_id, kind="path", bounds=Rect(x0, y0, x1, y1),
+                    source_refs=(path_ref,), z_order=len(objects), editable=False,
+                    metadata={
+                        "path_type": drawing.get("type"),
+                        "stroke_color": drawing.get("color"),
+                        "fill_color": drawing.get("fill"),
+                        "stroke_width": drawing.get("width"),
+                        "opacity": drawing.get("opacity"),
+                        "close_path": drawing.get("closePath"),
+                        "item_count": len(drawing.get("items", [])),
+                    },
+                ))
+
+            # Annotations remain distinct from page content and retain their
+            # PDF annotation identity and flags for later specialized editing.
+            try:
+                annotation_records = list(page.annots() or [])
+            except (AttributeError, RuntimeError):
+                annotation_records = []
+            for annotation_index, annotation in enumerate(annotation_records):
+                rect = annotation.rect
+                x0, y0, x1, y1 = (
+                    float(rect.x0) - float(crop.x0),
+                    float(rect.y0) - float(crop.y0),
+                    float(rect.x1) - float(crop.x0),
+                    float(rect.y1) - float(crop.y0),
+                )
+                annotation_info = dict(annotation.info or {})
+                annotation_payload = {
+                    "type": annotation.type, "info": annotation_info,
+                    "rect": [round(value, 4) for value in (x0, y0, x1, y1)],
+                }
+                annotation_ref = EngineObjectRef(
+                    "pymupdf", f"page:{page_index}/annotation:{annotation_index}",
+                    _digest(annotation_payload),
+                )
+                objects.append(DocumentObject(
+                    object_id=stable_object_id(document_id, page_id, annotation_ref),
+                    page_id=page_id, kind="annotation", bounds=Rect(x0, y0, x1, y1),
+                    source_refs=(annotation_ref,), z_order=len(objects), editable=False,
+                    metadata={"annotation_type": annotation.type, "info": annotation_info},
+                ))
+
+            # Interactive widgets are not merged into annotation records.
+            try:
+                widget_records = list(page.widgets() or [])
+            except (AttributeError, RuntimeError):
+                widget_records = []
+            for widget_index, widget in enumerate(widget_records):
+                rect = widget.rect
+                x0, y0, x1, y1 = (
+                    float(rect.x0) - float(crop.x0),
+                    float(rect.y0) - float(crop.y0),
+                    float(rect.x1) - float(crop.x0),
+                    float(rect.y1) - float(crop.y0),
+                )
+                widget_payload = {
+                    "name": widget.field_name, "type": widget.field_type,
+                    "value": widget.field_value,
+                    "rect": [round(value, 4) for value in (x0, y0, x1, y1)],
+                }
+                widget_ref = EngineObjectRef(
+                    "pymupdf", f"page:{page_index}/widget:{widget_index}", _digest(widget_payload)
+                )
+                objects.append(DocumentObject(
+                    object_id=stable_object_id(document_id, page_id, widget_ref),
+                    page_id=page_id, kind="form_field", bounds=Rect(x0, y0, x1, y1),
+                    source_refs=(widget_ref,), z_order=len(objects), editable=False,
+                    metadata={
+                        "field_name": widget.field_name,
+                        "field_type": widget.field_type_string,
+                        "field_value": widget.field_value,
+                        "field_flags": widget.field_flags,
+                    },
+                ))
+
+            # Link annotations have their own geometry and destination/action.
+            for link_index, link in enumerate(page.get_links()):
+                rect = link.get("from")
+                if rect is None:
+                    continue
+                x0, y0, x1, y1 = (
+                    float(rect.x0) - float(crop.x0),
+                    float(rect.y0) - float(crop.y0),
+                    float(rect.x1) - float(crop.x0),
+                    float(rect.y1) - float(crop.y0),
+                )
+                link_payload = {
+                    "kind": link.get("kind"), "uri": link.get("uri"),
+                    "page": link.get("page"), "to": str(link.get("to")),
+                    "rect": [round(value, 4) for value in (x0, y0, x1, y1)],
+                }
+                link_ref = EngineObjectRef(
+                    "pymupdf", f"page:{page_index}/link:{link_index}", _digest(link_payload)
+                )
+                objects.append(DocumentObject(
+                    object_id=stable_object_id(document_id, page_id, link_ref),
+                    page_id=page_id, kind="link", bounds=Rect(x0, y0, x1, y1),
+                    source_refs=(link_ref,), z_order=len(objects), editable=False,
+                    metadata=link_payload,
+                ))
+
         return DocumentSnapshot(
             document_id=document_id,
             revision=0,
