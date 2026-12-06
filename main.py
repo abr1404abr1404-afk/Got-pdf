@@ -30,6 +30,7 @@ from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, ImageOps
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from pdf_tools import compress_pdf_bytes
 from pdf_batch import compress_pdf_batch
@@ -2145,26 +2146,33 @@ async def inspect_pdf_document(file: UploadFile = File(...)):
 
 
 @app.post("/api/pdf/document/reconcile")
-async def reconcile_pdf_document(
-    request: Request,
-    file: UploadFile = File(...),
-    browser_snapshot: str = Form(...),
-):
+async def reconcile_pdf_document(request: Request):
     """Validate and reconcile a PDF.js snapshot against a fresh PyMuPDF inspection.
 
     This endpoint is read-only: the uploaded PDF is never rewritten and all
     imported source objects remain non-editable.
     """
     _guard_expensive_request(request, "pdf-document-reconcile", client_limit=4, global_limit=12)
-    limit_bytes = MAX_UPLOAD_MB * 1024 * 1024
-    raw = await file.read(limit_bytes + 1)
-    await file.close()
-    if len(raw) > limit_bytes:
-        raise HTTPException(413, f"PDF exceeds the {MAX_UPLOAD_MB} MB upload limit.")
-    if not raw.startswith(b"%PDF-"):
-        raise HTTPException(400, "The uploaded file does not have a PDF header.")
-    if len(browser_snapshot.encode("utf-8")) > MAX_BROWSER_SNAPSHOT_BYTES:
-        raise HTTPException(413, "Browser snapshot exceeds the 5 MB inspection limit.")
+    # Parse the multipart form with an explicit cap for the non-file snapshot
+    # field; FastAPI's implicit form parsing uses a smaller framework default.
+    async with request.form(
+        max_files=1, max_fields=1, max_part_size=MAX_BROWSER_SNAPSHOT_BYTES
+    ) as form:
+        if set(form.keys()) != {"file", "browser_snapshot"}:
+            raise HTTPException(400, "Expected exactly one PDF file and one browser snapshot.")
+        file = form.get("file")
+        browser_snapshot = form.get("browser_snapshot")
+        if not isinstance(file, StarletteUploadFile) or not isinstance(browser_snapshot, str):
+            raise HTTPException(400, "A PDF upload and browser snapshot are required.")
+        limit_bytes = MAX_UPLOAD_MB * 1024 * 1024
+        raw = await file.read(limit_bytes + 1)
+        await file.close()
+        if len(raw) > limit_bytes:
+            raise HTTPException(413, f"PDF exceeds the {MAX_UPLOAD_MB} MB upload limit.")
+        if not raw.startswith(b"%PDF-"):
+            raise HTTPException(400, "The uploaded file does not have a PDF header.")
+        if len(browser_snapshot.encode("utf-8")) > MAX_BROWSER_SNAPSHOT_BYTES:
+            raise HTTPException(413, "Browser snapshot exceeds the 5 MB inspection limit.")
     try:
         browser_data = json.loads(browser_snapshot)
         source_hash = hashlib.sha256(raw).hexdigest()
