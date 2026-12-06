@@ -34,9 +34,33 @@ def snapshot_from_browser_dict(
     if not isinstance(expected_source_sha256, str) or not re.fullmatch(r"[a-f0-9]{64}", expected_source_sha256):
         raise ValueError("expected_source_sha256 must be a lowercase SHA-256 hex digest.")
     try:
-        encoded_size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        encoded_size = len(json.dumps(
+            payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+        ).encode("utf-8"))
     except (TypeError, ValueError, RecursionError) as exc:
         raise ValueError("Browser snapshot contains unsupported JSON values.") from exc
+
+    revision = payload.get("revision", 0)
+    if not isinstance(revision, int) or isinstance(revision, bool) or revision < 0:
+        raise ValueError("Browser snapshot revision must be a non-negative integer.")
+    schema_version = payload.get("schema_version", "1.0")
+    if schema_version != "1.0":
+        raise ValueError("Browser snapshot schema_version must be '1.0'.")
+
+    def require_metadata(value: Any, name: str) -> dict[str, Any]:
+        if not isinstance(value, dict):
+            raise ValueError(f"{name} must be a JSON object.")
+        if any(not isinstance(key, str) for key in value):
+            raise ValueError(f"{name} keys must be strings.")
+        return value
+
+    def require_rect(value: Any, name: str) -> Rect:
+        if not isinstance(value, dict) or set(value) != {"x0", "y0", "x1", "y1"}:
+            raise ValueError(f"{name} must contain exactly x0, y0, x1, and y1.")
+        for coordinate in value.values():
+            if isinstance(coordinate, bool) or not isinstance(coordinate, (int, float)):
+                raise ValueError(f"{name} coordinates must be finite numbers.")
+        return Rect(**value)
     if encoded_size > MAX_BROWSER_SNAPSHOT_BYTES:
         raise ValueError("Browser snapshot exceeds the 5 MB inspection limit.")
     if payload.get("source_sha256") != expected_source_sha256:
@@ -52,16 +76,28 @@ def snapshot_from_browser_dict(
     for index, row in enumerate(raw_pages):
         if not isinstance(row, dict) or row.get("index") != index:
             raise ValueError("Browser snapshot pages must have contiguous zero-based indexes.")
+        page_index = row.get("index")
+        if not isinstance(page_index, int) or isinstance(page_index, bool) or page_index != index:
+            raise ValueError("Browser snapshot pages must have contiguous zero-based integer indexes.")
+        for field in ("width", "height"):
+            value = row.get(field)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"Browser page {field} must be a finite number.")
+        rotation = row.get("rotation", 0)
+        if not isinstance(rotation, int) or isinstance(rotation, bool):
+            raise ValueError("Browser page rotation must be an integer.")
         crop = row.get("crop_box")
-        crop_box = Rect(**crop) if isinstance(crop, dict) else None
+        if crop is not None and not isinstance(crop, dict):
+            raise ValueError("Browser page crop_box must be a rectangle or null.")
+        crop_box = require_rect(crop, "Browser page crop_box") if crop is not None else None
         pages.append(DocumentPage(
             page_id=row.get("page_id"),
-            index=index,
+            index=page_index,
             width=row.get("width"),
             height=row.get("height"),
-            rotation=row.get("rotation", 0),
+            rotation=rotation,
             crop_box=crop_box,
-            metadata=row.get("metadata") if isinstance(row.get("metadata"), dict) else {},
+            metadata=require_metadata(row.get("metadata", {}), "Browser page metadata"),
         ))
 
     pages_by_id = {page.page_id: page for page in pages}
@@ -69,7 +105,10 @@ def snapshot_from_browser_dict(
     for row in raw_objects:
         if not isinstance(row, dict):
             raise ValueError("Every browser object must be a JSON object.")
-        if row.get("editable") is True:
+        editable = row.get("editable", False)
+        if not isinstance(editable, bool):
+            raise ValueError("Browser object editable flag must be boolean.")
+        if editable:
             raise ValueError("Browser inspection cannot mark imported objects editable.")
         if row.get("kind") != "text":
             raise ValueError("This PDF.js adapter may submit text objects only.")
@@ -85,13 +124,20 @@ def snapshot_from_browser_dict(
                 source_id=ref.get("source_id"),
                 fingerprint=ref.get("fingerprint"),
             ))
-        bounds = row.get("bounds")
-        if not isinstance(bounds, dict):
-            raise ValueError("Browser object bounds are required.")
+        bounds = require_rect(row.get("bounds"), "Browser object bounds")
         text = row.get("text")
         if text is not None and (not isinstance(text, str) or len(text) > MAX_TEXT_CHARS):
             raise ValueError("Browser text exceeds the per-object limit.")
-        object_bounds = Rect(**bounds)
+        z_order = row.get("z_order", 0)
+        if not isinstance(z_order, int) or isinstance(z_order, bool):
+            raise ValueError("Browser object z_order must be an integer.")
+        confidence = row.get("confidence")
+        if confidence is not None and (
+            isinstance(confidence, bool) or not isinstance(confidence, (int, float))
+        ):
+            raise ValueError("Browser object confidence must be a number or null.")
+        object_metadata = require_metadata(row.get("metadata", {}), "Browser object metadata")
+        object_bounds = bounds
         page = pages_by_id.get(row.get("page_id"))
         if page is None:
             raise ValueError("Browser object refers to an unknown page.")
@@ -105,18 +151,18 @@ def snapshot_from_browser_dict(
             bounds=object_bounds,
             source_refs=tuple(refs),
             text=text,
-            z_order=row.get("z_order", 0),
+            z_order=z_order,
             editable=False,
-            confidence=row.get("confidence"),
-            metadata=row.get("metadata") if isinstance(row.get("metadata"), dict) else {},
+            confidence=confidence,
+            metadata=object_metadata,
         ))
 
     return DocumentSnapshot(
         document_id=payload.get("document_id"),
-        revision=payload.get("revision", 0),
+        revision=revision,
         pages=tuple(pages),
         objects=tuple(objects),
-        schema_version=payload.get("schema_version", "1.0"),
+        schema_version=schema_version,
         source_sha256=expected_source_sha256,
         metadata={"browser_import": "pdfjs", "read_only": True},
     )

@@ -38,6 +38,42 @@ class BrowserSnapshotCodecTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "expected_source_sha256"):
                     snapshot_from_browser_dict(payload(), expected_source_sha256=digest)
 
+    def test_rejects_boolean_page_index_and_revision(self):
+        data = payload()
+        data["pages"][0]["index"] = False
+        with self.assertRaisesRegex(ValueError, "integer indexes"):
+            snapshot_from_browser_dict(data, expected_source_sha256=HASH)
+        data = payload()
+        data["revision"] = True
+        with self.assertRaisesRegex(ValueError, "revision"):
+            snapshot_from_browser_dict(data, expected_source_sha256=HASH)
+
+    def test_rejects_malformed_crop_box_and_non_object_metadata(self):
+        data = payload()
+        data["pages"][0]["crop_box"] = {"x0": 0, "y0": 0, "x1": 600, "y1": 800, "extra": 1}
+        with self.assertRaisesRegex(ValueError, "exactly x0"):
+            snapshot_from_browser_dict(data, expected_source_sha256=HASH)
+        data = payload()
+        data["objects"][0]["metadata"] = []
+        with self.assertRaisesRegex(ValueError, "metadata must be a JSON object"):
+            snapshot_from_browser_dict(data, expected_source_sha256=HASH)
+
+    def test_rejects_boolean_geometry_and_confidence(self):
+        data = payload()
+        data["objects"][0]["bounds"]["x0"] = True
+        with self.assertRaisesRegex(ValueError, "coordinates must be finite numbers"):
+            snapshot_from_browser_dict(data, expected_source_sha256=HASH)
+        data = payload()
+        data["objects"][0]["confidence"] = False
+        with self.assertRaisesRegex(ValueError, "confidence must be a number"):
+            snapshot_from_browser_dict(data, expected_source_sha256=HASH)
+
+    def test_rejects_non_finite_json_numbers(self):
+        data = payload()
+        data["objects"][0]["bounds"]["x0"] = float("nan")
+        with self.assertRaisesRegex(ValueError, "unsupported JSON values"):
+            snapshot_from_browser_dict(data, expected_source_sha256=HASH)
+
     def test_rejects_different_source_hash(self):
         with self.assertRaisesRegex(ValueError, "SHA-256"):
             snapshot_from_browser_dict(payload(), expected_source_sha256="c" * 64)
