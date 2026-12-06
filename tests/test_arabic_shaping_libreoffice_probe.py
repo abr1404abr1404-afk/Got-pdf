@@ -98,6 +98,15 @@ class LibreOfficeArabicPdfProbeTests(unittest.TestCase):
             raise AssertionError("LibreOffice did not produce the expected PDF")
         cls.pdf = pymupdf.open(pdf_path)
         cls.extracted = [page.get_text("text", sort=False) for page in cls.pdf]
+        cls.poppler_extracted = []
+        if shutil.which("pdftotext"):
+            for page_number in range(1, len(cls.pdf) + 1):
+                result = subprocess.run(
+                    ["pdftotext", "-enc", "UTF-8", "-f", str(page_number),
+                     "-l", str(page_number), str(pdf_path), "-"],
+                    check=True, capture_output=True, text=True, timeout=30,
+                )
+                cls.poppler_extracted.append(result.stdout)
 
     @classmethod
     def tearDownClass(cls):
@@ -115,6 +124,17 @@ class LibreOfficeArabicPdfProbeTests(unittest.TestCase):
             self.assertGreater(pix.width, 100)
             self.assertGreater(pix.height, 100)
             self.assertTrue(page.get_fonts(full=True), "PDF page should reference embedded/used fonts")
+
+    def test_poppler_extraction_is_recorded_independently(self):
+        if not shutil.which("pdftotext"):
+            self.skipTest("Poppler pdftotext is not installed")
+        self.assertEqual(len(self.poppler_extracted), len(self.cases))
+        mismatches = [
+            case["id"]
+            for case, extracted in zip(self.cases, self.poppler_extracted)
+            if _normalize(extracted) != _normalize(case["expected_logical_text"])
+        ]
+        print("LibreOffice PDF Poppler extraction mismatches:", json.dumps(mismatches))
 
     def test_known_extraction_gaps_are_characterized(self):
         mismatches = {}
