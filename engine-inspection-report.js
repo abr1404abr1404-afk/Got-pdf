@@ -56,7 +56,8 @@
       width: Number(page && page.width) || 0,
       height: Number(page && page.height) || 0,
       rotation: Number(page && page.rotation) || 0,
-      counts: countMap()
+      counts: countMap(),
+      matchedTextObjects: 0
     }));
     const pageIndexById = new Map(pageCounts.map((page, index) => [page.pageId, index]));
     let matchedTextObjects = 0;
@@ -73,6 +74,7 @@
       if (kind === "text" && Array.isArray(item.source_refs) &&
           item.source_refs.some(ref => ref && ref.engine === "pdfjs")) {
         matchedTextObjects += 1;
+        if (pageIndex !== undefined) pageCounts[pageIndex].matchedTextObjects += 1;
       }
     }
 
