@@ -120,3 +120,16 @@ test("keeps page placement blocked for every non-zero native quarter turn",()=>{
     assert.deepEqual(geometry.rotatedPageOverlayIndexes([{nat:angle,rot:0,ov:[]}]),[]);
   }
 });
+ 
+test("preflights overlay rotations before PDF export",()=>{
+  assert.equal(geometry.assertValidOverlayRotations([
+    {ov:[{t:"Arabic",rotation:15},{t:""}],img:[{rotation:270}]},
+    {ov:[],img:[]}
+  ]),true);
+  for(const rotation of [NaN,Infinity,-Infinity,"15",true,null]){
+    assert.throws(()=>geometry.assertValidOverlayRotations([{ov:[{t:"note",rotation}],img:[]}]),TypeError);
+    assert.throws(()=>geometry.assertValidOverlayRotations([{ov:[],img:[{rotation}]}]),TypeError);
+  }
+  assert.throws(()=>geometry.assertValidOverlayRotations([{ov:{},img:[]}]),TypeError);
+  assert.throws(()=>geometry.assertValidOverlayRotations([null]),TypeError);
+});
