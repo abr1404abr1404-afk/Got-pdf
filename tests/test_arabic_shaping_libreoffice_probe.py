@@ -129,12 +129,22 @@ class LibreOfficeArabicPdfProbeTests(unittest.TestCase):
         if not shutil.which("pdftotext"):
             self.skipTest("Poppler pdftotext is not installed")
         self.assertEqual(len(self.poppler_extracted), len(self.cases))
-        mismatches = [
-            case["id"]
-            for case, extracted in zip(self.cases, self.poppler_extracted)
-            if _normalize(extracted) != _normalize(case["expected_logical_text"])
-        ]
-        print("LibreOffice PDF Poppler extraction mismatches:", json.dumps(mismatches))
+        diagnostics = []
+        for index, (case, poppler_text) in enumerate(zip(self.cases, self.poppler_extracted)):
+            pymupdf_text = self.extracted[index]
+            expected = case["expected_logical_text"]
+            diagnostics.append({
+                "fixture": case["id"],
+                "pymupdf_matches_logical_text": _normalize(pymupdf_text) == _normalize(expected),
+                "poppler_matches_logical_text": _normalize(poppler_text) == _normalize(expected),
+                "expected": expected,
+                "pymupdf_extracted": pymupdf_text,
+                "poppler_extracted": poppler_text,
+            })
+        print(
+            "LibreOffice PDF independent text extraction diagnostics:",
+            json.dumps(diagnostics, ensure_ascii=False, sort_keys=True),
+        )
 
     def test_known_extraction_gaps_are_characterized(self):
         mismatches = {}
