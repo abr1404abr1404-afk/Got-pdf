@@ -1,5 +1,6 @@
 """Tests for Alfalqi's engine-neutral canonical document model."""
 import unittest
+from types import MappingProxyType
 from uuid import uuid4
 
 from document_model import (
@@ -96,6 +97,25 @@ class DocumentModelTests(unittest.TestCase):
                 object_id=str(uuid4()), page_id=self.page_id, kind="text",
                 bounds=Rect(0, 0, 10, 10), confidence=1.5,
             )
+
+    def test_snapshot_metadata_is_deeply_immutable(self):
+        page = DocumentPage(
+            self.page_id, 0, 595, 842,
+            metadata={"layout": {"columns": 2}, "tags": ["arabic", "rtl"]},
+        )
+        snapshot = DocumentSnapshot(
+            self.document_id, 0, (page,),
+            metadata={"source": {"name": "upload.pdf"}},
+        )
+        with self.assertRaises(TypeError):
+            page.metadata["new"] = "value"
+        with self.assertRaises(TypeError):
+            page.metadata["layout"]["columns"] = 3
+        with self.assertRaises(AttributeError):
+            page.metadata["tags"].append("changed")
+        exported = snapshot.to_dict()
+        self.assertEqual(exported["pages"][0]["metadata"]["layout"]["columns"], 2)
+        self.assertEqual(exported["metadata"]["source"]["name"], "upload.pdf")
 
     def test_serialization_preserves_rotation_and_engine_provenance(self):
         item = DocumentObject(
