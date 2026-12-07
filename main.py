@@ -58,7 +58,7 @@ from pymupdf_adapter import inspect_pdf_to_snapshot
 from document_reconciliation import reconcile_document_snapshots
 from document_snapshot_codec import snapshot_from_browser_dict, MAX_BROWSER_SNAPSHOT_BYTES
 from pdf_editor_session import PDFEditorSession
-from document_operations import OperationTransaction
+from document_operations import OperationTransaction, MAX_TRANSACTION_PAYLOAD_BYTES
 from pdf_overlay_render_plan import build_overlay_render_plan
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
@@ -2244,8 +2244,8 @@ async def preview_pdf_overlay_plan(request: Request):
             raise HTTPException(413, f"PDF exceeds the {MAX_UPLOAD_MB} MB upload limit.")
         if not raw.startswith(b"%PDF-"):
             raise HTTPException(400, "The uploaded file does not have a PDF header.")
-        if len(transaction_json.encode("utf-8")) > MAX_BROWSER_SNAPSHOT_BYTES:
-            raise HTTPException(413, "Overlay transaction exceeds the 5 MB preview limit.")
+        if len(transaction_json.encode("utf-8")) > MAX_TRANSACTION_PAYLOAD_BYTES:
+            raise HTTPException(413, "Overlay transaction exceeds the 2 MB transaction limit.")
     try:
         session = await run_in_threadpool(
             partial(PDFEditorSession.open, raw, max_pages=MAX_PDF_PAGES)
