@@ -2639,8 +2639,10 @@ async def pdf_edit_assist(
         requested = json.loads(operations)
     except json.JSONDecodeError as exc:
         raise HTTPException(400, "قائمة التعديلات ليست JSON صالحًا.") from exc
+    if isinstance(requested, dict):
+        requested = [requested]
     if not isinstance(requested, list) or len(requested) > 20 or any(not isinstance(item, dict) for item in requested):
-        raise HTTPException(400, "أرسل قائمة من صفر إلى 20 عملية تعديل صالحة.")
+        raise HTTPException(400, "أرسل عملية واحدة أو قائمة من صفر إلى 20 عملية تعديل صالحة.")
     allowed_actions = {"delete", "replace", "replace_ar", "recolor", "scale", "restyle", "move", "delete_vector"}
     if any(item.get("action") not in allowed_actions for item in requested):
         raise HTTPException(422, "توجد عملية تعديل غير مدعومة في القائمة.")
@@ -2669,8 +2671,12 @@ async def pdf_edit_assist(
     for index, operation in enumerate(requested, start=1):
         action = operation.get("action")
         try:
-            if action == "delete_vector":
-                working = await _run_cpu(edit_pdf_vector_objects, working, [operation])
+            if action == "delete_vector" or (
+                action == "delete" and not operation.get("text_hash")
+            ):
+                vector_operation = dict(operation)
+                vector_operation["action"] = "delete"
+                working = await _run_cpu(edit_pdf_vector_objects, working, [vector_operation])
             else:
                 working = await _run_cpu(edit_functions[action], working, operation)
             report["native_edits"].append({"index": index, "action": action, "status": "applied"})
