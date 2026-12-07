@@ -53,6 +53,8 @@ test("Arabic source paragraph can be edited, exported, reopened, and searched", 
   const page = await browser.newPage({ acceptDownloads: true });
   const pageErrors = [];
   page.on("pageerror", error => pageErrors.push(error.message));
+  await page.addInitScript(() => { window.__testPageErrors = []; });
+  page.on("pageerror", error => page.evaluate(message => window.__testPageErrors.push(message), error.message).catch(() => {}));
   try {
     await page.goto(baseUrl + "/edit-pdf-text.html?testDiagnostics=1", { waitUntil: "domcontentloaded" });
     await page.locator("#pdf-source").setInputFiles({
@@ -61,11 +63,27 @@ test("Arabic source paragraph can be edited, exported, reopened, and searched", 
       buffer: fs.readFileSync(fixturePath)
     });
 
+    await page.waitForFunction(() => {
+      const name = document.querySelector("#docName").textContent;
+      const status = document.querySelector("#editor-status").textContent;
+      return name === "arabic-source.pdf" || status.includes("تعذر");
+    }, null, { timeout: 120000 });
+    const openState = await page.evaluate(() => ({
+      name: document.querySelector("#docName").textContent,
+      status: document.querySelector("#editor-status").textContent,
+      title: document.title,
+      pageWidth: document.querySelector("#page").width,
+      pageErrors: window.__testPageErrors || [],
+    }));
+    assert.equal(
+      openState.name,
+      "arabic-source.pdf",
+      "EditCore did not finish opening the Arabic PDF: " + JSON.stringify(openState)
+    );
     await page.waitForFunction(() =>
-      document.querySelector("#docName").textContent === "arabic-source.pdf" &&
       document.querySelector("#page").width > 0 &&
       typeof window.__editCoreDiagnostics === "function",
-      null, { timeout: 150000 }
+      null, { timeout: 30000 }
     );
     const diagnostics = await page.evaluate(() => window.__editCoreDiagnostics());
     const editableBoxes = page.locator("#overlay .para-box:not(.block-box)");
