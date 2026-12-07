@@ -2935,6 +2935,98 @@ async def apply_pdf_workflow_session_edit(
     )
 
 
+
+@app.post("/api/pdf/workflow/session/{session_id}/images")
+async def apply_pdf_workflow_image_edits(
+    session_id: str,
+    expected_revision: int = Form(..., ge=0),
+    operations: str = Form(...),
+):
+    """Apply embedded-image edits to the same revisioned PDF byte session."""
+    try:
+        session = _pdf_workflow_sessions.get(session_id)
+        current = session.read(expected_revision=expected_revision)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if len(operations.encode("utf-8")) > 256 * 1024:
+        raise HTTPException(413, "بيانات تعديل الصور تتجاوز الحد المسموح.")
+    try:
+        parsed = json.loads(operations)
+        if not isinstance(parsed, list) or not parsed or len(parsed) > 100:
+            raise ValueError("أرسل قائمة من 1 إلى 100 عملية صور.")
+        output = await _run_cpu(edit_pdf_images, current, parsed)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(400, "بيانات تعديل الصور ليست JSON صالحًا.") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if len(output) > MAX_CONVERTED_MB * 1024 * 1024:
+        raise HTTPException(413, "حجم PDF الناتج يتجاوز الحد المسموح.")
+    try:
+        state = session.commit(
+            output,
+            expected_revision=expected_revision,
+            operation="embedded_image_edit",
+            report={"operation_count": len(parsed)},
+        )
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return Response(
+        content=session.read(expected_revision=state["revision"]),
+        media_type="application/pdf",
+        headers={
+            "X-Workflow-Session-Id": session_id,
+            "X-Workflow-Revision": str(state["revision"]),
+            "X-Workflow-Source-SHA256": session.source_sha256,
+            "X-Workflow-Current-SHA256": state["current_sha256"],
+        },
+    )
+
+
+@app.post("/api/pdf/workflow/session/{session_id}/redact")
+async def apply_pdf_workflow_redaction(
+    session_id: str,
+    expected_revision: int = Form(..., ge=0),
+    regions: str = Form(...),
+):
+    """Apply permanent redaction as a new revision in the shared PDF journal."""
+    try:
+        session = _pdf_workflow_sessions.get(session_id)
+        current = session.read(expected_revision=expected_revision)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if len(regions.encode("utf-8")) > 1024 * 1024:
+        raise HTTPException(413, "بيانات مناطق الحجب تتجاوز الحد المسموح.")
+    try:
+        output = await _run_cpu(redact_pdf_bytes, current, regions)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if len(output) > MAX_CONVERTED_MB * 1024 * 1024:
+        raise HTTPException(413, "حجم PDF الناتج يتجاوز الحد المسموح.")
+    try:
+        state = session.commit(
+            output,
+            expected_revision=expected_revision,
+            operation="permanent_redaction",
+            report={"regions_json_bytes": len(regions.encode("utf-8"))},
+        )
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return Response(
+        content=session.read(expected_revision=state["revision"]),
+        media_type="application/pdf",
+        headers={
+            "X-Workflow-Session-Id": session_id,
+            "X-Workflow-Revision": str(state["revision"]),
+            "X-Workflow-Source-SHA256": session.source_sha256,
+            "X-Workflow-Current-SHA256": state["current_sha256"],
+        },
+    )
+
+
 @app.post("/api/pdf/workflow/session/{session_id}/undo")
 async def undo_pdf_workflow_session(session_id: str, expected_revision: int = Form(..., ge=0)):
     try:
