@@ -12,7 +12,9 @@ import time
 from uuid import uuid4
 
 
-MAX_SESSIONS = 32
+MAX_SESSIONS = 8
+MAX_SESSION_STORE_BYTES = 160 * 1024 * 1024
+MAX_SESSION_HISTORY_BYTES = 48 * 1024 * 1024
 SESSION_TTL_SECONDS = 30 * 60
 MAX_HISTORY_REVISIONS = 50
 
@@ -70,7 +72,7 @@ class PDFWorkflowSession:
                 "source_sha256": self.source_sha256,
                 "current_sha256": sha256(self.current_bytes).hexdigest(),
                 "revision": self.revision,
-                "page_count": len(self._history),
+                "history_revisions": len(self._history),
                 "can_undo": self._cursor > 0,
                 "can_redo": self._cursor + 1 < len(self._history),
                 "journal": [dict(item) for item in self.journal[-100:]],
@@ -101,7 +103,13 @@ class PDFWorkflowSession:
             del self._history[self._cursor + 1:]
             self._history.append(output)
             self._cursor += 1
-            if len(self._history) > MAX_HISTORY_REVISIONS + 1:
+            while (
+                len(self._history) > 1
+                and (
+                    len(self._history) > MAX_HISTORY_REVISIONS + 1
+                    or sum(len(item) for item in self._history) > MAX_SESSION_HISTORY_BYTES
+                )
+            ):
                 del self._history[0]
                 self._cursor -= 1
             self.revision += 1
@@ -176,8 +184,13 @@ class PDFWorkflowSessionStore:
         with self._lock:
             self._prune()
             if len(self._sessions) >= self._max_sessions:
-                oldest = min(self._sessions.values(), key=lambda item: item.updated_at)
-                del self._sessions[oldest.session_id]
+                raise OverflowError("PDF workflow session capacity is full; retry after an active session expires.")
+            stored_bytes = sum(
+                sum(len(item) for item in current._history)
+                for current in self._sessions.values()
+            )
+            if stored_bytes + len(payload) > MAX_SESSION_STORE_BYTES:
+                raise OverflowError("PDF workflow session memory budget is full; close or wait for an active session to expire.")
             self._sessions[session.session_id] = session
         return session
 
