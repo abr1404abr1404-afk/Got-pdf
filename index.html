@@ -3966,9 +3966,13 @@ comparePicker.onchange=async()=>{
 };
 
 let pdfObjectWorkflow=null;
+function pdfWorkflowDocumentIndex(){
+  const documentIndexes=[...new Set(pages.map(p=>p.d))];
+  if(documentIndexes.length!==1)throw new Error("جلسة التحرير المشتركة تعمل على ملف PDF واحد في كل مرة. افتح الملف المطلوب وحده ثم أعد المحاولة.");
+  return documentIndexes[0];
+}
 function pdfWorkflowSelectionKey(){
-  const selected=pages.filter(p=>p.sel),list=selected.length?selected:pages;
-  return list.map(p=>p.d+":"+p.i).join(",");
+  return "document:"+pdfWorkflowDocumentIndex();
 }
 async function ensurePdfWorkflowSession(base,bytes){
   const selectionKey=pdfWorkflowSelectionKey();
@@ -3981,6 +3985,7 @@ async function ensurePdfWorkflowSession(base,bytes){
   if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر فتح جلسة التحرير المشتركة.");}
   pdfObjectWorkflow=await response.json();
   pdfObjectWorkflow.selectionKey=selectionKey;
+  pdfObjectWorkflow.documentIndex=pdfWorkflowDocumentIndex();
   return pdfObjectWorkflow;
 }
 async function refreshPdfWorkflowState(base){
@@ -4014,6 +4019,20 @@ async function applyPdfWorkflowHistory(action){
   await inspectPdfObjects(true);
 }
 
+async function adoptPdfWorkflowPdfBytes(bytes){
+  if(!pdfObjectWorkflow)throw new Error("لا توجد جلسة تحرير مشتركة مفتوحة.");
+  const documentIndex=pdfWorkflowDocumentIndex();
+  if(documentIndex!==pdfObjectWorkflow.documentIndex)throw new Error("تغيّر الملف النشط؛ افتح جلسة جديدة قبل متابعة التحرير.");
+  const output=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes);
+  const pdf=await pdfjsLib.getDocument({data:output.slice()}).promise;
+  docs[documentIndex].bytes=output;
+  docs[documentIndex].pdf=pdf;
+  for(const page of pages)if(page.d===documentIndex){
+    const sourcePage=await pdf.getPage(page.i);
+    page.nat=sourcePage.rotate||0;
+  }
+  render();
+}
 async function submitPdfObjectWorkflowEdit(base,form){
   if(!pdfObjectWorkflow)throw new Error("ابدأ فحص عناصر الملف لفتح جلسة التحرير المشتركة.");
   form.append("expected_revision",String(pdfObjectWorkflow.revision));
@@ -4216,12 +4235,12 @@ async function inspectPdfObjects(reuseSession=false){
   $("pdfObjectStatus").textContent="جارٍ فحص عناصر الملف…";
   $("pdfObjectWarnings").replaceChildren();$("pdfObjectList").replaceChildren();
   try{
+    const documentIndex=pdfWorkflowDocumentIndex();
     let bytes;
     if(pdfObjectWorkflow){
       bytes=await getPdfWorkflowBytes(base);
     }else{
-      const selected=pages.filter(p=>p.sel);
-      bytes=await buildPdf(selected.length?selected:pages);
+      bytes=docs[documentIndex].bytes;
       await ensurePdfWorkflowSession(base,bytes);
     }
     const form=new FormData();
