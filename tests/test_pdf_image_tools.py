@@ -685,6 +685,56 @@ class PdfImageToolsTests(unittest.TestCase):
         with pymupdf.open(stream=source, filetype="pdf") as original:
             self.assertIn("المجلس", original[0].get_text("text"))
 
+    def test_arabic_replacement_preserves_identical_neighbor_occurrence(self):
+        from pathlib import Path
+        from searchable_pdf import add_searchable_text_layer
+
+        if not any(Path(path).is_file() for path in (
+            "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+        )):
+            self.skipTest("Noto Arabic font is not installed in this test environment")
+
+        doc = pymupdf.open()
+        doc.new_page(width=600, height=240)
+        source = doc.tobytes()
+        doc.close()
+        source = add_searchable_text_layer(source, {
+            "pages": [{
+                "page": 1,
+                "lines": [
+                    {"text": "المجلس", "bbox": [350, 45, 520, 80]},
+                    {"text": "المجلس", "bbox": [350, 125, 520, 160]},
+                ],
+            }],
+        })
+
+        source_text = [
+            item for item in inspect_pdf_objects(source)["objects"]
+            if item["type"] == "text" and item["text"] == "المجلس"
+        ]
+        self.assertEqual(len(source_text), 2, "The fixture must contain two distinct identical text spans")
+        target = source_text[0]
+        output = replace_isolated_arabic_pdf_text(source, {
+            "action": "replace_ar", "page": target["page"],
+            "object_id": target["id"], "text_hash": target["text_hash"],
+            "rect": target["rect"], "replacement": "مجلس",
+        })
+
+        output_text = [
+            item["text"] for item in inspect_pdf_objects(output)["objects"]
+            if item["type"] == "text"
+        ]
+        self.assertEqual(output_text.count("المجلس"), 1)
+        self.assertEqual(output_text.count("مجلس"), 1)
+        with pymupdf.open(stream=source, filetype="pdf") as original:
+            self.assertEqual(
+                sum(item["text"] == "المجلس" for item in inspect_pdf_objects(source)["objects"]
+                    if item["type"] == "text"),
+                2,
+            )
+            self.assertGreaterEqual(len(original[0].get_text("text")), 1)
+
     def test_arabic_replacement_rejects_overflow_without_shrinking_font(self):
         from pathlib import Path
         from searchable_pdf import add_searchable_text_layer
