@@ -23,3 +23,11 @@
 .engine-report-actions button{min-height:42px;padding:8px 16px;border-radius:10px}
 @media(max-width:600px){.engine-report-overlay{padding:8px}.engine-report-card{padding:13px;border-radius:15px;max-height:94vh}.engine-report-document{padding:10px}.engine-report-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){.engine-report-card{scroll-behavior:auto}}
+
+.engine-report-workflow{margin:16px 0;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.engine-report-workflow h4{margin:0 0 8px;font-size:15px}
+.engine-report-workflow-steps{margin:10px 0;padding-inline-start:24px;display:grid;gap:8px}
+.engine-report-workflow-steps li{padding-inline-start:4px}
+.engine-report-workflow-steps li strong,.engine-report-workflow-steps li span{display:block}
+.engine-report-workflow-steps li strong{font-size:13px;font-weight:600}
+.engine-report-workflow-steps li span{margin-top:3px;font-size:11px;color:var(--muted)}
