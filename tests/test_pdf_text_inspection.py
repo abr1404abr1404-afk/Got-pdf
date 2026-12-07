@@ -28,7 +28,7 @@ class PDFTextInspectionTests(unittest.TestCase):
         self.assertEqual(bytes(source), original)
         self.assertEqual(result.snapshot.source_sha256, sha256(original).hexdigest())
         self.assertEqual(len(result.snapshot.pages), 1)
-        self.assertTrue(result.paragraphs)
+        self.assertEqual(len(result.paragraphs), 2)
         all_text = "\\n".join(item.text for item in result.paragraphs)
         self.assertIn("Alfalqi native text inspection", all_text)
         self.assertIn("Separate column", all_text)
