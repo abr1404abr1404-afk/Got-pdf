@@ -550,14 +550,15 @@ independent_path = ROOT / "fixtures" / "real-saudi-basic-law.pdf"
 if not independent_path.is_file():
     raise SystemExit("Independent Arabic PDF fixture not found")
 independent_source = pymupdf.open(independent_path)
-independent_pages = min(3, independent_source.page_count)
+independent_source_page_count = independent_source.page_count
+independent_pages = min(3, independent_source_page_count)
 if independent_pages < 2:
     raise SystemExit("Independent Arabic PDF fixture needs at least two pages")
 independent_reference_parts = [
     independent_source[index].get_text("text") or ""
     for index in range(independent_pages)
 ]
-independent_reference = "\\n".join(independent_reference_parts)
+independent_reference = "\n".join(independent_reference_parts)
 if len(normalize(independent_reference)) < 300:
     raise SystemExit("Independent Arabic PDF has insufficient selectable reference text")
 independent_subset = pymupdf.open()
@@ -595,10 +596,10 @@ independent_arabic_chars = sum(
     1 for char in independent_text if "\u0600" <= char <= "\u06ff"
 )
 independent_report = {
-    "status": "passed",
+    "status": "converted",
     "source": "Saudi Basic Law of Governance (Arabic), independent Refworld-hosted source",
     "source_url": "https://www.refworld.org/sites/default/files/2025-05/alnzam_alasasy_llhkm.pdf",
-    "source_page_count": independent_source.page_count,
+    "source_page_count": independent_source_page_count,
     "tested_pages": independent_pages,
     "reference_chars": len(independent_reference),
     "reference_arabic_chars": sum(
