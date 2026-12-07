@@ -100,6 +100,7 @@ small{color:#9ca3af}
   async function renderLocalFirstPage(bytes) {
     if (!window.pdfjsLib?.getDocument) throw new Error("تعذر تحميل PDF.js.");
     pdfDocument = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+    if (pdfDocument.numPages > 5) throw new Error("الحد الحالي للمعاينة خمس صفحات لكل ملف.");
     currentPage = await pdfDocument.getPage(1);
     currentViewport = currentPage.getViewport({ scale: 1.25 });
     canvas.width = Math.ceil(currentViewport.width);
@@ -119,6 +120,10 @@ small{color:#9ca3af}
     if (!selectedFile) return;
     if (selectedFile.type !== "application/pdf" && !/\.pdf$/i.test(selectedFile.name)) {
       setStatus("يرجى اختيار ملف PDF صالح.", true);
+      return;
+    }
+    if (selectedFile.size > 10 * 1024 * 1024) {
+      setStatus("الحد الحالي لحجم الملف 10 ميغابايت.", true);
       return;
     }
     try {
