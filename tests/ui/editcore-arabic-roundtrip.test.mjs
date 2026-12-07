@@ -74,7 +74,7 @@ test("Arabic source paragraph can be edited, exported, reopened, and searched", 
     await editor.waitFor({ state: "visible", timeout: 15000 });
     await editor.fill("تم تعديل النص العربي بنجاح");
     await editor.press("Tab");
-    await page.waitForFunction(() => !document.querySelector("#save").disabled, { timeout: 15000 });
+    await page.waitForFunction(() => !document.querySelector("#save").disabled, null, { timeout: 15000 });
 
     const downloadPromise = page.waitForEvent("download");
     await page.locator("#save").click();
@@ -97,7 +97,9 @@ test("Arabic source paragraph can be edited, exported, reopened, and searched", 
       mimeType: "application/pdf",
       buffer: savedBytes
     });
-    await page.waitForFunction(() => document.querySelectorAll("#overlay .para-box").length > 0,
+    await page.waitForFunction(() =>
+      document.querySelector("#docName").textContent === "arabic-edited.pdf" &&
+      document.querySelectorAll("#overlay .para-box").length > 0,
       null, { timeout: 60000 });
     await page.locator("#overlay .para-box").first().click({ force: true });
     const reopenedEditor = page.locator("#overlay .editor [contenteditable=true]");
