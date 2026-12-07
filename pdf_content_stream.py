@@ -12,6 +12,8 @@ from typing import Any
 
 import pymupdf
 
+from pdf_cmap import CMapSyntaxError, parse_tounicode_cmap
+
 MAX_CONTENT_STREAM_BYTES = 8 * 1024 * 1024
 MAX_CONTENT_TOKENS = 200_000
 MAX_COMPOSITE_DEPTH = 32
@@ -374,7 +376,7 @@ def analyze_pdf_content_stream(content: bytes | bytearray | memoryview) -> dict[
 
 def _inspect_page_font_resources(document: pymupdf.Document,
                                   page: pymupdf.Page) -> list[dict[str, Any]]:
-    """Inventory page-visible font resources without decoding glyph mappings."""
+    """Inventory page-visible fonts and validate direct ToUnicode streams read-only."""
     resources: list[dict[str, Any]] = []
     try:
         fonts = page.get_fonts(full=True)
@@ -386,14 +388,51 @@ def _inspect_page_font_resources(document: pymupdf.Document,
             continue
         xref, extension, font_type, base_font, resource_name, encoding, *tail = entry
         font_xref = int(xref or 0)
-        has_to_unicode = False
         to_unicode_kind = "unavailable"
+        to_unicode_ref: int | None = None
+        cmap_status = "absent"
+        cmap_summary: dict[str, Any] | None = None
+
         if font_xref > 0:
             try:
-                to_unicode_kind, _value = document.xref_get_key(font_xref, "ToUnicode")
-                has_to_unicode = to_unicode_kind == "xref"
+                to_unicode_kind, value = document.xref_get_key(font_xref, "ToUnicode")
+                if to_unicode_kind == "xref":
+                    match = re.fullmatch(r"\s*(\d+)\s+\d+\s+R\s*", str(value))
+                    if not match:
+                        cmap_status = "unsupported_reference"
+                    else:
+                        to_unicode_ref = int(match.group(1))
+                        if not 0 < to_unicode_ref < document.xref_length():
+                            cmap_status = "invalid_reference"
+                        else:
+                            try:
+                                cmap_bytes = document.xref_stream(to_unicode_ref)
+                            except Exception:
+                                cmap_bytes = None
+                            if cmap_bytes is None:
+                                cmap_status = "stream_unreadable"
+                            elif len(cmap_bytes) > 2 * 1024 * 1024:
+                                cmap_status = "stream_too_large"
+                            else:
+                                try:
+                                    parsed = parse_tounicode_cmap(cmap_bytes)
+                                    cmap_summary = {
+                                        "mapping_count": parsed["mapping_count"],
+                                        "codespace_ranges": parsed["codespace_ranges"],
+                                        "section_counts": parsed["section_counts"],
+                                        "validated": True,
+                                    }
+                                    cmap_status = "validated_subset"
+                                except CMapSyntaxError:
+                                    cmap_status = "invalid_or_unsupported"
+                elif to_unicode_kind == "null":
+                    cmap_status = "absent"
+                else:
+                    cmap_status = "unsupported_entry_kind"
             except Exception:
                 to_unicode_kind = "unreadable"
+                cmap_status = "inspection_error"
+
         resources.append({
             "xref": font_xref,
             "resource_name": str(resource_name or ""),
@@ -402,8 +441,11 @@ def _inspect_page_font_resources(document: pymupdf.Document,
             "extension": str(extension or ""),
             "encoding": str(encoding or ""),
             "referencer_xref": int(tail[0]) if tail and str(tail[0]).lstrip("-").isdigit() else None,
-            "to_unicode_present": has_to_unicode,
+            "to_unicode_present": to_unicode_kind == "xref",
             "to_unicode_entry_kind": to_unicode_kind,
+            "to_unicode_xref": to_unicode_ref,
+            "to_unicode_status": cmap_status,
+            "to_unicode_summary": cmap_summary,
             "glyph_mapping_decoded": False,
         })
     return resources
