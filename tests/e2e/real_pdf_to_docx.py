@@ -592,7 +592,7 @@ independent_quality = analyze_pdf_docx_quality(
     independent_pdf_bytes, independent_docx
 )
 independent_arabic_chars = sum(
-    1 for char in independent_text if "\\u0600" <= char <= "\\u06ff"
+    1 for char in independent_text if "\u0600" <= char <= "\u06ff"
 )
 independent_report = {
     "status": "passed",
@@ -602,7 +602,7 @@ independent_report = {
     "tested_pages": independent_pages,
     "reference_chars": len(independent_reference),
     "reference_arabic_chars": sum(
-        1 for char in independent_reference if "\\u0600" <= char <= "\\u06ff"
+        1 for char in independent_reference if "\u0600" <= char <= "\u06ff"
     ),
     "output_bytes": len(independent_docx),
     "editable_chars": len(independent_text),
