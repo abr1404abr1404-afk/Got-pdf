@@ -10231,7 +10231,7 @@ const ARABIC_FONT_LIBRARY = [
   { family: 'Tajawal', slug: 'tajawal', file: 'Tajawal-Regular.ttf', style: 'حديث' },
   { family: 'Vazirmatn', slug: 'vazirmatn', file: 'Vazirmatn[wght].ttf', weight: '100 900', style: 'حديث' },
   { family: 'Kufam', slug: 'kufam', file: 'Kufam[wght].ttf', weight: '400 900', style: 'كوفي' },
-  { family: 'Rubik', slug: 'rubik', file: 'Rubik[wght].ttf', weight: '300 900', style: 'حديث' },,
+  { family: 'Rubik', slug: 'rubik', file: 'Rubik[wght].ttf', weight: '300 900', style: 'حديث' },
   { family: 'Almarai', slug: 'almarai', file: 'Almarai-Regular.ttf', style: 'حديث' },
   { family: 'Alexandria', slug: 'alexandria', file: 'Alexandria[wght].ttf', weight: '100 900', style: 'حديث' },
   { family: 'Alkalami', slug: 'alkalami', file: 'Alkalami-Regular.ttf', style: 'نسخي' },
