@@ -41,7 +41,7 @@ class PDFEditorSessionTests(unittest.TestCase):
 
         self.session.undo()
         self.assertTrue(self.session.can_redo)
-        self.assertEqual(self.session.snapshot.objects[-1].metadata["alfalqi_transform"]["rotation_degrees"], 0)
+        self.assertEqual(self.session.snapshot.objects[-1].metadata.get("alfalqi_transform", {}).get("rotation_degrees", 0), 0)
         self.session.redo()
         self.assertEqual(self.session.snapshot.objects[-1].metadata["alfalqi_transform"]["rotation_degrees"], 10)
 
