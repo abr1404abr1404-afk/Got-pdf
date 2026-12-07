@@ -59,6 +59,157 @@ def _apply_arabic_direction(docx_bytes: bytes) -> bytes:
     return output.getvalue()
 
 
+def _meaningful_pdf_image_bbox(page, bbox) -> bool:
+    """Return whether an image occurrence is a visible illustration, not a page scan."""
+    try:
+        x0, y0, x1, y1 = (float(value) for value in bbox)
+        page_rect = page.rect
+        if x1 <= x0 or y1 <= y0:
+            return False
+        visible_x0 = max(float(page_rect.x0), x0)
+        visible_y0 = max(float(page_rect.y0), y0)
+        visible_x1 = min(float(page_rect.x1), x1)
+        visible_y1 = min(float(page_rect.y1), y1)
+        visible_width = visible_x1 - visible_x0
+        visible_height = visible_y1 - visible_y0
+        page_area = max(1.0, float(page_rect.width) * float(page_rect.height))
+        area_ratio = max(0.0, visible_width * visible_height) / page_area
+        full_page_background = (
+            area_ratio >= 0.90
+            and x0 <= float(page_rect.x0) + float(page_rect.width) * 0.03
+            and y0 <= float(page_rect.y0) + float(page_rect.height) * 0.03
+            and x1 >= float(page_rect.x1) - float(page_rect.width) * 0.03
+            and y1 >= float(page_rect.y1) - float(page_rect.height) * 0.03
+        )
+        return (
+            visible_width > 0
+            and visible_height > 0
+            and area_ratio >= 0.002
+            and not full_page_background
+        )
+    except (TypeError, ValueError, AttributeError):
+        return False
+
+
+def count_pdf_image_placements(page) -> int | None:
+    """Count meaningful displayed image occurrences, including repeated uses and inline images."""
+    try:
+        image_info = page.get_image_info()
+    except Exception:
+        return None
+    return sum(
+        1 for item in image_info
+        if isinstance(item, dict) and _meaningful_pdf_image_bbox(page, item.get("bbox"))
+    )
+
+
+def extract_pdf_image_regions(page, scale: float = 1.0, total_bytes: int = 0) -> dict:
+    """Extract bounded, placed image occurrences as Word-compatible image objects.
+
+    Page-sized scan backgrounds are intentionally omitted because OCR text is rebuilt
+    as editable paragraphs. Each other visible occurrence is retained independently,
+    even when the same PDF image resource is reused at multiple positions.
+    """
+    max_images_per_page = 12
+    max_image_bytes = 8 * 1024 * 1024
+    max_total_image_bytes = 15 * 1024 * 1024
+    max_image_pixels = 40_000_000
+    result = {
+        "images": [],
+        "detected_count": 0,
+        "exported_count": 0,
+        "skipped_count": 0,
+        "added_bytes": 0,
+        "total_bytes": max(0, int(total_bytes or 0)),
+    }
+    try:
+        blocks = (page.get_text("dict") or {}).get("blocks", [])
+    except Exception:
+        count = count_pdf_image_placements(page)
+        result["detected_count"] = max(0, int(count or 0))
+        result["skipped_count"] = result["detected_count"] or 1
+        return result
+
+    eligible_blocks = [
+        block for block in blocks
+        if isinstance(block, dict)
+        and block.get("type") == 1
+        and _meaningful_pdf_image_bbox(page, block.get("bbox"))
+    ]
+    result["detected_count"] = len(eligible_blocks)
+
+    for block in eligible_blocks:
+        if len(result["images"]) >= max_images_per_page:
+            result["skipped_count"] += 1
+            continue
+        box = block.get("bbox")
+        try:
+            x0, y0, x1, y1 = (float(value) for value in box)
+            pixel_width = int(block.get("width") or 0)
+            pixel_height = int(block.get("height") or 0)
+        except (TypeError, ValueError):
+            result["skipped_count"] += 1
+            continue
+        if pixel_width < 1 or pixel_height < 1 or pixel_width * pixel_height > max_image_pixels:
+            result["skipped_count"] += 1
+            continue
+
+        image_data = block.get("image")
+        if not isinstance(image_data, bytes) or not image_data or len(image_data) > max_image_bytes:
+            result["skipped_count"] += 1
+            continue
+        mask_data = block.get("mask")
+        extension = str(block.get("ext") or "").lower()
+        supported_extensions = {"bmp", "gif", "jpeg", "jpg", "png", "tif", "tiff"}
+        try:
+            from PIL import Image
+
+            with Image.open(io.BytesIO(image_data)) as source_image:
+                source_image.load()
+                if source_image.width * source_image.height > max_image_pixels:
+                    raise ValueError("image pixel limit exceeded")
+                needs_conversion = bool(mask_data) or extension not in supported_extensions
+                if needs_conversion:
+                    output_image = source_image.copy()
+                    if mask_data:
+                        with Image.open(io.BytesIO(mask_data)) as source_mask:
+                            source_mask.load()
+                            alpha = source_mask.convert("L")
+                        if alpha.size != output_image.size:
+                            resampling = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
+                            alpha = alpha.resize(output_image.size, resampling)
+                        output_image = output_image.convert("RGBA")
+                        output_image.putalpha(alpha)
+                    elif output_image.mode not in {"RGB", "RGBA"}:
+                        output_image = output_image.convert(
+                            "RGBA" if "transparency" in output_image.info else "RGB"
+                        )
+                    converted = io.BytesIO()
+                    output_image.save(converted, format="PNG", optimize=True)
+                    image_data = converted.getvalue()
+            if not image_data or len(image_data) > max_image_bytes:
+                raise ValueError("converted image exceeds byte limit")
+        except Exception:
+            result["skipped_count"] += 1
+            continue
+
+        if result["total_bytes"] + len(image_data) > max_total_image_bytes:
+            result["skipped_count"] += 1
+            continue
+        result["images"].append({
+            "data": image_data,
+            "bbox": [
+                round(x0 * scale), round(y0 * scale),
+                round(x1 * scale), round(y1 * scale),
+            ],
+        })
+        result["added_bytes"] += len(image_data)
+        result["total_bytes"] += len(image_data)
+
+    result["exported_count"] = len(result["images"])
+    return result
+
+
 def _append_ocr_word_table(document, table_data: dict, direction: str):
     """Append a bounded, editable table reconstructed from OCR cell rows."""
     from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
@@ -742,6 +893,8 @@ def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_ov
         "output_table_count": 0,
         "output_image_count": 0,
         "source_image_count": 0,
+        "source_image_resource_count": 0,
+        "source_image_count_basis": "displayed-placements",
         "quality_status": "needs_review",
         "quality_warning": "لم تُثبت مؤشرات الجودة أن النص والتسلسل نُقلا بالكامل؛ راجع ملف Word قبل الاعتماد.",
     }
@@ -765,7 +918,13 @@ def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_ov
                     report["analysis_status"] = "source_text_limit_exceeded"
                     return report
                 source_parts.append(page_text)
-                report["source_image_count"] += len(page.get_images(full=True))
+                displayed_images = count_pdf_image_placements(page)
+                if displayed_images is None:
+                    report["source_image_count_basis"] = "resource-fallback"
+                    report["source_image_count"] += len(page.get_images(full=True))
+                else:
+                    report["source_image_count"] += displayed_images
+                report["source_image_resource_count"] += len(page.get_images(full=True))
         finally:
             source.close()
 
