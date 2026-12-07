@@ -25,6 +25,13 @@ class ToUnicodeCMapTests(unittest.TestCase):
         self.assertEqual(report["mappings"]["11"], "b")
         self.assertEqual(report["mappings"]["12"], "c")
 
+    def test_tokenizes_escaped_parentheses_in_prolog_strings(self):
+        cmap = (
+            b"begincmap /Comment (escaped \) parenthesis and \\ slash) def "
+            b"1 begincodespacerange <00> <FF> endcodespacerange endcmap"
+        )
+        self.assertTrue(parse_tounicode_cmap(cmap)["validated"])
+
     def test_parses_bfrange_destination_array_and_surrogate_pair(self):
         cmap = (
             b"begincmap\n1 begincodespacerange <0000> <FFFF> endcodespacerange\n"
