@@ -171,16 +171,23 @@ second_response = requests.get(
     },
 )
 second_response.raise_for_status()
-second_pdf_path = OUT / "real-hail-roads-regulation.pdf"
+second_pdf_path = OUT / "real-roads-buildings-arabic.pdf"
 second_pdf_path.write_bytes(second_response.content)
 if not second_response.content.startswith(b"%PDF-"):
     raise RuntimeError("Independent Arabic PDF fixture is not a valid PDF")
 second_doc = pymupdf.open(stream=second_response.content, filetype="pdf")
 if second_doc.page_count < 3:
     raise RuntimeError("Independent Arabic PDF fixture must contain at least 3 pages")
+second_page_indices = sorted({
+    0,
+    1,
+    2,
+    second_doc.page_count // 2,
+    second_doc.page_count - 1,
+})
 second_page_text = [
     second_doc[index].get_text("text") or ""
-    for index in range(min(3, second_doc.page_count))
+    for index in second_page_indices
 ]
 if sum(len(value) for value in second_page_text) < 300:
     raise RuntimeError("Independent Arabic PDF fixture has insufficient extractable text")
@@ -189,6 +196,7 @@ second_metadata = {
     "document": "Roads and Buildings regulation (Arabic), Ministry of Municipal Rural Affairs and Housing",
     "page_count": second_doc.page_count,
     "tested_pages": len(second_page_text),
+    "tested_source_pages": [index + 1 for index in second_page_indices],
     "reference_chars": sum(len(value) for value in second_page_text),
     "arabic_chars": sum(
         1 for value in second_page_text for char in value
