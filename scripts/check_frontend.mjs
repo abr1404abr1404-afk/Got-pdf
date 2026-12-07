@@ -63,7 +63,7 @@ for (const match of html.matchAll(scriptPattern)) {
   }
 }
 
-for (const feature of ['id="inspectEngines"', 'id="viewEngineReport"', 'AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib)', 'AlFaqiEngineInspectionReport.summarizeInspection', '/api/pdf/document/reconcile', 'doc.engineInspection=result', 'showEngineInspectionReport(engineInspectionReports())', 'downloadEngineInspectionReport(currentEngineInspectionReports)', 'تنزيل التقرير JSON', 'يتطلب فحص المحركات إرسال نسخة من ملفات PDF المحددة إلى خادم الفلقي']) {
+for (const feature of ['id="inspectEngines"', 'id="openOverlayPreview"', 'href="./pdf-overlay-editor.html"', 'id="viewEngineReport"', 'AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib)', 'AlFaqiEngineInspectionReport.summarizeInspection', '/api/pdf/document/reconcile', 'doc.engineInspection=result', 'showEngineInspectionReport(engineInspectionReports())', 'downloadEngineInspectionReport(currentEngineInspectionReports)', 'تنزيل التقرير JSON', 'يتطلب فحص المحركات إرسال نسخة من ملفات PDF المحددة إلى خادم الفلقي']) {
   if (!html.includes(feature)) failures.push("Explicit cross-engine PDF inspection action is missing or incomplete: " + feature);
 }
 
