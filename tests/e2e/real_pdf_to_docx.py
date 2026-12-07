@@ -543,11 +543,84 @@ if full_document_report["status"] != "passed":
         }, ensure_ascii=False)
     )
 
+# Validate a second, independent Arabic legal PDF over multiple pages.
+# Keep this diagnostic separate from the Dubai source and report quality warnings
+# without turning a successful DOCX package into a fidelity pass.
+independent_path = ROOT / "fixtures" / "real-saudi-basic-law.pdf"
+if not independent_path.is_file():
+    raise SystemExit("Independent Arabic PDF fixture not found")
+independent_source = pymupdf.open(independent_path)
+independent_pages = min(3, independent_source.page_count)
+if independent_pages < 2:
+    raise SystemExit("Independent Arabic PDF fixture needs at least two pages")
+independent_reference_parts = [
+    independent_source[index].get_text("text") or ""
+    for index in range(independent_pages)
+]
+independent_reference = "\\n".join(independent_reference_parts)
+if len(normalize(independent_reference)) < 300:
+    raise SystemExit("Independent Arabic PDF has insufficient selectable reference text")
+independent_subset = pymupdf.open()
+independent_subset.insert_pdf(
+    independent_source, from_page=0, to_page=independent_pages - 1
+)
+independent_pdf_bytes = independent_subset.tobytes()
+independent_subset.close()
+with TestClient(main.app) as client:
+    independent_response = client.post(
+        "/api/convert/pdf-to-docx",
+        files={
+            "file": (
+                "real-saudi-basic-law-first-pages.pdf",
+                independent_pdf_bytes,
+                "application/pdf",
+            )
+        },
+    )
+if independent_response.status_code != 200:
+    raise SystemExit(
+        "Independent Arabic PDF-to-Word API failed: "
+        f"{independent_response.status_code} {independent_response.text[:1000]}"
+    )
+independent_docx = independent_response.content
+if not independent_docx.startswith(b"PK"):
+    raise SystemExit("Independent Arabic PDF conversion did not produce a DOCX package")
+independent_text, independent_paragraphs, independent_images = read_docx(independent_docx)
+if len(normalize(independent_text)) < 80:
+    raise SystemExit("Independent Arabic PDF DOCX contains too little editable text")
+independent_quality = analyze_pdf_docx_quality(
+    independent_pdf_bytes, independent_docx
+)
+independent_arabic_chars = sum(
+    1 for char in independent_text if "\\u0600" <= char <= "\\u06ff"
+)
+independent_report = {
+    "status": "passed",
+    "source": "Saudi Basic Law of Governance (Arabic), independent Refworld-hosted source",
+    "source_url": "https://www.refworld.org/sites/default/files/2025-05/alnzam_alasasy_llhkm.pdf",
+    "source_page_count": independent_source.page_count,
+    "tested_pages": independent_pages,
+    "reference_chars": len(independent_reference),
+    "reference_arabic_chars": sum(
+        1 for char in independent_reference if "\\u0600" <= char <= "\\u06ff"
+    ),
+    "output_bytes": len(independent_docx),
+    "editable_chars": len(independent_text),
+    "editable_arabic_chars": independent_arabic_chars,
+    "paragraphs": independent_paragraphs,
+    "images": independent_images,
+    "quality": independent_quality,
+    "render": render_docx_metrics(independent_docx, independent_source[0]),
+}
+(OUT / "real-saudi-basic-law-first-pages.docx").write_bytes(independent_docx)
+independent_source.close()
+
 report = {
     "source": "Dubai government public legal PDF, first page",
     "source_url": "https://dlp.dubai.gov.ae/",
     "source_page_count": source.page_count,
     "tested_pages": 1,
+    "independent_arabic_document": independent_report,
     "source_reference_chars": len(reference),
     "native_layout_candidate": native_layout_candidate,
     "native_merged_candidate": native_merged_candidate,
