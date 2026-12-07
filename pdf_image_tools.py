@@ -627,6 +627,43 @@ def inspect_pdf_objects(data: bytes) -> dict[str, Any]:
 MAX_TEXT_EDIT_CHARS = 240
 
 
+
+
+def _page_render_snapshot(page: pymupdf.Page):
+    """Render one page at a bounded resolution for outside-region integrity checks."""
+    rect = page.rect
+    area = max(1.0, float(rect.width) * float(rect.height))
+    scale = min(1.5, math.sqrt(3_000_000 / area))
+    if scale < 0.25:
+        raise ValueError("أبعاد الصفحة كبيرة جدًا للتحقق البصري الآمن؛ لم يتم تعديل النص.")
+    return page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False), scale
+
+
+def _render_matches_outside_rect(before, after, rect: pymupdf.Rect,
+                                 scale: float, padding: int = 4) -> bool:
+    if (before.width, before.height, before.n) != (after.width, after.height, after.n):
+        return False
+    x0 = max(0, int(math.floor(rect.x0 * scale)) - padding)
+    y0 = max(0, int(math.floor(rect.y0 * scale)) - padding)
+    x1 = min(before.width, int(math.ceil(rect.x1 * scale)) + padding)
+    y1 = min(before.height, int(math.ceil(rect.y1 * scale)) + padding)
+    before_bytes, after_bytes = before.samples, after.samples
+    stride = before.width * before.n
+    for row in range(before.height):
+        row_start = row * stride
+        if row < y0 or row >= y1:
+            if before_bytes[row_start:row_start + stride] != after_bytes[row_start:row_start + stride]:
+                return False
+            continue
+        left_end = row_start + x0 * before.n
+        right_start = row_start + x1 * before.n
+        if before_bytes[row_start:left_end] != after_bytes[row_start:left_end]:
+            return False
+        if before_bytes[right_start:row_start + stride] != after_bytes[right_start:row_start + stride]:
+            return False
+    return True
+
+
 def replace_isolated_latin_pdf_text(data: bytes, operation: dict[str, Any]) -> bytes:
     """Replace one isolated horizontal Latin span; retain baseline, size, and color."""
     if not isinstance(operation, dict) or operation.get("action") != "replace":
@@ -728,10 +765,16 @@ def replace_isolated_latin_pdf_text(data: bytes, operation: dict[str, Any]) -> b
             if index != span_index
             if (identity := _text_identity(span["text"]))
         )
+        before_render, render_scale = _page_render_snapshot(page)
         page.add_redact_annot(target_rect, fill=None, cross_out=False)
         page.apply_redactions(images=0, graphics=0, text=0)
         page.insert_text((float(origin[0]), float(origin[1])), replacement,
                          fontname=font_alias, fontsize=fontsize, color=color, overlay=True)
+        after_render, _after_scale = _page_render_snapshot(page)
+        if not _render_matches_outside_rect(
+            before_render, after_render, target_rect, render_scale
+        ):
+            raise ValueError("تغيّرت بكسلات خارج منطقة النص؛ أُلغي التعديل لحماية خلفية الصفحة.")
 
         # Require the exact post-edit multiset: untouched text spans must remain
         # with their original multiplicities, and one replacement span is added.
