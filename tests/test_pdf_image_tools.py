@@ -2,7 +2,13 @@ import unittest
 
 import pymupdf
 
-from pdf_image_tools import list_pdf_images, edit_pdf_images, inspect_pdf_objects, edit_pdf_vector_objects, delete_isolated_pdf_text, replace_isolated_latin_pdf_text, replace_isolated_arabic_pdf_text, recolor_isolated_pdf_vector, scale_isolated_pdf_vector, restyle_isolated_pdf_vector, move_isolated_pdf_vector, edit_pdf_images
+from pdf_image_tools import (
+    _base14_font_alias, _render_matches_outside_rect,
+    list_pdf_images, edit_pdf_images, inspect_pdf_objects, edit_pdf_vector_objects,
+    delete_isolated_pdf_text, replace_isolated_latin_pdf_text,
+    replace_isolated_arabic_pdf_text, recolor_isolated_pdf_vector,
+    scale_isolated_pdf_vector, restyle_isolated_pdf_vector, move_isolated_pdf_vector,
+)
 
 
 class PdfImageToolsTests(unittest.TestCase):
@@ -181,6 +187,69 @@ class PdfImageToolsTests(unittest.TestCase):
                 "rect": item["rect"], "action": "resize", "scale": 8,
             }])
 
+    def test_inspection_reports_native_candidate_and_arabic_writer_requirement(self):
+        doc = pymupdf.open()
+        page = doc.new_page(width=420, height=220)
+        page.insert_text((30, 60), "EditableLabel", fontsize=12)
+        source = doc.tobytes()
+        doc.close()
+
+        from searchable_pdf import add_searchable_text_layer
+        source = add_searchable_text_layer(source, {
+            "pages": [{
+                "page": 1,
+                "lines": [{"text": "مرحبا", "bbox": [30, 100, 150, 130]}],
+            }],
+        })
+        objects = [
+            item for item in inspect_pdf_objects(source)["objects"]
+            if item["type"] == "text"
+        ]
+        latin = next(item for item in objects if item["text"] == "EditableLabel")
+        arabic = next(item for item in objects if "مرحبا" in item["text"])
+        self.assertTrue(latin["editability"]["candidate"])
+        self.assertEqual(latin["editability"]["strategy"], "native_pdf_text_object")
+        self.assertEqual(latin["editability"]["background"], "preserve_existing_page_content")
+        self.assertFalse(arabic["editability"]["candidate"])
+        self.assertEqual(arabic["editability"]["strategy"], "arabic_shaped_writer_required")
+
+    def test_render_guard_detects_changes_outside_target_region(self):
+        doc = pymupdf.open()
+        page = doc.new_page(width=320, height=180)
+        before = page.get_pixmap(alpha=False)
+        page.draw_rect(pymupdf.Rect(220, 110, 280, 150), color=None, fill=(1, 0, 0))
+        after = page.get_pixmap(alpha=False)
+        self.assertTrue(_render_matches_outside_rect(
+            before, before, pymupdf.Rect(20, 20, 80, 80), 1.0
+        ))
+        self.assertFalse(_render_matches_outside_rect(
+            before, after, pymupdf.Rect(20, 20, 80, 80), 1.0
+        ))
+        doc.close()
+
+    def test_base14_font_alias_never_substitutes_arial(self):
+        self.assertEqual(_base14_font_alias("Helvetica"), "helv")
+        self.assertEqual(_base14_font_alias("Times-Roman"), "tiro")
+        self.assertEqual(_base14_font_alias("ABCDEF+Courier-Bold"), "cobo")
+        self.assertIsNone(_base14_font_alias("Arial"))
+        self.assertIsNone(_base14_font_alias("ArialMT"))
+        self.assertIsNone(_base14_font_alias(""))
+
+    def test_inspection_rejects_native_candidate_over_vector_background(self):
+        doc = pymupdf.open()
+        page = doc.new_page(width=420, height=180)
+        page.draw_rect(pymupdf.Rect(20, 35, 180, 75), color=None, fill=(0.9, 0.9, 0.9))
+        page.insert_text((30, 60), "OverArtwork", fontsize=12)
+        source = doc.tobytes()
+        doc.close()
+
+        target = next(
+            item for item in inspect_pdf_objects(source)["objects"]
+            if item["type"] == "text" and item["text"] == "OverArtwork"
+        )
+        self.assertFalse(target["editability"]["candidate"])
+        self.assertIn("يتداخل مع صورة أو رسم", target["editability"]["note"])
+
     def test_replace_isolated_latin_text_preserves_other_text_and_source(self):
         doc = pymupdf.open()
         page = doc.new_page(width=400, height=200)
@@ -202,6 +271,127 @@ class PdfImageToolsTests(unittest.TestCase):
             self.assertIn("KeepMe", text)
         with pymupdf.open(stream=source, filetype="pdf") as original:
             self.assertIn("OldLabel", original[0].get_text())
+
+    def test_latin_replacement_preserves_duplicate_neighbor_span(self):
+        doc = pymupdf.open()
+        page = doc.new_page(width=420, height=220)
+        page.insert_text((30, 55), "OldLabel", fontsize=12)
+        page.insert_text((30, 120), "OldLabel", fontsize=12)
+        page.insert_text((250, 185), "KeepMe", fontsize=12)
+        source = doc.tobytes()
+        doc.close()
+
+        source_objects = [
+            item for item in inspect_pdf_objects(source)["objects"]
+            if item["type"] == "text"
+        ]
+        targets = [item for item in source_objects if item["text"] == "OldLabel"]
+        self.assertEqual(len(targets), 2)
+        target = targets[0]
+        output = replace_isolated_latin_pdf_text(source, {
+            "action": "replace", "page": target["page"],
+            "object_id": target["id"], "text_hash": target["text_hash"],
+            "rect": target["rect"], "replacement": "NewTag",
+        })
+
+        output_text = [
+            item["text"] for item in inspect_pdf_objects(output)["objects"]
+            if item["type"] == "text"
+        ]
+        self.assertEqual(output_text.count("OldLabel"), 1)
+        self.assertEqual(output_text.count("NewTag"), 1)
+        self.assertEqual(output_text.count("KeepMe"), 1)
+        with pymupdf.open(stream=source, filetype="pdf") as original:
+            self.assertEqual(original[0].get_text("text").count("OldLabel"), 2)
+
+    def test_text_edits_reject_form_widget_and_link_regions(self):
+        doc = pymupdf.open()
+        page = doc.new_page(width=600, height=240)
+        page.insert_text((30, 60), "Label", fontsize=12)
+        page.insert_text((170, 60), "RemoveMe", fontsize=12)
+        page.insert_text((30, 145), "LinkLabel", fontsize=12)
+
+        for field_name, rect in (
+            ("label-field", pymupdf.Rect(20, 40, 110, 70)),
+            ("delete-field", pymupdf.Rect(160, 40, 260, 70)),
+        ):
+            widget = pymupdf.Widget()
+            widget.field_name = field_name
+            widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+            widget.rect = rect
+            page.add_widget(widget)
+
+        page.insert_link({
+            "kind": pymupdf.LINK_URI,
+            "from": pymupdf.Rect(20, 120, 115, 150),
+            "uri": "https://example.com",
+        })
+        arabic_widget = pymupdf.Widget()
+        arabic_widget.field_name = "arabic-field"
+        arabic_widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+        arabic_widget.rect = pymupdf.Rect(315, 30, 535, 85)
+        page.add_widget(arabic_widget)
+
+        source = doc.tobytes()
+        doc.close()
+
+        from pathlib import Path
+        from searchable_pdf import add_searchable_text_layer
+        arabic_font_exists = any(Path(path).is_file() for path in (
+            "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+        ))
+        if arabic_font_exists:
+            source = add_searchable_text_layer(source, {
+                "pages": [{
+                    "page": 1,
+                    "lines": [{"text": "المجلس", "bbox": [330, 40, 520, 75]}],
+                }],
+            })
+
+        objects = [
+            item for item in inspect_pdf_objects(source)["objects"]
+            if item["type"] == "text"
+        ]
+        label = next(item for item in objects if item["text"] == "Label")
+        removable = next(item for item in objects if item["text"] == "RemoveMe")
+        linked = next(item for item in objects if item["text"] == "LinkLabel")
+
+        with self.assertRaisesRegex(ValueError, "حقل نموذج PDF"):
+            replace_isolated_latin_pdf_text(source, {
+                "action": "replace", "page": label["page"],
+                "object_id": label["id"], "text_hash": label["text_hash"],
+                "rect": label["rect"], "replacement": "NewLabel",
+            })
+        with self.assertRaisesRegex(ValueError, "حقل نموذج PDF"):
+            delete_isolated_pdf_text(source, {
+                "action": "delete", "page": removable["page"],
+                "object_id": removable["id"], "text_hash": removable["text_hash"],
+                "rect": removable["rect"],
+            })
+        with self.assertRaisesRegex(ValueError, "رابط PDF"):
+            replace_isolated_latin_pdf_text(source, {
+                "action": "replace", "page": linked["page"],
+                "object_id": linked["id"], "text_hash": linked["text_hash"],
+                "rect": linked["rect"], "replacement": "NewLink",
+            })
+
+        if arabic_font_exists:
+            arabic = next(item for item in objects
+                          if item["type"] == "text" and "المجلس" in item["text"])
+            with self.assertRaisesRegex(ValueError, "حقل نموذج PDF"):
+                replace_isolated_arabic_pdf_text(source, {
+                    "action": "replace_ar", "page": arabic["page"],
+                    "object_id": arabic["id"], "text_hash": arabic["text_hash"],
+                    "rect": arabic["rect"], "replacement": "مجلس",
+                })
+
+        with pymupdf.open(stream=source, filetype="pdf") as original:
+            extracted = original[0].get_text("text")
+            for preserved in ("Label", "RemoveMe", "LinkLabel"):
+                self.assertIn(preserved, extracted)
+            self.assertEqual(len(list(original[0].widgets() or [])), 3)
+            self.assertEqual(len(original[0].get_links()), 1)
 
     def test_replace_latin_text_rejects_arabic(self):
         doc = pymupdf.open()
@@ -601,6 +791,19 @@ class PdfImageToolsTests(unittest.TestCase):
                 "replacement": "hello",
             })
 
+    def test_arabic_text_replacement_rejects_actual_line_breaks(self):
+        source = self.arabic_text_pdf()
+        target = next(item for item in inspect_pdf_objects(source)["objects"]
+                      if item["type"] == "text")
+        for replacement in ("نص\nجديد", "نص\rجديد"):
+            with self.subTest(replacement=repr(replacement)):
+                with self.assertRaisesRegex(ValueError, "سطرًا عربيًا واحدًا"):
+                    replace_isolated_arabic_pdf_text(source, {
+                        "action": "replace_ar", "page": target["page"],
+                        "object_id": target["id"], "text_hash": target["text_hash"],
+                        "rect": target["rect"], "replacement": replacement,
+                    })
+
     def test_rotate_image_90_swaps_placement_dimensions_and_preserves_source(self):
         source = self.source_pdf()
         item = list_pdf_images(source)[0]
@@ -670,6 +873,108 @@ class PdfImageToolsTests(unittest.TestCase):
             self.assertIn("KeepMe", extracted)
             self.assertNotIn("املجلس", compact)
         with pymupdf.open(stream=source, filetype="pdf") as original:
+            self.assertIn("المجلس", original[0].get_text("text"))
+
+    def test_arabic_replacement_preserves_identical_neighbor_occurrence(self):
+        from pathlib import Path
+        from searchable_pdf import add_searchable_text_layer
+
+        if not any(Path(path).is_file() for path in (
+            "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+        )):
+            self.skipTest("Noto Arabic font is not installed in this test environment")
+
+        doc = pymupdf.open()
+        doc.new_page(width=600, height=240)
+        source = doc.tobytes()
+        doc.close()
+        source = add_searchable_text_layer(source, {
+            "pages": [{
+                "page": 1,
+                "lines": [
+                    {"text": "المجلس", "bbox": [350, 45, 520, 80]},
+                    {"text": "المجلس", "bbox": [350, 125, 520, 160]},
+                ],
+            }],
+        })
+
+        source_text = [
+            item for item in inspect_pdf_objects(source)["objects"]
+            if item["type"] == "text" and item["text"] == "المجلس"
+        ]
+        self.assertEqual(len(source_text), 2, "The fixture must contain two distinct identical text spans")
+        target = source_text[0]
+        output = replace_isolated_arabic_pdf_text(source, {
+            "action": "replace_ar", "page": target["page"],
+            "object_id": target["id"], "text_hash": target["text_hash"],
+            "rect": target["rect"], "replacement": "مجلس",
+        })
+
+        output_text = [
+            item["text"] for item in inspect_pdf_objects(output)["objects"]
+            if item["type"] == "text"
+        ]
+        self.assertEqual(output_text.count("المجلس"), 1)
+        self.assertEqual(output_text.count("مجلس"), 1)
+        with pymupdf.open(stream=source, filetype="pdf") as original:
+            self.assertEqual(original[0].get_text("text").count("المجلس"), 2)
+
+    def test_text_delete_and_replacement_reject_rotated_pages(self):
+        from pathlib import Path
+        from searchable_pdf import add_searchable_text_layer
+
+        if not any(Path(path).is_file() for path in (
+            "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+        )):
+            self.skipTest("Noto Arabic font is not installed in this test environment")
+
+        doc = pymupdf.open()
+        page = doc.new_page(width=600, height=240)
+        page.insert_text((40, 190), "KeepMe", fontsize=12)
+        source = doc.tobytes()
+        doc.close()
+        source = add_searchable_text_layer(source, {
+            "pages": [{
+                "page": 1,
+                "lines": [{"text": "المجلس", "bbox": [60, 55, 220, 90]}],
+            }],
+        })
+        with pymupdf.open(stream=source, filetype="pdf") as rotated:
+            rotated[0].set_rotation(90)
+            source = rotated.tobytes(garbage=4, deflate=True)
+
+        objects = inspect_pdf_objects(source)["objects"]
+        latin = next(item for item in objects
+                     if item["type"] == "text" and item["text"] == "KeepMe")
+        arabic = next(item for item in objects
+                      if item["type"] == "text" and "المجلس" in item["text"])
+
+        delete_operation = {
+            "action": "delete", "page": latin["page"],
+            "object_id": latin["id"], "text_hash": latin["text_hash"],
+            "rect": latin["rect"],
+        }
+        latin_replace_operation = {
+            **delete_operation, "action": "replace", "replacement": "NewTag",
+        }
+        arabic_replace_operation = {
+            "action": "replace_ar", "page": arabic["page"],
+            "object_id": arabic["id"], "text_hash": arabic["text_hash"],
+            "rect": arabic["rect"], "replacement": "مجلس",
+        }
+
+        with self.assertRaisesRegex(ValueError, "الصفحات المدارة"):
+            delete_isolated_pdf_text(source, delete_operation)
+        with self.assertRaisesRegex(ValueError, "الصفحات المدارة"):
+            replace_isolated_latin_pdf_text(source, latin_replace_operation)
+        with self.assertRaisesRegex(ValueError, "الصفحات المدارة"):
+            replace_isolated_arabic_pdf_text(source, arabic_replace_operation)
+
+        with pymupdf.open(stream=source, filetype="pdf") as original:
+            self.assertEqual(original[0].rotation, 90)
+            self.assertIn("KeepMe", original[0].get_text("text"))
             self.assertIn("المجلس", original[0].get_text("text"))
 
     def test_arabic_replacement_rejects_overflow_without_shrinking_font(self):

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import hashlib
 import io
 import json
 import math
@@ -29,6 +30,7 @@ from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, ImageOps
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from pdf_tools import compress_pdf_bytes
 from pdf_batch import compress_pdf_batch
@@ -37,7 +39,7 @@ from searchable_pdf import add_searchable_text_layer
 from redaction import redact_pdf_bytes
 from document_export import create_docx, create_xlsx
 from pdf_security import unlock_pdf_bytes
-from pdf_to_docx import convert_pdf_to_docx, analyze_pdf_docx_quality, create_ocr_docx
+from pdf_to_docx import convert_pdf_to_docx, analyze_pdf_docx_quality, create_ocr_docx, extract_pdf_image_regions, extract_pdf_vector_artwork, count_pdf_image_placements, count_pdf_image_resources
 from pdf_image_tools import list_pdf_images, edit_pdf_images, inspect_pdf_objects, edit_pdf_vector_objects, delete_isolated_pdf_text, replace_isolated_latin_pdf_text, replace_isolated_arabic_pdf_text, recolor_isolated_pdf_vector, scale_isolated_pdf_vector, restyle_isolated_pdf_vector, move_isolated_pdf_vector
 from request_limits import SlidingWindowRateLimiter, validate_pixel_dimensions, RequestBodyLimitMiddleware
 from deployment_config import validate_cors_origins
@@ -51,6 +53,13 @@ from ocr_quality import assess_ocr_quality, should_retry_ocr_quality
 from ocr_engine_selection import select_ocr_candidate, engine_capability_report
 from optional_ocr_workers import run_optional_ocr_worker
 from ocr_region_fusion import fuse_ocr_regions
+from pdf_engine_planner import build_operation_plan
+from pymupdf_adapter import inspect_pdf_to_snapshot
+from document_reconciliation import reconcile_document_snapshots
+from document_snapshot_codec import snapshot_from_browser_dict, MAX_BROWSER_SNAPSHOT_BYTES
+from pdf_editor_session import PDFEditorSession
+from document_operations import OperationTransaction, MAX_TRANSACTION_PAYLOAD_BYTES
+from pdf_overlay_render_plan import build_overlay_render_plan
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
@@ -137,6 +146,12 @@ class ExportPage(BaseModel):
 
 class ExportRequest(BaseModel):
     pages: list[ExportPage] = Field(..., min_length=1, max_length=100)
+
+
+
+class PdfOperationPlanRequest(BaseModel):
+    operations: list[str] = Field(..., min_length=1, max_length=20)
+    context: dict[str, Any] = Field(default_factory=dict)
 
 
 
@@ -305,48 +320,6 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
                 result["tables"] = _detect_tables(image, result["lines"])
                 result = attach_table_regions(result, result["tables"])
 
-            page_images = []
-            # Preserve meaningful embedded illustrations/logos on OCR-rebuilt pages.
-            # Full-page scan images are intentionally omitted because editable OCR
-            # text is rebuilt on top and would otherwise appear twice.
-            try:
-                seen_xrefs = set()
-                for image_info in page.get_images(full=True):
-                    xref = int(image_info[0]) if image_info else 0
-                    if xref <= 0 or xref in seen_xrefs or len(page_images) >= 12:
-                        continue
-                    seen_xrefs.add(xref)
-                    extracted = source.extract_image(xref)
-                    image_bytes = extracted.get("image", b"") if isinstance(extracted, dict) else b""
-                    if not image_bytes or len(image_bytes) > 8 * 1024 * 1024:
-                        continue
-                    if total_embedded_image_bytes + len(image_bytes) > 15 * 1024 * 1024:
-                        continue
-                    for rect in page.get_image_rects(xref):
-                        x0, y0, x1, y1 = (float(value) for value in rect)
-                        if x1 <= x0 or y1 <= y0:
-                            continue
-                        area_ratio = ((x1 - x0) * (y1 - y0)) / max(1.0, page.rect.width * page.rect.height)
-                        full_page_background = (
-                            area_ratio >= 0.90
-                            and x0 <= page.rect.width * 0.03
-                            and y0 <= page.rect.height * 0.03
-                            and x1 >= page.rect.width * 0.97
-                            and y1 >= page.rect.height * 0.97
-                        )
-                        if full_page_background or area_ratio < 0.002:
-                            continue
-                        page_images.append({
-                            "data": image_bytes,
-                            "bbox": [round(x0 * scale), round(y0 * scale),
-                                     round(x1 * scale), round(y1 * scale)],
-                        })
-                        total_embedded_image_bytes += len(image_bytes)
-                        break
-            except Exception:
-                # A malformed/unsupported image must not fail the text conversion.
-                page_images = []
-
             pages_for_docx.append({
                 "page": index + 1,
                 "dpi": OCR_DPI,
@@ -357,8 +330,19 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
                 "direction": (result.get("layout") or {}).get("direction", "rtl"),
                 "lines": result.get("lines") or [],
                 "tables": result.get("tables") or [],
-                "images": page_images,
+                "images": [],
             })
+
+        if needs_ocr:
+            # Extract placed illustrations only when the OCR reconstruction path
+            # will consume them. Fully native PDF conversions use their native
+            # converter or the separately gated hybrid route, avoiding duplicate work.
+            for index, page_data in enumerate(pages_for_docx):
+                image_report = extract_pdf_image_regions(
+                    source.load_page(index), scale, total_embedded_image_bytes
+                )
+                page_data["images"] = image_report["images"]
+                total_embedded_image_bytes = image_report["total_bytes"]
 
         if not needs_ocr:
             # Multi-column pages have a known weakness in pdf2docx: some one-page
@@ -380,7 +364,15 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
                         native_column_pages = []
                         break
                     try:
-                        if page.get_images(full=True) or getattr(page.find_tables(), "tables", []):
+                        image_placements = count_pdf_image_placements(page)
+                        get_drawings = getattr(page, "get_drawings", None)
+                        vector_drawings = get_drawings() if callable(get_drawings) else []
+                        if (
+                            image_placements is None
+                            or image_placements > 0
+                            or vector_drawings
+                            or getattr(page.find_tables(), "tables", [])
+                        ):
                             native_column_pages = []
                             break
                     except Exception:
@@ -412,6 +404,8 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
             if native_hybrid_enabled:
                 hybrid_pages = []
                 hybrid_ok = True
+                hybrid_total_image_bytes = 0
+                hybrid_total_vector_bytes = 0
                 for index in range(source.page_count):
                     page = source.load_page(index)
                     result = _native_pdf_page_result(page, scale)
@@ -419,9 +413,29 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
                         hybrid_ok = False
                         break
                     reasons = _native_pdf_page_simple_rejection_reasons(page, result)
-                    if any(reason != "detected_tables" for reason in reasons):
+                    vector_report = extract_pdf_vector_artwork(
+                        page, scale, hybrid_total_vector_bytes
+                    )
+                    if not vector_report["complete"] or vector_report["skipped_count"]:
                         hybrid_ok = False
                         break
+                    hybrid_total_vector_bytes = vector_report["total_bytes"]
+                    # Vector paths are included only after a complete, transparent
+                    # overlay has been generated. Unknown path operators, clipping,
+                    # or unsupported compositing still reject the hybrid route.
+                    reasons = [reason for reason in reasons if reason != "vector_drawings"]
+                    if any(reason not in {"detected_tables", "embedded_images"} for reason in reasons):
+                        hybrid_ok = False
+                        break
+                    image_placements = count_pdf_image_placements(page)
+                    if image_placements is None:
+                        hybrid_ok = False
+                        break
+                    image_report = extract_pdf_image_regions(page, scale, hybrid_total_image_bytes)
+                    if image_report["skipped_count"] or image_report["exported_count"] != image_placements:
+                        hybrid_ok = False
+                        break
+                    hybrid_total_image_bytes = image_report["total_bytes"]
                     tables = []
                     if "detected_tables" in reasons:
                         # Prefer the same native table geometry that caused this page
@@ -455,20 +469,20 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
                         "image_width": int(result.get("image_width") or 0),
                         "image_height": int(result.get("image_height") or 0),
                         "direction": (result.get("layout") or {}).get("direction", "rtl"),
+                        "layout": result.get("layout") or {},
                         "lines": _merge_native_pdf_lines(result.get("lines") or []),
                         "tables": result.get("tables") or [],
-                        "images": [],
+                        "images": image_report["images"],
+                        "vector_artwork": vector_report["data"],
+                        "positioned_images": True,
                     })
                 if hybrid_ok and len(hybrid_pages) == source.page_count:
                     source.close()
                     output = create_ocr_docx(hybrid_pages)
-                    source_text = "\\n".join(
-                        str(line.get("text", "")).strip()
-                        for page_data in hybrid_pages
-                        for line in (page_data.get("lines") or [])
-                        if str(line.get("text", "")).strip()
-                    )
-                    return (output, "native-hybrid-layout", source_text) if include_quality_text else (output, "native-hybrid-layout")
+                    # A searchable PDF already has its own source text layer. Do not
+                    # compare the reconstructed DOCX against text generated by the same
+                    # layout pipeline; quality analysis must read the original PDF.
+                    return (output, "native-hybrid-layout", "") if include_quality_text else (output, "native-hybrid-layout")
 
             # Experimental and opt-in: only use native reconstruction when every
             # page is text-only, single-column, and confidently free of tables.
@@ -689,10 +703,23 @@ def _native_pdf_page_simple_rejection_reasons(page, result: dict) -> list[str]:
     except (TypeError, ValueError):
         reasons.append("unknown_column_layout")
     try:
-        if page.get_images(full=True):
+        image_placements = count_pdf_image_placements(page)
+        if image_placements is None:
+            # Fall back conservatively to unique image resources on older wrappers
+            # or lightweight test doubles without get_image_info().
+            if count_pdf_image_resources(page):
+                reasons.append("embedded_images")
+        elif image_placements:
             reasons.append("embedded_images")
     except Exception:
         reasons.append("image_inspection_failed")
+    try:
+        get_drawings = getattr(page, "get_drawings", None)
+        if callable(get_drawings) and get_drawings():
+            # Native text reconstruction does not yet reproduce arbitrary PDF paths.
+            reasons.append("vector_drawings")
+    except Exception:
+        reasons.append("vector_inspection_failed")
     try:
         # A raw find_tables() hit is only a candidate. Validate its extracted
         # cell grid so paragraph fragments and single-cell headings do not
@@ -2113,6 +2140,127 @@ def _tesseract_languages() -> list[str]:
         return sorted(pytesseract.get_languages(config=""))
     except Exception:
         return []
+
+
+@app.post("/api/pdf/document/inspect")
+async def inspect_pdf_document(request: Request, file: UploadFile = File(...)):
+    """Create a read-only canonical document snapshot from a PDF upload."""
+    _guard_expensive_request(request, "pdf-document-inspect", client_limit=4, global_limit=12)
+    limit_bytes = MAX_UPLOAD_MB * 1024 * 1024
+    raw = await file.read(limit_bytes + 1)
+    await file.close()
+    if len(raw) > limit_bytes:
+        raise HTTPException(413, f"PDF exceeds the {MAX_UPLOAD_MB} MB upload limit.")
+    if not raw.startswith(b"%PDF-"):
+        raise HTTPException(400, "The uploaded file does not have a PDF header.")
+    try:
+        snapshot = await run_in_threadpool(
+            inspect_pdf_to_snapshot, raw, max_pages=MAX_PDF_PAGES
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return snapshot.to_dict()
+
+
+@app.post("/api/pdf/document/reconcile")
+async def reconcile_pdf_document(request: Request):
+    """Validate and reconcile a PDF.js snapshot against a fresh PyMuPDF inspection.
+
+    This endpoint is read-only: the uploaded PDF is never rewritten and all
+    imported source objects remain non-editable.
+    """
+    _guard_expensive_request(request, "pdf-document-reconcile", client_limit=4, global_limit=12)
+    # Parse the multipart form with an explicit cap for the non-file snapshot
+    # field; FastAPI's implicit form parsing uses a smaller framework default.
+    async with request.form(
+        max_files=1, max_fields=1, max_part_size=MAX_BROWSER_SNAPSHOT_BYTES
+    ) as form:
+        if set(form.keys()) != {"file", "browser_snapshot"}:
+            raise HTTPException(400, "Expected exactly one PDF file and one browser snapshot.")
+        file = form.get("file")
+        browser_snapshot = form.get("browser_snapshot")
+        if not isinstance(file, StarletteUploadFile) or not isinstance(browser_snapshot, str):
+            raise HTTPException(400, "A PDF upload and browser snapshot are required.")
+        limit_bytes = MAX_UPLOAD_MB * 1024 * 1024
+        raw = await file.read(limit_bytes + 1)
+        await file.close()
+        if len(raw) > limit_bytes:
+            raise HTTPException(413, f"PDF exceeds the {MAX_UPLOAD_MB} MB upload limit.")
+        if not raw.startswith(b"%PDF-"):
+            raise HTTPException(400, "The uploaded file does not have a PDF header.")
+        if len(browser_snapshot.encode("utf-8")) > MAX_BROWSER_SNAPSHOT_BYTES:
+            raise HTTPException(413, "Browser snapshot exceeds the 5 MB inspection limit.")
+    try:
+        browser_data = json.loads(browser_snapshot)
+        source_hash = hashlib.sha256(raw).hexdigest()
+        browser_model = snapshot_from_browser_dict(
+            browser_data, expected_source_sha256=source_hash, max_pages=MAX_PDF_PAGES
+        )
+        server_model = await run_in_threadpool(
+            inspect_pdf_to_snapshot, raw, max_pages=MAX_PDF_PAGES
+        )
+        reconciled = reconcile_document_snapshots(
+            server_model, browser_model, preserve_unmatched_secondary=False
+        )
+    except json.JSONDecodeError as exc:
+        raise HTTPException(400, "Browser snapshot is not valid JSON.") from exc
+    except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as exc:
+        raise HTTPException(400, str(exc) or "Browser snapshot schema is invalid.") from exc
+    return reconciled.to_dict()
+
+
+@app.post("/api/pdf/operations/plan")
+async def pdf_operation_plan(payload: PdfOperationPlanRequest):
+    """Return a read-only multi-engine plan; this endpoint never accepts or changes PDF bytes."""
+    try:
+        return build_operation_plan(payload.operations, context=payload.context)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/pdf/document/overlay-preview")
+async def preview_pdf_overlay_plan(request: Request):
+    """Build a read-only preview plan for a transaction of Alfalqi-owned overlays."""
+    _guard_expensive_request(request, "pdf-document-overlay-preview", client_limit=4, global_limit=12)
+    async with request.form(
+        max_files=1, max_fields=3, max_part_size=MAX_BROWSER_SNAPSHOT_BYTES
+    ) as form:
+        if (
+            set(form.keys()) != {"file", "transaction", "page_id"}
+            or len(form.multi_items()) != 3
+        ):
+            raise HTTPException(400, "Expected exactly one PDF file, one transaction, and one page_id.")
+        file = form.get("file")
+        transaction_json = form.get("transaction")
+        page_id = form.get("page_id")
+        if (
+            not isinstance(file, StarletteUploadFile)
+            or not isinstance(transaction_json, str)
+            or not isinstance(page_id, str)
+            or not page_id.strip()
+        ):
+            raise HTTPException(400, "A PDF file, transaction JSON, and page_id are required.")
+        limit_bytes = MAX_UPLOAD_MB * 1024 * 1024
+        raw = await file.read(limit_bytes + 1)
+        await file.close()
+        if len(raw) > limit_bytes:
+            raise HTTPException(413, f"PDF exceeds the {MAX_UPLOAD_MB} MB upload limit.")
+        if not raw.startswith(b"%PDF-"):
+            raise HTTPException(400, "The uploaded file does not have a PDF header.")
+        if len(transaction_json.encode("utf-8")) > MAX_TRANSACTION_PAYLOAD_BYTES:
+            raise HTTPException(413, "Overlay transaction exceeds the 2 MB transaction limit.")
+    try:
+        session = await run_in_threadpool(
+            partial(PDFEditorSession.open, raw, max_pages=MAX_PDF_PAGES)
+        )
+        transaction = OperationTransaction.from_dict(json.loads(transaction_json))
+        session.apply(transaction)
+        plan = build_overlay_render_plan(session.snapshot, page_id)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(400, "Overlay transaction is not valid JSON.") from exc
+    except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as exc:
+        raise HTTPException(400, str(exc) or "Overlay transaction is invalid.") from exc
+    return plan.to_dict()
 
 
 @app.get("/api/health")

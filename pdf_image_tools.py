@@ -4,6 +4,8 @@ from __future__ import annotations
 import math
 import hashlib
 import re
+import unicodedata
+from collections import Counter
 from typing import Any
 
 import pymupdf
@@ -25,6 +27,14 @@ def _open(data: bytes):
         doc.close()
         raise ValueError("عدد صفحات الملف خارج الحد المسموح.")
     return doc
+
+
+def _require_unrotated_text_page(page: pymupdf.Page) -> None:
+    """Reject text edits when page display rotation and text-space geometry differ."""
+    if int(page.rotation) % 360:
+        raise ValueError(
+            "تحرير النص في الصفحات المدارة غير مدعوم حاليًا؛ أعد دوران الصفحة إلى 0 ثم أعد الفهرسة."
+        )
 
 
 def list_pdf_images(data: bytes) -> list[dict[str, Any]]:
@@ -267,6 +277,101 @@ def _overlap_ratio(a: pymupdf.Rect, b: pymupdf.Rect) -> float:
     return intersection.get_area() / max(min(a.get_area(), b.get_area()), 1.0)
 
 
+def _reject_interactive_text_region(page: pymupdf.Page, rect: pymupdf.Rect) -> None:
+    """Do not redact text underneath interactive PDF form fields or links."""
+    for widget in page.widgets() or []:
+        widget_rect = pymupdf.Rect(widget.rect)
+        if _overlap_ratio(rect, widget_rect) > 0:
+            raise ValueError("يتداخل النص مع حقل نموذج PDF؛ لن يتم تعديله.")
+
+    for link in page.get_links() or []:
+        link_bounds = link.get("from")
+        if link_bounds is not None and _overlap_ratio(rect, pymupdf.Rect(link_bounds)) > 0:
+            raise ValueError("يتداخل النص مع رابط PDF؛ لن يتم تعديله.")
+
+
+_BIDI_FORMATTING_CONTROLS = frozenset(map(chr, (
+    0x061C, 0x200E, 0x200F,
+    0x202A, 0x202B, 0x202C, 0x202D, 0x202E,
+    0x2066, 0x2067, 0x2068, 0x2069,
+)))
+
+
+def _text_identity(value: str) -> str:
+    """Normalize text for preservation checks without treating bidi controls as content."""
+    normalized = unicodedata.normalize("NFKC", str(value))
+    without_controls = "".join(
+        character for character in normalized
+        if character not in _BIDI_FORMATTING_CONTROLS
+    )
+    return " ".join(without_controls.split())
+
+
+def _page_text_span_counts(page: pymupdf.Page) -> Counter[str]:
+    counts: Counter[str] = Counter()
+    for block in page.get_text("dict").get("blocks", []):
+        if block.get("type") != 0:
+            continue
+        for line in block.get("lines", []):
+            for span in line.get("spans", []):
+                identity = _text_identity(str(span.get("text", "")).strip())
+                if identity:
+                    counts[identity] += 1
+    return counts
+
+
+
+_BASE14_FONT_ALIASES = {
+    "helvetica": "helv",
+    "helvetica-oblique": "heit",
+    "helvetica-bold": "hebo",
+    "helvetica-boldoblique": "hebi",
+    "courier": "cour",
+    "courier-oblique": "coit",
+    "courier-bold": "cobo",
+    "courier-boldoblique": "cobi",
+    "times-roman": "tiro",
+    "times-italic": "tiit",
+    "times-bold": "tibo",
+    "times-bolditalic": "tibi",
+    "symbol": "symb",
+    "zapfdingbats": "zapfdingbats",
+}
+
+
+def _normalized_pdf_font_name(value: str) -> str:
+    name = str(value or "").strip().lstrip("/")
+    return re.sub(r"^[A-Z]{6}\+", "", name)
+
+
+def _base14_font_alias(font_name: str) -> str | None:
+    """Return only an exact Base-14 match; never treat Arial as Helvetica."""
+    return _BASE14_FONT_ALIASES.get(_normalized_pdf_font_name(font_name).lower())
+
+
+def _font_is_reusable(doc: pymupdf.Document, page: pymupdf.Page,
+                      font_name: str, cache: dict[str, bool]) -> bool:
+    key = str(font_name or "")
+    if key in cache:
+        return cache[key]
+    if _base14_font_alias(key):
+        cache[key] = True
+        return True
+    normalized = _normalized_pdf_font_name(key).lower()
+    for entry in page.get_fonts(full=True):
+        xref, _ext, _kind, basefont, _resource, _encoding, *_ = entry
+        if xref <= 0 or _normalized_pdf_font_name(str(basefont)).lower() != normalized:
+            continue
+        try:
+            extracted = doc.extract_font(xref)
+        except Exception:
+            extracted = None
+        cache[key] = bool(extracted and len(extracted) > 3 and extracted[3])
+        return cache[key]
+    cache[key] = False
+    return False
+
+
 def inspect_pdf_objects(data: bytes) -> dict[str, Any]:
     """Return a bounded inventory of text spans, raster images, vector drawings and annotations."""
     doc = _open(data)
@@ -283,42 +388,122 @@ def inspect_pdf_objects(data: bytes) -> dict[str, Any]:
             text_spans: list[tuple[pymupdf.Rect, str]] = []
             page_images: list[tuple[pymupdf.Rect, dict[str, Any]]] = []
             page_vectors: list[tuple[pymupdf.Rect, dict[str, Any]]] = []
-
-            for block in page.get_text("dict").get("blocks", []):
+            text_blocks = page.get_text("dict").get("blocks", [])
+            extracted_spans = []
+            for block in text_blocks:
                 if block.get("type") != 0:
                     continue
                 for line in block.get("lines", []):
                     for span in line.get("spans", []):
                         raw_text = str(span.get("text", "")).strip()
-                        if not raw_text:
-                            continue
-                        rect = pymupdf.Rect(span.get("bbox", (0, 0, 0, 0)))
-                        text_spans.append((rect, raw_text))
-                        color_value = span.get("color")
-                        color_hex = f"#{int(color_value):06X}" if isinstance(color_value, int) else None
-                        direction = line.get("dir")
-                        objects.append({
-                            "id": f"p{page_index + 1}-text-{len(text_spans)}",
-                            "type": "text",
-                            "page": page_index + 1,
-                            "text": raw_text[:MAX_TEXT_PREVIEW_CHARS],
-                            "text_hash": hashlib.sha256(raw_text.encode("utf-8")).hexdigest(),
-                            "truncated": len(raw_text) > MAX_TEXT_PREVIEW_CHARS,
-                            "font": str(span.get("font", ""))[:120],
-                            "font_size": round(float(span.get("size") or 0), 2),
-                            "font_flags": int(span.get("flags") or 0),
-                            "color": color_hex,
-                            "writing_direction": [round(float(v), 4) for v in direction] if isinstance(direction, (list, tuple)) and len(direction) == 2 else None,
-                            "origin": [round(float(v), 2) for v in span.get("origin", [])[:2]] if isinstance(span.get("origin"), (list, tuple)) else None,
-                            "rect": _normalized_rect(rect, page_rect),
-                        })
-                        if len(objects) >= MAX_OBJECT_ITEMS:
-                            break
-                    if len(objects) >= MAX_OBJECT_ITEMS:
-                        break
+                        if raw_text:
+                            extracted_spans.append((
+                                pymupdf.Rect(span.get("bbox", (0, 0, 0, 0))),
+                                span, line.get("dir"), raw_text,
+                            ))
+            page_image_rects = [
+                pymupdf.Rect(info.get("bbox", (0, 0, 0, 0)))
+                for info in page.get_image_info(xrefs=True)
+            ]
+            page_vector_rects = [
+                pymupdf.Rect(item.get("rect"))
+                for item in page.get_drawings() if item.get("rect")
+            ]
+            page_interactive_rects = [
+                pymupdf.Rect(item.rect) for item in (page.annots() or [])
+            ]
+            page_interactive_rects.extend(
+                pymupdf.Rect(item.rect) for item in (page.widgets() or [])
+            )
+            page_interactive_rects.extend(
+                pymupdf.Rect(link["from"]) for link in (page.get_links() or [])
+                if link.get("from") is not None
+            )
+            font_reuse_cache: dict[str, bool] = {}
+
+            for span_position, (rect, span, direction, raw_text) in enumerate(extracted_spans):
+                text_spans.append((rect, raw_text))
+                color_value = span.get("color")
+                color_hex = f"#{int(color_value):06X}" if isinstance(color_value, int) else None
+                is_horizontal = (
+                    isinstance(direction, (list, tuple))
+                    and len(direction) >= 2
+                    and abs(float(direction[1])) <= 0.01
+                )
+                has_text_overlap = any(
+                    other_index != span_position
+                    and _overlap_ratio(rect, other_rect) > 0
+                    for other_index, (other_rect, _other_span, _other_dir, _other_text)
+                    in enumerate(extracted_spans)
+                )
+                has_content_overlap = any(
+                    _overlap_ratio(rect, other_rect) > 0
+                    for other_rect in (
+                        page_image_rects + page_vector_rects + page_interactive_rects
+                    )
+                )
+                font_name = str(span.get("font") or "")
+                reusable_font = _font_is_reusable(
+                    doc, page, font_name, font_reuse_cache
+                )
+                is_latin_candidate = (
+                    all(ord(character) <= 0x024F for character in raw_text)
+                    and is_horizontal
+                    and int(page.rotation) % 360 == 0
+                    and reusable_font
+                    and not has_text_overlap
+                    and not has_content_overlap
+                )
+                if is_latin_candidate:
+                    editability = {
+                        "candidate": True,
+                        "strategy": "native_pdf_text_object",
+                        "background": "preserve_existing_page_content",
+                        "note": "مرشح أولي فقط؛ الخط قابل لإعادة الاستخدام والمنطقة خالية من التداخلات المعروفة.",
+                    }
+                elif re.search(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]", raw_text):
+                    editability = {
+                        "candidate": False,
+                        "strategy": "arabic_shaped_writer_required",
+                        "background": "no_opaque_background",
+                        "note": "يتطلب محررًا متجهيًا عربيًا يجتاز فحوص التشكيل واستخراج Unicode قبل تفعيله.",
+                    }
+                else:
+                    reasons = []
+                    if not reusable_font:
+                        reasons.append("الخط الأصلي غير متاح لإعادة الاستخدام")
+                    if has_text_overlap:
+                        reasons.append("يتداخل مع مقطع نصي آخر")
+                    if has_content_overlap:
+                        reasons.append("يتداخل مع صورة أو رسم أو عنصر تفاعلي")
+                    if not is_horizontal or int(page.rotation) % 360:
+                        reasons.append("اتجاه النص أو دوران الصفحة غير مدعوم")
+                    editability = {
+                        "candidate": False,
+                        "strategy": "unsupported_or_review_required",
+                        "background": "preserve_source",
+                        "note": "؛ ".join(reasons) or "هذا المقطع يحتاج فحصًا إضافيًا قبل السماح بتعديله.",
+                    }
+                objects.append({
+                    "id": f"p{page_index + 1}-text-{len(text_spans)}",
+                    "type": "text",
+                    "page": page_index + 1,
+                    "text": raw_text[:MAX_TEXT_PREVIEW_CHARS],
+                    "text_hash": hashlib.sha256(raw_text.encode("utf-8")).hexdigest(),
+                    "truncated": len(raw_text) > MAX_TEXT_PREVIEW_CHARS,
+                    "font": str(span.get("font", ""))[:120],
+                    "font_size": round(float(span.get("size") or 0), 2),
+                    "font_flags": int(span.get("flags") or 0),
+                    "color": color_hex,
+                    "writing_direction": [round(float(v), 4) for v in direction] if isinstance(direction, (list, tuple)) and len(direction) == 2 else None,
+                    "origin": [round(float(v), 2) for v in span.get("origin", [])[:2]] if isinstance(span.get("origin"), (list, tuple)) else None,
+                    "editability": editability,
+                    "rect": _normalized_rect(rect, page_rect),
+                })
                 if len(objects) >= MAX_OBJECT_ITEMS:
                     break
-
+            if len(objects) >= MAX_OBJECT_ITEMS:
+                break
             if len(objects) < MAX_OBJECT_ITEMS:
                 for image_index, info in enumerate(page.get_image_info(xrefs=True), start=1):
                     rect = pymupdf.Rect(info.get("bbox", (0, 0, 0, 0)))
@@ -442,6 +627,43 @@ def inspect_pdf_objects(data: bytes) -> dict[str, Any]:
 MAX_TEXT_EDIT_CHARS = 240
 
 
+
+
+def _page_render_snapshot(page: pymupdf.Page):
+    """Render one page at a bounded resolution for outside-region integrity checks."""
+    rect = page.rect
+    area = max(1.0, float(rect.width) * float(rect.height))
+    scale = min(1.5, math.sqrt(3_000_000 / area))
+    if scale < 0.25:
+        raise ValueError("أبعاد الصفحة كبيرة جدًا للتحقق البصري الآمن؛ لم يتم تعديل النص.")
+    return page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False), scale
+
+
+def _render_matches_outside_rect(before, after, rect: pymupdf.Rect,
+                                 scale: float, padding: int = 4) -> bool:
+    if (before.width, before.height, before.n) != (after.width, after.height, after.n):
+        return False
+    x0 = max(0, int(math.floor(rect.x0 * scale)) - padding)
+    y0 = max(0, int(math.floor(rect.y0 * scale)) - padding)
+    x1 = min(before.width, int(math.ceil(rect.x1 * scale)) + padding)
+    y1 = min(before.height, int(math.ceil(rect.y1 * scale)) + padding)
+    before_bytes, after_bytes = before.samples, after.samples
+    stride = before.width * before.n
+    for row in range(before.height):
+        row_start = row * stride
+        if row < y0 or row >= y1:
+            if before_bytes[row_start:row_start + stride] != after_bytes[row_start:row_start + stride]:
+                return False
+            continue
+        left_end = row_start + x0 * before.n
+        right_start = row_start + x1 * before.n
+        if before_bytes[row_start:left_end] != after_bytes[row_start:left_end]:
+            return False
+        if before_bytes[right_start:row_start + stride] != after_bytes[right_start:row_start + stride]:
+            return False
+    return True
+
+
 def replace_isolated_latin_pdf_text(data: bytes, operation: dict[str, Any]) -> bytes:
     """Replace one isolated horizontal Latin span; retain baseline, size, and color."""
     if not isinstance(operation, dict) or operation.get("action") != "replace":
@@ -474,6 +696,7 @@ def replace_isolated_latin_pdf_text(data: bytes, operation: dict[str, Any]) -> b
         if page_number > doc.page_count:
             raise ValueError("الصفحة المحددة خارج نطاق الملف.")
         page = doc.load_page(page_number - 1)
+        _require_unrotated_text_page(page)
         page_rect = page.rect
         span_index = int(object_id.rsplit("-", 1)[1]) - 1
         spans = []
@@ -511,6 +734,7 @@ def replace_isolated_latin_pdf_text(data: bytes, operation: dict[str, Any]) -> b
         for annotation in page.annots() or []:
             if _overlap_ratio(target_rect, pymupdf.Rect(annotation.rect)) > 0:
                 raise ValueError("يتداخل النص مع تعليق؛ لن يتم استبداله.")
+        _reject_interactive_text_region(page, target_rect)
         font_name = str(target.get("font") or "")
         font_alias, font_buffer = "helv", None
         for entry in page.get_fonts(full=True):
@@ -526,15 +750,9 @@ def replace_isolated_latin_pdf_text(data: bytes, operation: dict[str, Any]) -> b
         if font_buffer:
             font = pymupdf.Font(fontbuffer=font_buffer)
         else:
-            lowered = font_name.lower()
-            if "courier" in lowered:
-                font_alias = "cour"
-            elif "times" in lowered:
-                font_alias = "tiro"
-            elif "helvetica" in lowered or "arial" in lowered or not lowered:
-                font_alias = "helv"
-            else:
-                raise ValueError("تعذّر استخراج الخط الأصلي؛ لن نستخدم خطًا بديلًا قد يغيّر التنسيق.")
+            font_alias = _base14_font_alias(font_name)
+            if not font_alias:
+                raise ValueError("تعذّر استخراج الخط الأصلي أو إثبات تطابقه مع أحد خطوط PDF القياسية؛ لن نستخدم خطًا بديلًا.")
             font = pymupdf.Font(fontname=font_alias)
         fontsize = max(4.0, min(72.0, float(target.get("size") or 11)))
         if font.text_length(replacement, fontsize=fontsize) > target_rect.width + 0.5:
@@ -542,25 +760,31 @@ def replace_isolated_latin_pdf_text(data: bytes, operation: dict[str, Any]) -> b
         color_int = int(target.get("color") or 0)
         color = (((color_int>>16)&255)/255, ((color_int>>8)&255)/255, (color_int&255)/255)
         origin = target.get("origin") or (target_rect.x0, target_rect.y1-font.ascender*fontsize)
-        expected = [span["text"] for index, (_rect, span) in enumerate(spans) if index != span_index]
+        expected_counts = Counter(
+            identity for index, (_rect, span) in enumerate(spans)
+            if index != span_index
+            if (identity := _text_identity(span["text"]))
+        )
+        before_render, render_scale = _page_render_snapshot(page)
         page.add_redact_annot(target_rect, fill=None, cross_out=False)
         page.apply_redactions(images=0, graphics=0, text=0)
         page.insert_text((float(origin[0]), float(origin[1])), replacement,
                          fontname=font_alias, fontsize=fontsize, color=color, overlay=True)
-        after = []
-        for block in page.get_text("dict").get("blocks", []):
-            if block.get("type") != 0:
-                continue
-            for line in block.get("lines", []):
-                for span in line.get("spans", []):
-                    value = str(span.get("text", "")).strip()
-                    if value:
-                        after.append(value)
-        import unicodedata
-        normalize_text = lambda value: unicodedata.normalize("NFKC", value).replace("\u200e", "").replace("\u200f", "").strip()
-        normalized_after = normalize_text(" ".join(after))
-        if not all(normalize_text(value) in normalized_after for value in expected) or normalize_text(replacement) not in normalized_after:
-            raise ValueError("تعذّر التحقق من النص الناتج؛ أُلغي التعديل.")
+        after_render, _after_scale = _page_render_snapshot(page)
+        if not _render_matches_outside_rect(
+            before_render, after_render, target_rect, render_scale
+        ):
+            raise ValueError("تغيّرت بكسلات خارج منطقة النص؛ أُلغي التعديل لحماية خلفية الصفحة.")
+
+        # Require the exact post-edit multiset: untouched text spans must remain
+        # with their original multiplicities, and one replacement span is added.
+        # Substring checks can be fooled by duplicate labels elsewhere on the page.
+        after_counts = _page_text_span_counts(page)
+        replacement_identity = _text_identity(replacement)
+        expected_after = expected_counts.copy()
+        expected_after[replacement_identity] += 1
+        if after_counts != expected_after:
+            raise ValueError("تعذّر التحقق من النصوص وعدد المقاطع الناتجة؛ أُلغي التعديل.")
         output = doc.tobytes(garbage=4, deflate=True, clean=True)
         if not output.startswith(b"%PDF-"):
             raise ValueError("تعذّر إنشاء النسخة المعدّلة.")
@@ -584,6 +808,8 @@ def replace_isolated_arabic_pdf_text(data: bytes, operation: dict[str, Any]) -> 
     replacement = replacement.strip()
     if not re.search(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]", replacement):
         raise ValueError("يجب أن يحتوي النص البديل على حروف عربية.")
+    if "\n" in replacement or "\r" in replacement:
+        raise ValueError("يدعم الاستبدال حاليًا سطرًا عربيًا واحدًا فقط.")
     if any(ord(ch) < 32 and ch not in "\n\t" for ch in replacement):
         raise ValueError("النص البديل يحتوي على محارف غير مدعومة.")
     try:
@@ -608,6 +834,7 @@ def replace_isolated_arabic_pdf_text(data: bytes, operation: dict[str, Any]) -> 
         if page_number > doc.page_count:
             raise ValueError("الصفحة المحددة خارج نطاق الملف.")
         page = doc.load_page(page_number - 1)
+        _require_unrotated_text_page(page)
         page_rect = page.rect
         span_index = int(object_id.rsplit("-", 1)[1]) - 1
         spans = []
@@ -649,8 +876,7 @@ def replace_isolated_arabic_pdf_text(data: bytes, operation: dict[str, Any]) -> 
         for annotation in page.annots() or []:
             if _overlap_ratio(target_rect, pymupdf.Rect(annotation.rect)) > 0:
                 raise ValueError("يتداخل النص مع تعليق؛ لن يتم استبداله.")
-        if "\\n" in replacement or "\\r" in replacement:
-            raise ValueError("يدعم الاستبدال حاليًا سطرًا عربيًا واحدًا فقط.")
+        _reject_interactive_text_region(page, target_rect)
         fontsize = max(4.0, min(72.0, float(target.get("size") or 11)))
         color_int = int(target.get("color") or 0)
         color = ((color_int >> 16) & 255, (color_int >> 8) & 255, color_int & 255, 255)
@@ -729,21 +955,33 @@ def replace_isolated_arabic_pdf_text(data: bytes, operation: dict[str, Any]) -> 
             raise ValueError("تعذّر إنشاء طبقة النص العربية القابلة للبحث؛ أُلغي التعديل.") from exc
         try:
             with pymupdf.open(stream=output, filetype="pdf") as verified:
-                after = verified.load_page(page_number - 1).get_text("text")
+                verified_page = verified.load_page(page_number - 1)
+                after_counts = _page_text_span_counts(verified_page)
         except Exception as exc:
             raise ValueError("تعذّر التحقق من طبقة النص العربية الناتجة؛ أُلغي التعديل.") from exc
-        normalized_after = unicodedata.normalize("NFKC", after).replace("\\u200e", "").replace("\\u200f", "")
-        compact_after = "".join(normalized_after.split())
-        normalized_replacement = unicodedata.normalize("NFKC", logical_replacement)
-        compact_replacement = "".join(normalized_replacement.split())
-        if "".join(normalized_original.split()) in compact_after:
-            raise ValueError("لم يُزل النص الأصلي بالكامل؛ أُلغي التعديل.")
-        if compact_replacement not in compact_after:
+
+        # Compare span counts, not simple substring presence. A page may contain
+        # the same Arabic word more than once; preserving one neighbor must not
+        # make a leftover copy of the edited target look like a successful edit.
+        expected_counts = Counter(
+            identity for value in expected
+            if (identity := _text_identity(value))
+        )
+        missing_neighbor = any(
+            after_counts[identity] < count
+            for identity, count in expected_counts.items()
+        )
+        if missing_neighbor:
+            raise ValueError("تغيّر نص مجاور أثناء الاستبدال؛ أُلغي التعديل.")
+
+        replacement_identity = _text_identity(logical_replacement)
+        if not replacement_identity or after_counts[replacement_identity] <= expected_counts[replacement_identity]:
             raise ValueError("طبقة البحث لم تحتفظ بالنص العربي بترتيبه المنطقي؛ أُلغي التعديل.")
-        for neighbor in expected:
-            compact_neighbor = "".join(unicodedata.normalize("NFKC", neighbor).split())
-            if compact_neighbor and compact_neighbor not in compact_after:
-                raise ValueError("تغيّر نص مجاور أثناء الاستبدال؛ أُلغي التعديل.")
+
+        original_identity = _text_identity(original)
+        if (original_identity != replacement_identity
+                and after_counts[original_identity] > expected_counts[original_identity]):
+            raise ValueError("لم يُزل النص الأصلي بالكامل؛ أُلغي التعديل.")
         if not output.startswith(b"%PDF-"):
             raise ValueError("تعذّر إنشاء النسخة المعدّلة.")
         return output
@@ -779,6 +1017,7 @@ def delete_isolated_pdf_text(data: bytes, operation: dict[str, Any]) -> bytes:
         if page_number > doc.page_count or not object_id.startswith(f"p{page_number}-text-"):
             raise ValueError("مرجع النص خارج نطاق الملف.")
         page = doc.load_page(page_number - 1)
+        _require_unrotated_text_page(page)
         page_rect = page.rect
         try:
             span_index = int(object_id.rsplit("-", 1)[1]) - 1
@@ -821,6 +1060,7 @@ def delete_isolated_pdf_text(data: bytes, operation: dict[str, Any]) -> bytes:
         for annotation in page.annots() or []:
             if _overlap_ratio(target_rect, pymupdf.Rect(annotation.rect)) > 0:
                 raise ValueError("يتداخل النص مع تعليق؛ لن يتم حذفه.")
+        _reject_interactive_text_region(page, target_rect)
         expected = [value for index, (_rect, value) in enumerate(spans) if index != span_index]
         page.add_redact_annot(target_rect, fill=None, cross_out=False)
         page.apply_redactions(images=0, graphics=0, text=0)

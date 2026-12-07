@@ -158,4 +158,57 @@ form_doc.save(form_path, garbage=4, deflate=True)
 form_doc.close()
 
 doc.close()
-print(json.dumps({**metadata, "form_fixture": str(form_path)}, ensure_ascii=False))
+
+# A second independent Arabic PDF from a separate municipal government source.
+# This is a 32-page Roads and Buildings regulation, distinct from the Dubai source.
+SECOND_URL = "https://momah.gov.sa/sites/default/files/2022-02/%D9%86%D8%B8%D8%A7%D9%85%20%D8%A7%D9%84%D8%B7%D8%B1%D9%82%20%D9%88%D8%A7%D9%84%D9%85%D8%A8%D8%A7%D9%86%D9%8A%20%D8%A7%D9%84%D9%86%D8%B3%D8%AE%D8%A9%20%D8%A7%D9%84%D9%86%D9%87%D8%A7%D8%A6%D9%8A%D8%A9.pdf"
+second_response = requests.get(
+    SECOND_URL, timeout=(20, 180),
+    headers={
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer": "https://www.refworld.org/",
+        "Accept": "application/pdf,application/octet-stream;q=0.9,*/*;q=0.8",
+    },
+)
+second_response.raise_for_status()
+second_pdf_path = OUT / "real-roads-buildings-arabic.pdf"
+second_pdf_path.write_bytes(second_response.content)
+if not second_response.content.startswith(b"%PDF-"):
+    raise RuntimeError("Independent Arabic PDF fixture is not a valid PDF")
+second_doc = pymupdf.open(stream=second_response.content, filetype="pdf")
+if second_doc.page_count < 3:
+    raise RuntimeError("Independent Arabic PDF fixture must contain at least 3 pages")
+second_page_indices = sorted({
+    0,
+    1,
+    2,
+    second_doc.page_count // 2,
+    second_doc.page_count - 1,
+})
+second_page_text = [
+    second_doc[index].get_text("text") or ""
+    for index in second_page_indices
+]
+if sum(len(value) for value in second_page_text) < 300:
+    raise RuntimeError("Independent Arabic PDF fixture has insufficient extractable text")
+second_metadata = {
+    "source": SECOND_URL,
+    "document": "Roads and Buildings regulation (Arabic), Ministry of Municipal Rural Affairs and Housing",
+    "page_count": second_doc.page_count,
+    "tested_pages": len(second_page_text),
+    "tested_source_pages": [index + 1 for index in second_page_indices],
+    "reference_chars": sum(len(value) for value in second_page_text),
+    "arabic_chars": sum(
+        1 for value in second_page_text for char in value
+        if "\u0600" <= char <= "\u06ff"
+    ),
+}
+second_doc.close()
+(OUT / "independent-arabic-pdf-metadata.json").write_text(
+    json.dumps(second_metadata, ensure_ascii=False, indent=2), encoding="utf-8"
+)
+print(json.dumps({
+    **metadata,
+    "form_fixture": str(form_path),
+    "independent_arabic_pdf": second_metadata,
+}, ensure_ascii=False))

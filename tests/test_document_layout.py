@@ -76,6 +76,52 @@ class DocumentLayoutTests(unittest.TestCase):
         self.assertEqual(result["reading_order"][0], 0)
         self.assertEqual(result["lines"][0]["column"], 0)
 
+    def test_interstitial_spanning_heading_splits_column_reading_zones(self):
+        rows = [
+            line("عنوان علوي", [10, 10, 390, 40]),
+            line("يسار أعلى", [10, 70, 140, 90]),
+            line("يمين أعلى", [260, 70, 390, 90]),
+            line("يسار أعلى 2", [10, 110, 140, 130]),
+            line("يمين أعلى 2", [260, 110, 390, 130]),
+            line("عنوان عريض في الوسط", [10, 160, 390, 190]),
+            line("يسار أسفل", [10, 220, 140, 240]),
+            line("يمين أسفل", [260, 220, 390, 240]),
+            line("يسار أسفل 2", [10, 260, 140, 280]),
+            line("يمين أسفل 2", [260, 260, 390, 280]),
+            line("تذييل الصفحة", [10, 320, 390, 345]),
+        ]
+        result = analyze_layout(rows, 400, 600)
+        ordered = [result["lines"][index]["text"] for index in result["reading_order"]]
+        self.assertEqual(result["column_count"], 2)
+        self.assertTrue(result["interstitial_spanning"])
+        self.assertEqual(ordered, [
+            "عنوان علوي",
+            "يمين أعلى", "يمين أعلى 2", "يسار أعلى", "يسار أعلى 2",
+            "عنوان عريض في الوسط",
+            "يمين أسفل", "يمين أسفل 2", "يسار أسفل", "يسار أسفل 2",
+            "تذييل الصفحة",
+        ])
+
+    def test_interstitial_spanning_heading_is_detected_on_ltr_pages(self):
+        rows = [
+            line("Top title", [10, 10, 390, 40]),
+            line("Left one", [10, 70, 140, 90]),
+            line("Right one", [260, 70, 390, 90]),
+            line("Left two", [10, 110, 140, 130]),
+            line("Right two", [260, 110, 390, 130]),
+            line("Middle heading", [10, 160, 390, 190]),
+            line("Left three", [10, 220, 140, 240]),
+            line("Right three", [260, 220, 390, 240]),
+            line("Left four", [10, 260, 140, 280]),
+            line("Right four", [260, 260, 390, 280]),
+        ]
+        result = analyze_layout(rows, 400, 600)
+        ordered = [result["lines"][index]["text"] for index in result["reading_order"]]
+        self.assertEqual(result["direction"], "ltr")
+        self.assertTrue(result["interstitial_spanning"])
+        self.assertEqual(ordered[5], "Middle heading")
+        self.assertEqual(ordered[6:8], ["Left three", "Left four"])
+
     def test_table_region_uses_table_bounds(self):
         result = analyze_layout(
             [line("خلية", [30, 100, 80, 120])], 200, 300,
