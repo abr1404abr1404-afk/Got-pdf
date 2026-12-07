@@ -103,6 +103,7 @@ function syntheticReconciliation(browserSnapshot) {
     await page.locator("#file").setInputFiles(fixture);
     await page.locator(".wrap").first().waitFor({ state: "visible", timeout: 90000 });
     await page.locator("#hybrid-tab-file").click();
+    await page.locator("#inspectEngines").evaluate(element => element.scrollIntoView({ block: "nearest", inline: "center" }));
     await page.locator("#inspectEngines").click();
     await page.locator("#engineInspectionReport.on").waitFor({ state: "visible", timeout: 90000 });
 
