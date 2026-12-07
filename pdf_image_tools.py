@@ -425,87 +425,87 @@ def inspect_pdf_objects(data: bytes) -> dict[str, Any]:
                 text_spans.append((rect, raw_text))
                 color_value = span.get("color")
                 color_hex = f"#{int(color_value):06X}" if isinstance(color_value, int) else None
-                        is_horizontal = (
-                            isinstance(direction, (list, tuple))
-                            and len(direction) >= 2
-                            and abs(float(direction[1])) <= 0.01
-                        )
-                        has_text_overlap = any(
-                            other_index != span_position
-                            and _overlap_ratio(rect, other_rect) > 0
-                            for other_index, (other_rect, _other_span, _other_dir, _other_text)
-                            in enumerate(extracted_spans)
-                        )
-                        has_content_overlap = any(
-                            _overlap_ratio(rect, other_rect) > 0
-                            for other_rect in (
-                                page_image_rects + page_vector_rects + page_interactive_rects
-                            )
-                        )
-                        font_name = str(span.get("font") or "")
-                        reusable_font = _font_is_reusable(
-                            doc, page, font_name, font_reuse_cache
-                        )
-                        is_latin_candidate = (
-                            all(ord(character) <= 0x024F for character in raw_text)
-                            and is_horizontal
-                            and int(page.rotation) % 360 == 0
-                            and reusable_font
-                            and not has_text_overlap
-                            and not has_content_overlap
-                        )
-                        if is_latin_candidate:
-                            editability = {
-                                "candidate": True,
-                                "strategy": "native_pdf_text_object",
-                                "background": "preserve_existing_page_content",
-                                "note": "مرشح أولي فقط؛ الخط قابل لإعادة الاستخدام والمنطقة خالية من التداخلات المعروفة.",
-                            }
-                        elif re.search(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]", raw_text):
-                            editability = {
-                                "candidate": False,
-                                "strategy": "arabic_shaped_writer_required",
-                                "background": "no_opaque_background",
-                                "note": "يتطلب محررًا متجهيًا عربيًا يجتاز فحوص التشكيل واستخراج Unicode قبل تفعيله.",
-                            }
-                        else:
-                            reasons = []
-                            if not reusable_font:
-                                reasons.append("الخط الأصلي غير متاح لإعادة الاستخدام")
-                            if has_text_overlap:
-                                reasons.append("يتداخل مع مقطع نصي آخر")
-                            if has_content_overlap:
-                                reasons.append("يتداخل مع صورة أو رسم أو عنصر تفاعلي")
-                            if not is_horizontal or int(page.rotation) % 360:
-                                reasons.append("اتجاه النص أو دوران الصفحة غير مدعوم")
-                            editability = {
-                                "candidate": False,
-                                "strategy": "unsupported_or_review_required",
-                                "background": "preserve_source",
-                                "note": "؛ ".join(reasons) or "هذا المقطع يحتاج فحصًا إضافيًا قبل السماح بتعديله.",
-                            }
-                        objects.append({
-                            "id": f"p{page_index + 1}-text-{len(text_spans)}",
-                            "type": "text",
-                            "page": page_index + 1,
-                            "text": raw_text[:MAX_TEXT_PREVIEW_CHARS],
-                            "text_hash": hashlib.sha256(raw_text.encode("utf-8")).hexdigest(),
-                            "truncated": len(raw_text) > MAX_TEXT_PREVIEW_CHARS,
-                            "font": str(span.get("font", ""))[:120],
-                            "font_size": round(float(span.get("size") or 0), 2),
-                            "font_flags": int(span.get("flags") or 0),
-                            "color": color_hex,
-                            "writing_direction": [round(float(v), 4) for v in direction] if isinstance(direction, (list, tuple)) and len(direction) == 2 else None,
-                            "origin": [round(float(v), 2) for v in span.get("origin", [])[:2]] if isinstance(span.get("origin"), (list, tuple)) else None,
-                            "editability": editability,
-                            "rect": _normalized_rect(rect, page_rect),
-                        })
-                        if len(objects) >= MAX_OBJECT_ITEMS:
-                            break
-                    if len(objects) >= MAX_OBJECT_ITEMS:
-                        break
+                is_horizontal = (
+                    isinstance(direction, (list, tuple))
+                    and len(direction) >= 2
+                    and abs(float(direction[1])) <= 0.01
+                )
+                has_text_overlap = any(
+                    other_index != span_position
+                    and _overlap_ratio(rect, other_rect) > 0
+                    for other_index, (other_rect, _other_span, _other_dir, _other_text)
+                    in enumerate(extracted_spans)
+                )
+                has_content_overlap = any(
+                    _overlap_ratio(rect, other_rect) > 0
+                    for other_rect in (
+                        page_image_rects + page_vector_rects + page_interactive_rects
+                    )
+                )
+                font_name = str(span.get("font") or "")
+                reusable_font = _font_is_reusable(
+                    doc, page, font_name, font_reuse_cache
+                )
+                is_latin_candidate = (
+                    all(ord(character) <= 0x024F for character in raw_text)
+                    and is_horizontal
+                    and int(page.rotation) % 360 == 0
+                    and reusable_font
+                    and not has_text_overlap
+                    and not has_content_overlap
+                )
+                if is_latin_candidate:
+                    editability = {
+                        "candidate": True,
+                        "strategy": "native_pdf_text_object",
+                        "background": "preserve_existing_page_content",
+                        "note": "مرشح أولي فقط؛ الخط قابل لإعادة الاستخدام والمنطقة خالية من التداخلات المعروفة.",
+                    }
+                elif re.search(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]", raw_text):
+                    editability = {
+                        "candidate": False,
+                        "strategy": "arabic_shaped_writer_required",
+                        "background": "no_opaque_background",
+                        "note": "يتطلب محررًا متجهيًا عربيًا يجتاز فحوص التشكيل واستخراج Unicode قبل تفعيله.",
+                    }
+                else:
+                    reasons = []
+                    if not reusable_font:
+                        reasons.append("الخط الأصلي غير متاح لإعادة الاستخدام")
+                    if has_text_overlap:
+                        reasons.append("يتداخل مع مقطع نصي آخر")
+                    if has_content_overlap:
+                        reasons.append("يتداخل مع صورة أو رسم أو عنصر تفاعلي")
+                    if not is_horizontal or int(page.rotation) % 360:
+                        reasons.append("اتجاه النص أو دوران الصفحة غير مدعوم")
+                    editability = {
+                        "candidate": False,
+                        "strategy": "unsupported_or_review_required",
+                        "background": "preserve_source",
+                        "note": "؛ ".join(reasons) or "هذا المقطع يحتاج فحصًا إضافيًا قبل السماح بتعديله.",
+                    }
+                objects.append({
+                    "id": f"p{page_index + 1}-text-{len(text_spans)}",
+                    "type": "text",
+                    "page": page_index + 1,
+                    "text": raw_text[:MAX_TEXT_PREVIEW_CHARS],
+                    "text_hash": hashlib.sha256(raw_text.encode("utf-8")).hexdigest(),
+                    "truncated": len(raw_text) > MAX_TEXT_PREVIEW_CHARS,
+                    "font": str(span.get("font", ""))[:120],
+                    "font_size": round(float(span.get("size") or 0), 2),
+                    "font_flags": int(span.get("flags") or 0),
+                    "color": color_hex,
+                    "writing_direction": [round(float(v), 4) for v in direction] if isinstance(direction, (list, tuple)) and len(direction) == 2 else None,
+                    "origin": [round(float(v), 2) for v in span.get("origin", [])[:2]] if isinstance(span.get("origin"), (list, tuple)) else None,
+                    "editability": editability,
+                    "rect": _normalized_rect(rect, page_rect),
+                })
                 if len(objects) >= MAX_OBJECT_ITEMS:
                     break
+            if len(objects) >= MAX_OBJECT_ITEMS:
+                break
+        if len(objects) >= MAX_OBJECT_ITEMS:
+            break
 
             if len(objects) < MAX_OBJECT_ITEMS:
                 for image_index, info in enumerate(page.get_image_info(xrefs=True), start=1):
