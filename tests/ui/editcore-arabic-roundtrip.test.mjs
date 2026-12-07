@@ -127,7 +127,10 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
       assert.ok(arabicFontFamilies.includes(family),
         "Arabic font selector must expose " + family);
     }
-    await page.selectOption("#fFamily", "Amiri");
+    await page.locator("#fFamily").evaluate(select => {
+      select.value = "Amiri";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     await page.waitForFunction(() =>
       [...document.fonts].some(face =>
         face.family.replace(/["']/g, "") === "Amiri" && face.status === "loaded"
