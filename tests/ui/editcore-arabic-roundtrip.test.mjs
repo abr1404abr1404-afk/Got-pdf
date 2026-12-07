@@ -10,6 +10,15 @@ import path from "node:path";
 const root = process.cwd();
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "alfalqi-editcore-arabic-"));
 const fixturePath = path.join(tempDir, "arabic-source.pdf");
+const preservedArabicCases = [
+  "السَّلَامُ عَلَيْكُمْ",
+  "رقم الطلب 12345",
+  "Order A-17",
+  "الأرقام العربية ١٢٣٤٥",
+  "اللاتينية 67890",
+  "علامات الترقيم",
+  "(اختبار)",
+];
 let server;
 let browser;
 let baseUrl;
@@ -49,7 +58,7 @@ after(async () => {
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
-test("Arabic source paragraph can be edited, exported, reopened, and searched", { timeout: 240000 }, async () => {
+test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editing round-trip", { timeout: 240000 }, async () => {
   const page = await browser.newPage({ acceptDownloads: true });
   const pageErrors = [];
   page.on("pageerror", error => pageErrors.push(error.message));
@@ -127,8 +136,8 @@ test("Arabic source paragraph can be edited, exported, reopened, and searched", 
     const editableBoxes = page.locator("#overlay .para-box:not(.block-box)");
     const editableParagraphs = await editableBoxes.count();
     assert.ok(
-      editableParagraphs > 0,
-      "PDFium must expose at least one editable source paragraph. Diagnostics: " +
+      editableParagraphs >= 5,
+      "PDFium must expose all five Arabic/RTL source paragraphs as editable. Diagnostics: " +
         JSON.stringify(diagnostics)
     );
 
@@ -154,6 +163,11 @@ test("Arabic source paragraph can be edited, exported, reopened, and searched", 
     ], { encoding: "utf8" });
     assert.ok(extracted.includes("تم تعديل النص العربي بنجاح"),
       "Saved PDF text extraction/search must preserve the edited Arabic phrase: " + extracted);
+    for (const phrase of preservedArabicCases) {
+      assert.ok(extracted.normalize("NFKC").includes(phrase.normalize("NFKC")),
+        "Saving an Arabic paragraph must preserve neighboring RTL/mixed-script content " +
+          JSON.stringify(phrase) + ": " + extracted);
+    }
 
     await page.locator("#file").setInputFiles({
       name: "arabic-edited.pdf",
@@ -162,21 +176,35 @@ test("Arabic source paragraph can be edited, exported, reopened, and searched", 
     });
     await page.waitForFunction(() =>
       document.querySelector("#docName").textContent === "arabic-edited.pdf" &&
-      document.querySelectorAll("#overlay .para-box").length > 0,
+      document.querySelectorAll("#overlay .para-box:not(.block-box)").length >= 5,
       null, { timeout: 60000 });
-    await page.locator("#overlay .para-box").first().click({ force: true });
-    const reopenedEditor = page.locator("#overlay .editor [contenteditable=true]");
-    await reopenedEditor.waitFor({ state: "visible", timeout: 15000 });
-    const reopenedText = await reopenedEditor.textContent();
-    assert.ok((reopenedText || "").normalize("NFKC").includes("تم تعديل النص العربي بنجاح"),
-      "Reopened PDFium model must contain the edited Arabic text: " + reopenedText);
+
+    const reopenedBoxes = page.locator("#overlay .para-box:not(.block-box)");
+    const reopenedParagraphs = await reopenedBoxes.count();
+    const reopenedTexts = [];
+    for (let i = 0; i < reopenedParagraphs; i++) {
+      await reopenedBoxes.nth(i).click({ force: true });
+      const reopenedEditor = page.locator("#overlay .editor [contenteditable=true]");
+      await reopenedEditor.waitFor({ state: "visible", timeout: 15000 });
+      const reopenedText = (await reopenedEditor.textContent()) || "";
+      assert.ok(reopenedText.trim().length > 0,
+        "Every Arabic/RTL paragraph must remain editable after reopening (paragraph " + i + ")");
+      if (i === 0) {
+        assert.ok(reopenedText.normalize("NFKC").includes("تم تعديل النص العربي بنجاح"),
+          "Reopened PDFium model must contain the edited Arabic text: " + reopenedText);
+      }
+      reopenedTexts.push(reopenedText);
+      await reopenedEditor.press("Escape");
+    }
 
     assert.deepEqual(pageErrors, [], "Browser runtime must not report uncaught errors");
-    console.log("EDITCORE_ARABIC_ROUND_TRIP=PASS", JSON.stringify({
+    console.log("EDITCORE_ARABIC_RTL_ROUND_TRIP=PASS", JSON.stringify({
       editableParagraphs,
+      reopenedParagraphs,
       savedBytes: savedBytes.length,
       extractedArabic: extracted.includes("تم تعديل النص العربي بنجاح"),
-      reopenedArabic: reopenedText
+      preservedCases: preservedArabicCases.length,
+      reopenedArabic: reopenedTexts[0]
     }));
   } finally {
     await page.close();
