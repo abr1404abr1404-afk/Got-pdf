@@ -12,9 +12,9 @@ import time
 from uuid import uuid4
 
 
-MAX_SESSIONS = 8
+MAX_SESSIONS = 4
 MAX_SESSION_STORE_BYTES = 160 * 1024 * 1024
-MAX_SESSION_HISTORY_BYTES = 48 * 1024 * 1024
+MAX_SESSION_HISTORY_BYTES = 24 * 1024 * 1024
 SESSION_TTL_SECONDS = 30 * 60
 MAX_HISTORY_REVISIONS = 50
 
@@ -26,7 +26,6 @@ class WorkflowRevisionConflict(ValueError):
 @dataclass(slots=True)
 class PDFWorkflowSession:
     session_id: str
-    source_bytes: bytes
     current_bytes: bytes
     source_sha256: str
     revision: int = 0
@@ -43,7 +42,6 @@ class PDFWorkflowSession:
             raise ValueError("The workflow source must be a PDF.")
         return cls(
             session_id=str(uuid4()),
-            source_bytes=payload,
             current_bytes=payload,
             source_sha256=sha256(payload).hexdigest(),
             _history=[payload],
@@ -100,6 +98,7 @@ class PDFWorkflowSession:
             if output == self.current_bytes:
                 self.updated_at = time.monotonic()
                 return self.snapshot()
+            before_hash = sha256(self.current_bytes).hexdigest()
             del self._history[self._cursor + 1:]
             self._history.append(output)
             self._cursor += 1
@@ -118,7 +117,7 @@ class PDFWorkflowSession:
                 "revision": self.revision,
                 "operation": str(operation)[:80],
                 "status": "committed",
-                "before_sha256": sha256(self._history[self._cursor - 1]).hexdigest(),
+                "before_sha256": before_hash,
                 "after_sha256": sha256(output).hexdigest(),
                 "report": dict(report or {}),
             })
@@ -189,7 +188,7 @@ class PDFWorkflowSessionStore:
                 sum(len(item) for item in current._history)
                 for current in self._sessions.values()
             )
-            if stored_bytes + len(payload) > MAX_SESSION_STORE_BYTES:
+            if stored_bytes + len(session.current_bytes) > MAX_SESSION_STORE_BYTES:
                 raise OverflowError("PDF workflow session memory budget is full; close or wait for an active session to expire.")
             self._sessions[session.session_id] = session
         return session
