@@ -97,3 +97,8 @@ Both `Dockerfile` and `Dockerfile.free` now copy `pdf_paragraph_model.py`, `pdf_
 A provenance review confirmed that the branch already contained an isolated EditCore snapshot: six files match the pinned BentoPDF upstream revision byte-for-byte, while `core.js` and `engine-loader.js` have local modifications. The PDFium viewer is pinned to a separate upstream repository commit. The details and AGPL-3.0 notices are recorded in `THIRD_PARTY_NOTICES.md`. The new overlay preview layer does not import this vendored code.
 
 At the time of this follow-up, the current `main` head was `b9c964a9e70ddb197de01d487466308d0da41b58`; the feature branch was ahead by 330 commits and behind by 0. The branch head at this final audit update is `ce2f1604770f83982481c64dd3cc2a551949bbac`. Python checks and the Arabic browser workflow for this head were queued when last checked; do not infer a pass. Recheck this comparison and all latest-head CI runs before merge. This audit does not imply deployment.
+
+
+### Overlay preview request hardening
+
+The preview endpoint now enforces the transaction model's 2 MiB payload ceiling before JSON parsing, rather than accepting the broader 5 MiB browser-snapshot limit. Multipart input must contain exactly one file, one transaction, and one page ID; duplicate fields are rejected. Integration tests cover malformed JSON, oversized transactions, non-PDF uploads, empty page IDs, and duplicate multipart fields. CI's explicit Python compile step now includes all four editor modules in addition to unittest discovery.
