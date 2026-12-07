@@ -9690,10 +9690,10 @@ function wireUI() {
     );
   });
   $('sysFonts').addEventListener('click', () => loadSystemFonts(false));
-  populateArabicFontOptions($('fFamily'));
   if (!new URLSearchParams(location.search).get('noauto'))
     loadSystemFonts(true);
-  loadArabicFontLibrary();
+  // Defer until the module has initialized the font catalogue declared below.
+  Promise.resolve().then(() => loadArabicFontLibrary());
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker
       .register('sw.js', { updateViaCache: 'none' })
@@ -10183,8 +10183,10 @@ async function loadSystemFonts(silent = false) {
         return o;
       })
     );
-    populateArabicFontOptions(sel);
-    setSelectValue(sel, cur);
+    Promise.resolve().then(() => {
+      populateArabicFontOptions(sel);
+      setSelectValue(sel, cur);
+    });
     if (!silent) toast(fams.length + ' system font families available');
   } catch (err) {
     if (!silent) toast('Font access denied: ' + err.message);
