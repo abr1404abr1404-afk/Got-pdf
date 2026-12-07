@@ -341,7 +341,7 @@ _BASE14_FONT_ALIASES = {
 
 def _normalized_pdf_font_name(value: str) -> str:
     name = str(value or "").strip().lstrip("/")
-    return re.sub(r"^[A-Z]{6}\\+", "", name)
+    return re.sub(r"^[A-Z]{6}\+", "", name)
 
 
 def _base14_font_alias(font_name: str) -> str | None:
