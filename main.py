@@ -2938,11 +2938,13 @@ async def apply_pdf_workflow_session_edit(
 
 @app.post("/api/pdf/workflow/session/{session_id}/images")
 async def apply_pdf_workflow_image_edits(
+    request: Request,
     session_id: str,
     expected_revision: int = Form(..., ge=0),
     operations: str = Form(...),
 ):
     """Apply embedded-image edits to the same revisioned PDF byte session."""
+    _guard_expensive_request(request, "pdf-workflow-images", client_limit=3, global_limit=8)
     try:
         session = _pdf_workflow_sessions.get(session_id)
         current = session.read(expected_revision=expected_revision)
@@ -2986,11 +2988,13 @@ async def apply_pdf_workflow_image_edits(
 
 @app.post("/api/pdf/workflow/session/{session_id}/redact")
 async def apply_pdf_workflow_redaction(
+    request: Request,
     session_id: str,
     expected_revision: int = Form(..., ge=0),
     regions: str = Form(...),
 ):
     """Apply permanent redaction as a new revision in the shared PDF journal."""
+    _guard_expensive_request(request, "pdf-workflow-redaction", client_limit=3, global_limit=8)
     try:
         session = _pdf_workflow_sessions.get(session_id)
         current = session.read(expected_revision=expected_revision)
