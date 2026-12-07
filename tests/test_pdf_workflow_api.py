@@ -8,6 +8,7 @@ import pymupdf
 from PIL import Image
 
 import main
+from pdf_workflow_session import PDFWorkflowSessionStore
 
 
 def make_pdf():
@@ -21,6 +22,7 @@ def make_pdf():
 
 class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        main._pdf_workflow_sessions = PDFWorkflowSessionStore()
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=main.app),
             base_url="http://testserver",
