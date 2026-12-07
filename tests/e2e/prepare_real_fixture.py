@@ -171,7 +171,7 @@ second_response = requests.get(
     },
 )
 second_response.raise_for_status()
-second_pdf_path = OUT / "real-saudi-basic-law.pdf"
+second_pdf_path = OUT / "real-hail-roads-regulation.pdf"
 second_pdf_path.write_bytes(second_response.content)
 if not second_response.content.startswith(b"%PDF-"):
     raise RuntimeError("Independent Arabic PDF fixture is not a valid PDF")
