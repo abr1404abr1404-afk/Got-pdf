@@ -421,20 +421,17 @@ visual and Unicode gates.
 
 ## Unified editing workflow — current integration milestone
 
-The editor inspection report now also requests the read-only `edit_document` workflow plan for the same opened PDF. The plan is attached to the in-memory document record and shown beside the PDF.js/PyMuPDF reconciliation report; it does not upload the file a second time and does not itself execute a transformation.
+The editor inspection report requests the read-only `edit_document` workflow plan. In addition, the existing PDF object-edit controls now submit their supported text/vector operations to `POST /api/pdf/edit-assist`, which runs the native edit helper against the uploaded PDF and then examines that same output PDF for pages without a text layer.
 
-The workflow contract is deliberately ordered:
+The execution order is:
 
-1. Inspect the native PDF text layer and source objects.
-2. Cross-check text geometry with the browser PDF.js snapshot when available.
-3. Prefer the existing guarded source-text replacement path for supported isolated spans.
-4. Render and OCR only pages/regions whose native text is missing or incomplete.
-5. Analyze local ink/background/style when reconstructing text from page images.
-6. Fuse independent OCR candidates by geometry and keep disagreements visible for review.
-7. Use the existing visual overlay editor only when native source editing is unsupported or rejected.
-8. Reopen the exported PDF and validate its text, geometry and rendered appearance.
+1. Apply each supported isolated source-text or vector operation to the current PDF byte buffer. Failed operations are reported individually; they do not silently become raster replacements.
+2. Inspect each output page. Pages with native text are retained without a redundant full-page OCR pass.
+3. Render image-only pages, run the existing hybrid OCR route (Tesseract plus configured specialist workers and geometric fusion), and retain line-level quality/engine diagnostics.
+4. Add the recognized text as an invisible searchable layer to the same PDF while preserving the original page artwork.
+5. Return one PDF with an encoded `X-Edit-Assist-Report` and an explicit `X-Edit-Assist-Status` so the UI can distinguish native success from OCR recovery or a failed native edit.
 
-Every step carries an explicit condition (`when`) so a future executor can skip OCR for fully searchable pages and skip the overlay fallback when native editing succeeds. The current endpoint is still a planner, not an executor; it must not be described as having merged the separate editors into one transactional writer yet.
+The browser's isolated text/vector edit controls now use this endpoint and display a different message when OCR recovery occurred or the native operation was rejected. OCR output is still a searchable/selectable text layer, not a claim that the underlying scanned glyphs have become native editable PDF text. Mixed pages containing both native text and image regions are not yet automatically OCR-segmented; they are left intact to avoid duplicate text. The in-memory overlay editor and its undo journal are still separate from this byte-level endpoint, so a single cross-editor transaction/history has not yet been completed.
 
 ### Handwriting and decorative lettering
 
