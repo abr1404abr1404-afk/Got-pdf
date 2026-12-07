@@ -730,6 +730,63 @@ class PdfImageToolsTests(unittest.TestCase):
         with pymupdf.open(stream=source, filetype="pdf") as original:
             self.assertEqual(original[0].get_text("text").count("المجلس"), 2)
 
+    def test_text_delete_and_replacement_reject_rotated_pages(self):
+        from pathlib import Path
+        from searchable_pdf import add_searchable_text_layer
+
+        if not any(Path(path).is_file() for path in (
+            "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+        )):
+            self.skipTest("Noto Arabic font is not installed in this test environment")
+
+        doc = pymupdf.open()
+        page = doc.new_page(width=600, height=240)
+        page.insert_text((40, 190), "KeepMe", fontsize=12)
+        source = doc.tobytes()
+        doc.close()
+        source = add_searchable_text_layer(source, {
+            "pages": [{
+                "page": 1,
+                "lines": [{"text": "المجلس", "bbox": [350, 55, 520, 90]}],
+            }],
+        })
+        with pymupdf.open(stream=source, filetype="pdf") as rotated:
+            rotated[0].set_rotation(90)
+            source = rotated.tobytes(garbage=4, deflate=True)
+
+        objects = inspect_pdf_objects(source)["objects"]
+        latin = next(item for item in objects
+                     if item["type"] == "text" and item["text"] == "KeepMe")
+        arabic = next(item for item in objects
+                      if item["type"] == "text" and "المجلس" in item["text"])
+
+        delete_operation = {
+            "action": "delete", "page": latin["page"],
+            "object_id": latin["id"], "text_hash": latin["text_hash"],
+            "rect": latin["rect"],
+        }
+        latin_replace_operation = {
+            **delete_operation, "action": "replace", "replacement": "NewTag",
+        }
+        arabic_replace_operation = {
+            "action": "replace_ar", "page": arabic["page"],
+            "object_id": arabic["id"], "text_hash": arabic["text_hash"],
+            "rect": arabic["rect"], "replacement": "مجلس",
+        }
+
+        with self.assertRaisesRegex(ValueError, "الصفحات المدارة"):
+            delete_isolated_pdf_text(source, delete_operation)
+        with self.assertRaisesRegex(ValueError, "الصفحات المدارة"):
+            replace_isolated_latin_pdf_text(source, latin_replace_operation)
+        with self.assertRaisesRegex(ValueError, "الصفحات المدارة"):
+            replace_isolated_arabic_pdf_text(source, arabic_replace_operation)
+
+        with pymupdf.open(stream=source, filetype="pdf") as original:
+            self.assertEqual(original[0].rotation, 90)
+            self.assertIn("KeepMe", original[0].get_text("text"))
+            self.assertIn("المجلس", original[0].get_text("text"))
+
     def test_arabic_replacement_rejects_overflow_without_shrinking_font(self):
         from pathlib import Path
         from searchable_pdf import add_searchable_text_layer
