@@ -134,7 +134,12 @@ def build_text_paragraphs(
                 line_groups.append([span])
 
         lines = [_make_line(page.page_id, group) for group in line_groups]
-        lines.sort(key=lambda line: (line.bounds.y0, line.bounds.x0))
+        # Keep each horizontal column contiguous before grouping paragraphs. For
+        # right-to-left writing directions, visit columns from right to left.
+        lines.sort(key=lambda line: (
+            -line.bounds.x1 if line.direction[0] < 0 else line.bounds.x0,
+            line.bounds.y0,
+        ))
         paragraph_groups: list[list[TextLine]] = []
         for line in lines:
             if not paragraph_groups:
