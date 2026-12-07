@@ -60,6 +60,7 @@ from document_snapshot_codec import snapshot_from_browser_dict, MAX_BROWSER_SNAP
 from pdf_editor_session import PDFEditorSession
 from document_operations import OperationTransaction, MAX_TRANSACTION_PAYLOAD_BYTES
 from pdf_overlay_render_plan import build_overlay_render_plan
+from pdf_workflow_session import PDFWorkflowSessionStore, WorkflowRevisionConflict
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
@@ -179,6 +180,12 @@ app.add_middleware(
         "X-Conversion-Output-Images",
         "X-Conversion-Output-Tables",
         "X-Conversion-Output-Paragraphs",
+        "X-Edit-Assist-Report",
+        "X-Edit-Assist-Status",
+        "X-Workflow-Session-Id",
+        "X-Workflow-Revision",
+        "X-Workflow-Source-SHA256",
+        "X-Workflow-Current-SHA256",
     ],
 )
 app.add_middleware(RequestBodyLimitMiddleware, max_body_bytes=MAX_REQUEST_BODY_MB * 1024 * 1024)
@@ -188,6 +195,7 @@ _paddle_instances: dict[str, Any] = {}
 _paddle_remote_retry_after = 0.0
 _paddle_remote_state_lock = threading.Lock()
 _request_limiter = SlidingWindowRateLimiter(max_keys=4096)
+_pdf_workflow_sessions = PDFWorkflowSessionStore()
 _ocr_semaphore = asyncio.Semaphore(OCR_CONCURRENCY)
 _cpu_semaphore = asyncio.Semaphore(1)
 _office_semaphore = asyncio.Semaphore(1)
@@ -2806,6 +2814,146 @@ async def pdf_edit_assist(
             "X-Edit-Assist-Status": assist_status,
             "X-Edit-Assist-Native-Edits": str(sum(1 for row in report["native_edits"] if row["status"] == "applied")),
             "X-Edit-Assist-OCR-Pages": str(len(report["ocr_pages"])),
+        },
+    )
+
+
+
+@app.post("/api/pdf/workflow/session/open")
+async def open_pdf_workflow_session(request: Request, file: UploadFile = File(...)):
+    """Open one immutable source PDF for coordinated byte-level editor operations."""
+    _guard_expensive_request(request, "pdf-workflow-open", client_limit=4, global_limit=12)
+    raw = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
+    await file.close()
+    _check_size(raw)
+    if not raw.startswith(b"%PDF-"):
+        raise HTTPException(415, "الملف المرفوع ليس PDF صالحًا.")
+    try:
+        with pymupdf.open(stream=raw, filetype="pdf") as document:
+            if document.needs_pass:
+                raise HTTPException(423, "افتح ملف PDF المحمي أولًا قبل بدء جلسة التحرير.")
+            if not 1 <= document.page_count <= MAX_PDF_PAGES:
+                raise HTTPException(413, f"عدد الصفحات يجب أن يكون بين 1 و{MAX_PDF_PAGES}.")
+            page_count = document.page_count
+        session = _pdf_workflow_sessions.create(raw)
+    except HTTPException:
+        raise
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(400, "تعذّر إنشاء جلسة تحرير لهذا الملف.") from exc
+    return {**session.snapshot(), "page_count": page_count}
+
+
+@app.get("/api/pdf/workflow/session/{session_id}")
+async def get_pdf_workflow_session(session_id: str):
+    try:
+        return _pdf_workflow_sessions.get(session_id).snapshot()
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.post("/api/pdf/workflow/session/{session_id}/apply")
+async def apply_pdf_workflow_session_edit(
+    request: Request,
+    session_id: str,
+    expected_revision: int = Form(..., ge=0),
+    operations: str = Form("[]"),
+    language: str = Form("ara+eng"),
+    dpi: int = Form(OCR_DPI, ge=120, le=288),
+):
+    """Apply the existing native-text/vector + OCR adapter to the current session PDF."""
+    try:
+        session = _pdf_workflow_sessions.get(session_id)
+        current = session.read(expected_revision=expected_revision)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    upload = StarletteUploadFile(
+        filename="workflow-session.pdf",
+        file=io.BytesIO(current),
+    )
+    result = await pdf_edit_assist(
+        request,
+        file=upload,
+        operations=operations,
+        language=language,
+        dpi=dpi,
+    )
+    if result.status_code >= 400:
+        return result
+    import base64
+    report = {}
+    encoded_report = result.headers.get("X-Edit-Assist-Report", "")
+    if encoded_report:
+        try:
+            report = json.loads(base64.urlsafe_b64decode(encoded_report.encode("ascii")))
+        except (ValueError, UnicodeError, json.JSONDecodeError):
+            report = {"report_decode": "failed"}
+    try:
+        state = session.commit(
+            result.body,
+            expected_revision=expected_revision,
+            operation="native_text_vector_and_ocr",
+            report=report,
+        )
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    headers = dict(result.headers)
+    headers.update({
+        "X-Workflow-Session-Id": session.session_id,
+        "X-Workflow-Revision": str(state["revision"]),
+        "X-Workflow-Source-SHA256": session.source_sha256,
+        "X-Workflow-Current-SHA256": state["current_sha256"],
+    })
+    return Response(
+        content=session.read(expected_revision=state["revision"]),
+        media_type="application/pdf",
+        headers=headers,
+    )
+
+
+@app.post("/api/pdf/workflow/session/{session_id}/undo")
+async def undo_pdf_workflow_session(session_id: str, expected_revision: int = Form(..., ge=0)):
+    try:
+        session = _pdf_workflow_sessions.get(session_id)
+        state = session.undo(expected_revision=expected_revision)
+        payload = session.read(expected_revision=state["revision"])
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except IndexError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return Response(
+        content=payload,
+        media_type="application/pdf",
+        headers={
+            "X-Workflow-Session-Id": session_id,
+            "X-Workflow-Revision": str(state["revision"]),
+            "X-Workflow-Source-SHA256": session.source_sha256,
+        },
+    )
+
+
+@app.post("/api/pdf/workflow/session/{session_id}/redo")
+async def redo_pdf_workflow_session(session_id: str, expected_revision: int = Form(..., ge=0)):
+    try:
+        session = _pdf_workflow_sessions.get(session_id)
+        state = session.redo(expected_revision=expected_revision)
+        payload = session.read(expected_revision=state["revision"])
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except IndexError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return Response(
+        content=payload,
+        media_type="application/pdf",
+        headers={
+            "X-Workflow-Session-Id": session_id,
+            "X-Workflow-Revision": str(state["revision"]),
+            "X-Workflow-Source-SHA256": session.source_sha256,
         },
     )
 
