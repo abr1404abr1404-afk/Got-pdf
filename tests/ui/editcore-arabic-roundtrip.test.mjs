@@ -53,10 +53,20 @@ test("Arabic source paragraph can be edited, exported, reopened, and searched", 
   const page = await browser.newPage({ acceptDownloads: true });
   const pageErrors = [];
   page.on("pageerror", error => pageErrors.push(error.message));
-  await page.addInitScript(() => { window.__testPageErrors = []; });
+  await page.addInitScript(() => {
+    window.__testPageErrors = [];
+    const add = EventTarget.prototype.addEventListener;
+    EventTarget.prototype.addEventListener = function(type, listener, options) {
+      if (this instanceof HTMLInputElement && this.id === "pdf-source" && type === "change") {
+        window.__pdfSourceChangeReady = true;
+      }
+      return add.call(this, type, listener, options);
+    };
+  });
   page.on("pageerror", error => page.evaluate(message => window.__testPageErrors.push(message), error.message).catch(() => {}));
   try {
     await page.goto(baseUrl + "/edit-pdf-text.html?testDiagnostics=1", { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => window.__pdfSourceChangeReady === true, null, { timeout: 15000 });
     await page.locator("#pdf-source").setInputFiles({
       name: "arabic-source.pdf",
       mimeType: "application/pdf",
