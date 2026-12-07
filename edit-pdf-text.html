@@ -949,6 +949,9 @@ picker.addEventListener("change", async () => {
     editor.hidden = true;
   }
 });
+if (new URLSearchParams(location.search).has("testDiagnostics")) {
+  window.__pdfSourceChangeReady = true;
+}
 </script>
 </body>
 </html>

@@ -53,20 +53,31 @@ test("Arabic source paragraph can be edited, exported, reopened, and searched", 
   const page = await browser.newPage({ acceptDownloads: true });
   const pageErrors = [];
   page.on("pageerror", error => pageErrors.push(error.message));
-  await page.addInitScript(() => {
-    window.__testPageErrors = [];
-    const add = EventTarget.prototype.addEventListener;
-    EventTarget.prototype.addEventListener = function(type, listener, options) {
-      if (this instanceof HTMLInputElement && this.id === "pdf-source" && type === "change") {
-        window.__pdfSourceChangeReady = true;
-      }
-      return add.call(this, type, listener, options);
-    };
+  await page.addInitScript(() => { window.__testPageErrors = []; });
+  const consoleErrors = [];
+  const failedRequests = [];
+  page.on("console", message => {
+    if (message.type() === "error") consoleErrors.push(message.text());
   });
+  page.on("requestfailed", request => failedRequests.push({
+    url: request.url(),
+    error: request.failure()?.errorText || "unknown"
+  }));
   page.on("pageerror", error => page.evaluate(message => window.__testPageErrors.push(message), error.message).catch(() => {}));
   try {
     await page.goto(baseUrl + "/edit-pdf-text.html?testDiagnostics=1", { waitUntil: "domcontentloaded" });
-    await page.waitForFunction(() => window.__pdfSourceChangeReady === true, null, { timeout: 15000 });
+    try {
+      await page.waitForFunction(() => window.__pdfSourceChangeReady === true, null, { timeout: 15000 });
+    } catch {
+      const startup = await page.evaluate(() => ({
+        title: document.title,
+        pickerPresent: Boolean(document.querySelector("#pdf-source")),
+        status: document.querySelector("#editor-status")?.textContent || "",
+        pageErrors: window.__testPageErrors || []
+      }));
+      throw new Error("Native editor module did not register its PDF picker: " +
+        JSON.stringify({ startup, consoleErrors, failedRequests }));
+    }
     await page.locator("#pdf-source").setInputFiles({
       name: "arabic-source.pdf",
       mimeType: "application/pdf",
