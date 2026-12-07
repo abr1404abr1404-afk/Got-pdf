@@ -9692,8 +9692,7 @@ function wireUI() {
   $('sysFonts').addEventListener('click', () => loadSystemFonts(false));
   if (!new URLSearchParams(location.search).get('noauto'))
     loadSystemFonts(true);
-  // Defer until the module has initialized the font catalogue declared below.
-  Promise.resolve().then(() => loadArabicFontLibrary());
+  // Arabic font options are initialized at module scope after the catalogue is declared.
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker
       .register('sw.js', { updateViaCache: 'none' })
@@ -10407,3 +10406,8 @@ export {
   endEdit,
   saveFile,
 };
+
+// The font picker exists in the host page before this module is imported.
+// Populate it independently of PDFium startup so the Arabic font catalogue
+// remains available even while the PDF engine is still initializing.
+Promise.resolve().then(() => loadArabicFontLibrary());
