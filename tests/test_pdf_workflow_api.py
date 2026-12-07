@@ -1,8 +1,11 @@
 """API tests for one-file PDF workflow sessions."""
+import io
+import json
 import unittest
 
 import httpx
 import pymupdf
+from PIL import Image
 
 import main
 
@@ -82,7 +85,7 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
             f"/api/pdf/workflow/session/{session['session_id']}/apply",
             data={
                 "expected_revision": "0",
-                "operations": __import__("json").dumps([{
+                "operations": json.dumps([{
                     "page": vector["page"],
                     "object_id": vector["id"],
                     "rect": vector["rect"],
@@ -105,6 +108,57 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
         with pymupdf.open(stream=undone.content, filetype="pdf") as restored:
             self.assertIn("Keep native source text", restored[0].get_text())
             self.assertEqual(len(restored[0].get_drawings()), 1)
+
+    async def test_image_edit_runs_ocr_fallback_and_shares_undo_history(self):
+        image_buffer = io.BytesIO()
+        Image.new("RGB", (32, 32), (180, 40, 40)).save(image_buffer, format="PNG")
+        document = pymupdf.open()
+        page = document.new_page(width=400, height=500)
+        page.insert_text((30, 60), "Native text remains searchable")
+        page.insert_image(pymupdf.Rect(180, 180, 280, 280), stream=image_buffer.getvalue())
+        source = document.tobytes()
+        document.close()
+
+        opened = await self.client.post(
+            "/api/pdf/workflow/session/open",
+            files={"file": ("source.pdf", source, "application/pdf")},
+        )
+        self.assertEqual(opened.status_code, 200, opened.text[:300])
+        session_id = opened.json()["session_id"]
+
+        inventory = await self.client.post(
+            "/api/pdf/images/list",
+            files={"file": ("source.pdf", source, "application/pdf")},
+        )
+        self.assertEqual(inventory.status_code, 200, inventory.text[:300])
+        image = inventory.json()["images"][0]
+
+        edited = await self.client.post(
+            f"/api/pdf/workflow/session/{session_id}/images",
+            data={
+                "expected_revision": "0",
+                "operations": json.dumps([{
+                    "page": image["page"],
+                    "xref": image["xref"],
+                    "occurrence": image["occurrence"],
+                    "rect": image["rect"],
+                    "action": "delete",
+                }]),
+            },
+        )
+        self.assertEqual(edited.status_code, 200, edited.text[:300])
+        self.assertEqual(edited.headers["x-workflow-revision"], "1")
+        with pymupdf.open(stream=edited.content, filetype="pdf") as output:
+            self.assertIn("Native text remains searchable", output[0].get_text())
+            self.assertEqual(len(output[0].get_images(full=True)), 0)
+
+        undone = await self.client.post(
+            f"/api/pdf/workflow/session/{session_id}/undo",
+            data={"expected_revision": "1"},
+        )
+        self.assertEqual(undone.status_code, 200, undone.text[:300])
+        with pymupdf.open(stream=undone.content, filetype="pdf") as restored:
+            self.assertEqual(len(restored[0].get_images(full=True)), 1)
 
     async def test_stale_revision_and_empty_undo_are_rejected(self):
         opened = await self.open_session()
