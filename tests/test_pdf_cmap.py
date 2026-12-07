@@ -63,11 +63,23 @@ class ToUnicodeCMapTests(unittest.TestCase):
             b"endcodespacerange endcmap",
             b"begincmap 1 begincodespacerange <00> <7F> endcodespacerange "
             b"1 beginbfchar <80> <0041> endbfchar endcmap",
+            b"begincmap 2 begincodespacerange <00> <FF> <0000> <FFFF> "
+            b"endcodespacerange endcmap",
+            b"begincmap 2 begincodespacerange <10> <1F> <2000> <20FF> "
+            b"endcodespacerange endcmap",
         )
         for fixture in fixtures:
             with self.subTest(fixture=fixture):
                 with self.assertRaises(CMapSyntaxError):
                     parse_tounicode_cmap(fixture)
+
+    def test_rejects_bfrange_destination_overflow(self):
+        fixture = (
+            b"begincmap 1 begincodespacerange <00> <FF> endcodespacerange "
+            b"1 beginbfrange <01> <02> <FFFF> endbfrange endcmap"
+        )
+        with self.assertRaises(CMapSyntaxError):
+            parse_tounicode_cmap(fixture)
 
     def test_rejects_malformed_section_lengths_and_invalid_input(self):
         fixtures = (
