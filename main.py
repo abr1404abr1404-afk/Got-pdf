@@ -39,7 +39,7 @@ from searchable_pdf import add_searchable_text_layer
 from redaction import redact_pdf_bytes
 from document_export import create_docx, create_xlsx
 from pdf_security import unlock_pdf_bytes
-from pdf_to_docx import convert_pdf_to_docx, analyze_pdf_docx_quality, create_ocr_docx, extract_pdf_image_regions, count_pdf_image_placements
+from pdf_to_docx import convert_pdf_to_docx, analyze_pdf_docx_quality, create_ocr_docx, extract_pdf_image_regions, count_pdf_image_placements, count_pdf_image_resources
 from pdf_image_tools import list_pdf_images, edit_pdf_images, inspect_pdf_objects, edit_pdf_vector_objects, delete_isolated_pdf_text, replace_isolated_latin_pdf_text, replace_isolated_arabic_pdf_text, recolor_isolated_pdf_vector, scale_isolated_pdf_vector, restyle_isolated_pdf_vector, move_isolated_pdf_vector
 from request_limits import SlidingWindowRateLimiter, validate_pixel_dimensions, RequestBodyLimitMiddleware
 from deployment_config import validate_cors_origins
@@ -674,7 +674,10 @@ def _native_pdf_page_simple_rejection_reasons(page, result: dict) -> list[str]:
     try:
         image_placements = count_pdf_image_placements(page)
         if image_placements is None:
-            reasons.append("image_inspection_failed")
+            # Fall back conservatively to unique image resources on older wrappers
+            # or lightweight test doubles without get_image_info().
+            if count_pdf_image_resources(page):
+                reasons.append("embedded_images")
         elif image_placements:
             reasons.append("embedded_images")
     except Exception:
