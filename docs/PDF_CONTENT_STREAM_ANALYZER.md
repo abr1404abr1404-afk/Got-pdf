@@ -58,3 +58,25 @@ Therefore this prototype exposes source byte ranges only and has no writer API.
 No current user-facing text replacement route calls this analyzer. Existing
 isolated replacement remains subject to its separate restrictions and must not
 be described as general in-place PDF paragraph editing.
+
+
+## Page-level Contents sequence support (7 December 2026)
+
+The analyzer now has a read-only PDF entry point, inspect_pdf_content_streams.
+It obtains the complete page content sequence with PyMuPDF's read_contents()
+method and lists each Contents xref. When the decoded individual streams
+concatenate to exactly the same bytes, it also records the byte range and
+SHA-256 for each original stream. If that mapping cannot be proven, the ranges
+are omitted.
+
+The parser now rejects inline images at the BI operator before consuming the
+binary payload, rejects Do until Form/Image XObjects can be recursively
+classified, and rejects unknown operators instead of treating them as inert.
+Text string operands for the double-quote operator may be literal or
+hexadecimal. The tool does not call clean_contents() or update_stream() and
+exposes no writer API.
+
+This closes only the first input-reading gate. It still does not resolve
+inherited resource dictionaries, nested Form XObjects, font encodings,
+ToUnicode CMaps, glyph positioning, or Arabic shaping. A parsed page is not
+automatically an editable page.
