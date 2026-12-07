@@ -103,6 +103,23 @@ def count_pdf_image_placements(page) -> int | None:
     )
 
 
+def count_pdf_image_resources(page) -> int:
+    """Count unique referenced image resources, separate from displayed placements."""
+    try:
+        resources = page.get_images(full=True)
+    except Exception:
+        return 0
+    xrefs = set()
+    for item in resources:
+        try:
+            xref = int(item[0])
+            if xref > 0:
+                xrefs.add(xref)
+        except (TypeError, ValueError, IndexError):
+            continue
+    return len(xrefs)
+
+
 def extract_pdf_image_regions(page, scale: float = 1.0, total_bytes: int = 0) -> dict:
     """Extract bounded, placed image occurrences as Word-compatible image objects.
 
@@ -924,7 +941,7 @@ def analyze_pdf_docx_quality(pdf_bytes: bytes, docx_bytes: bytes, source_text_ov
                     report["source_image_count"] += len(page.get_images(full=True))
                 else:
                     report["source_image_count"] += displayed_images
-                report["source_image_resource_count"] += len(page.get_images(full=True))
+                report["source_image_resource_count"] += count_pdf_image_resources(page)
         finally:
             source.close()
 
