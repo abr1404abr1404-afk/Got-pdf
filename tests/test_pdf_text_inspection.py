@@ -1,5 +1,6 @@
 """Integration tests for the high-level read-only PDF text inspection API."""
 import unittest
+from hashlib import sha256
 
 import pymupdf
 
@@ -25,9 +26,12 @@ class PDFTextInspectionTests(unittest.TestCase):
         result = inspect_pdf_text(source)
 
         self.assertEqual(bytes(source), original)
-        self.assertEqual(result.snapshot.source_sha256, result.snapshot.metadata.get("source_sha256", result.snapshot.source_sha256))
+        self.assertEqual(result.snapshot.source_sha256, sha256(original).hexdigest())
         self.assertEqual(len(result.snapshot.pages), 1)
         self.assertTrue(result.paragraphs)
+        all_text = "\\n".join(item.text for item in result.paragraphs)
+        self.assertIn("Alfalqi native text inspection", all_text)
+        self.assertIn("Separate column", all_text)
         self.assertTrue(all(not item.editable for item in result.paragraphs))
         self.assertTrue(all(item.read_only_reason for item in result.paragraphs))
 
