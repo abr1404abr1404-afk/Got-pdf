@@ -77,6 +77,7 @@ small{color:#9ca3af}
   let pdfDocument = null;
   let currentViewport = null;
   let currentPage = null;
+  let inspectedSnapshot = null;
 
   if (window.pdfjsLib?.GlobalWorkerOptions) {
     pdfjsLib.GlobalWorkerOptions.workerSrc =
@@ -113,6 +114,7 @@ small{color:#9ca3af}
   fileInput.addEventListener("change", async () => {
     selectedFile = fileInput.files?.[0] || null;
     sourceBytes = null;
+    inspectedSnapshot = null;
     button.disabled = true;
     if (!selectedFile) return;
     if (selectedFile.type !== "application/pdf" && !/\.pdf$/i.test(selectedFile.name)) {
@@ -238,8 +240,7 @@ small{color:#9ca3af}
     });
   }
 
-  function drawPlan(plan, snapshot) {
-    const pageModel = snapshot.pages[0];
+  function drawPlan(plan) {
     const view = currentPage.view;
     const toCanvas = (x, y) => currentViewport.convertToViewportPoint(
       view[0] + x, view[3] - y
@@ -292,11 +293,11 @@ small{color:#9ca3af}
     try {
       setStatus("جارٍ فحص الملف على خادم الفلقي لإنشاء معاينة مؤقتة…");
       const base = apiBase();
-      const snapshot = await inspectSource(base);
-      const transaction = makeTransaction(snapshot);
-      const plan = await requestPreview(base, transaction, snapshot.pages[0].page_id);
+      if (!inspectedSnapshot) inspectedSnapshot = await inspectSource(base);
+      const transaction = makeTransaction(inspectedSnapshot);
+      const plan = await requestPreview(base, transaction, inspectedSnapshot.pages[0].page_id);
       await renderLocalFirstPage(new Uint8Array(sourceBytes));
-      drawPlan(plan, snapshot);
+      drawPlan(plan);
       setStatus("اكتملت المعاينة. العنصر الجديد مرسوم فوق العرض المحلي؛ لم يتغير PDF ولم يُنشأ ملف محفوظ.");
     } catch (error) {
       setStatus(error?.message || "تعذرت معاينة العنصر.", true);
