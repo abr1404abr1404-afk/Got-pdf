@@ -2369,6 +2369,7 @@ async function openPdfDocument(bytes){
   }
 }
 async function load(files,recordHistory=true){
+  if(files&&files.length)pdfObjectWorkflow=null;
   const had=pages.length;
   const historyAllowed=recordHistory?await requestPdfHistoryConsent():false;
   for(const f of files){
