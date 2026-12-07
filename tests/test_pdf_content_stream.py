@@ -200,6 +200,34 @@ class PdfContentStreamAnalyzerTests(unittest.TestCase):
         self.assertEqual(coverage["fonts"][0]["missing_source_code_count"], 1)
         self.assertFalse(coverage["glyph_mapping_decoded"])
 
+    def test_tj_array_tracks_each_string_and_decodes_escaped_font_resource(self):
+        from pdf_content_stream import _trace_tounicode_coverage
+        from pdf_cmap import parse_tounicode_cmap
+
+        content = b"BT /F#31 10 Tf [(A) -120 <42 43>] TJ ET"
+        analysis = analyze_pdf_content_stream(content)
+        showing = analysis["text_operations"][-1]
+        self.assertEqual(showing["font_resource_name"], "F1")
+        self.assertEqual(len(showing["string_spans"]), 2)
+
+        cmap = (
+            b"begincmap 1 begincodespacerange <00> <FF> endcodespacerange "
+            b"2 beginbfchar <41> <0041> <43> <0043> endbfchar endcmap"
+        )
+        parsed = parse_tounicode_cmap(cmap)
+        fonts = [{
+            "resource_name": "F1",
+            "to_unicode_summary": {"codespace_ranges": parsed["codespace_ranges"]},
+            "_to_unicode_mappings": parsed["mappings"],
+        }]
+        coverage = _trace_tounicode_coverage(content, analysis, fonts)
+        self.assertEqual(coverage["text_showing_operation_count"], 1)
+        self.assertEqual(coverage["operations_without_validated_font_map"], 0)
+        self.assertEqual(coverage["fonts"][0]["distinct_source_code_count"], 3)
+        self.assertEqual(coverage["fonts"][0]["mapped_source_code_count"], 2)
+        self.assertEqual(coverage["fonts"][0]["missing_source_code_count"], 1)
+        self.assertFalse(coverage["glyph_mapping_decoded"])
+
     def test_decodes_pdf_string_escapes_without_unicode_guessing(self):
         from pdf_content_stream import _decode_pdf_string_token
 
