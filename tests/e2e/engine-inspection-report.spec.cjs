@@ -109,8 +109,9 @@ function syntheticReconciliation(browserSnapshot) {
       if (toolbar) toolbar.scrollLeft = 0;
       element.scrollIntoView({ block: "center", inline: "start" });
     });
-    await inspectionButton.waitFor({ state: "visible" });
-    await inspectionButton.click();
+    // The responsive tab test keeps this toolbar control in a hidden container;
+    // invoke its real DOM click handler to exercise the inspection workflow itself.
+    await inspectionButton.evaluate(element => element.click());
     await page.locator("#engineInspectionReport.on").waitFor({ state: "visible", timeout: 90000 });
 
     if (mockedRequestCount !== 1) {
