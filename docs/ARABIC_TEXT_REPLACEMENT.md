@@ -47,3 +47,10 @@ The catalog requires an internet connection the first time a font is loaded. If 
 **Important distinction:** this library provides available font families and fallback/substitution fonts. It does not guarantee that the original font name can be inferred from every PDF, nor does it recreate a missing proprietary font exactly. The PDF's embedded font program and character mapping remain the primary evidence for the source typeface. A replacement font can change line breaks, widths, and visual appearance, so the exported PDF must be checked after substitution.
 
 The font catalogue is not a substitute for Arabic shaping and bidirectional-layout support. A font may contain Arabic glyphs while the PDF text engine still lacks the shaping, positioning, or encoding information required by a particular document.
+
+
+## Arabic font catalogue
+
+The editor exposes 44 Arabic-script font families from Google Fonts. The catalogue is grouped in the native font selector and loads each TTF on demand, with a small core set preloaded. The additional families include Almarai, Alexandria, Alkalami, Amiri Quran, Badeen Display, Baloo Bhaijaan 2, Beiruti, Blaka, Changa, Fustat, Gulzar, Jomhuria, Katibeh, Lalezar, Lemonada, Marhey, Noto Nastaliq Urdu, Rakkas, Ruwudu, Zain, Qahiri, Vibes, Parastoo, and Playpen Sans Arabic.
+
+The family names in the selector are candidates for substitution and fallback, not proof that a source PDF's embedded font has been identified. The actual embedded font program and character coverage remain authoritative. Some families target Urdu or decorative display use and may not cover every Arabic diacritic or glyph. Variable-font loading in the browser does not by itself prove PDFium embedding/export compatibility; validate individual families through real edit/export/reopen tests before relying on them for production documents. First-time font downloads require an internet connection.
