@@ -9330,6 +9330,24 @@ async function openFile(file, sourceUrl = null, knownBytes) {
   $('inspector').hidden = false;
   fitZoom();
   updateChrome();
+  if (new URLSearchParams(location.search).has('testDiagnostics')) {
+    window.__editCoreDiagnostics = () => ({
+      pageIndex: P().pageIndex,
+      pageCount: P().pageCount,
+      pageWidth: P().pageWidth,
+      pageHeight: P().pageHeight,
+      objectCount: P().objectCount(),
+      paragraphCount: state.paragraphs.length,
+      editableCount: state.paragraphs.filter((p) => p.editable && !p.invisible).length,
+      invisibleCount: state.paragraphs.filter((p) => p.invisible).length,
+      paragraphs: state.paragraphs.map((p) => ({
+        text: (p.runs || []).map((r) => r.text).join(''),
+        editable: !!p.editable,
+        invisible: !!p.invisible,
+        fontFamilies: [...new Set((p.runs || []).map((r) => r.family))],
+      })),
+    });
+  }
 }
 
 async function saveFile() {
