@@ -29,6 +29,14 @@ def _open(data: bytes):
     return doc
 
 
+def _require_unrotated_text_page(page: pymupdf.Page) -> None:
+    """Reject text edits when page display rotation and text-space geometry differ."""
+    if int(page.rotation) % 360:
+        raise ValueError(
+            "تحرير النص في الصفحات المدارة غير مدعوم حاليًا؛ أعد دوران الصفحة إلى 0 ثم أعد الفهرسة."
+        )
+
+
 def list_pdf_images(data: bytes) -> list[dict[str, Any]]:
     doc = _open(data)
     items: list[dict[str, Any]] = []
@@ -506,6 +514,7 @@ def replace_isolated_latin_pdf_text(data: bytes, operation: dict[str, Any]) -> b
         if page_number > doc.page_count:
             raise ValueError("الصفحة المحددة خارج نطاق الملف.")
         page = doc.load_page(page_number - 1)
+        _require_unrotated_text_page(page)
         page_rect = page.rect
         span_index = int(object_id.rsplit("-", 1)[1]) - 1
         spans = []
@@ -642,6 +651,7 @@ def replace_isolated_arabic_pdf_text(data: bytes, operation: dict[str, Any]) -> 
         if page_number > doc.page_count:
             raise ValueError("الصفحة المحددة خارج نطاق الملف.")
         page = doc.load_page(page_number - 1)
+        _require_unrotated_text_page(page)
         page_rect = page.rect
         span_index = int(object_id.rsplit("-", 1)[1]) - 1
         spans = []
@@ -823,6 +833,7 @@ def delete_isolated_pdf_text(data: bytes, operation: dict[str, Any]) -> bytes:
         if page_number > doc.page_count or not object_id.startswith(f"p{page_number}-text-"):
             raise ValueError("مرجع النص خارج نطاق الملف.")
         page = doc.load_page(page_number - 1)
+        _require_unrotated_text_page(page)
         page_rect = page.rect
         try:
             span_index = int(object_id.rsplit("-", 1)[1]) - 1
