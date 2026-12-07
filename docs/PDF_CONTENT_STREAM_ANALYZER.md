@@ -122,3 +122,10 @@ coverage of used character codes, interpret Encoding/Differences or
 CIDToGIDMap, or resolve inherited/Type 0 descendant font semantics. The
 `glyph_mapping_decoded` field therefore remains false, and no editor route
 uses the result.
+
+
+## Active-font ToUnicode coverage trace (7 December 2026)
+
+The content scanner now records the font resource name established by Tf on each subsequent text-showing operator. A read-only coverage pass decodes PDF literal/hex string syntax to source bytes (not Unicode), segments those bytes only against the validated CMap codespace ranges, and counts distinct source codes found in the ToUnicode mapping versus codes absent from it. It reports unsegmentable bytes and text-showing operations for which no validated map can be associated. q and Q invalidate the active-font attribution until a new Tf, because graphics-state save/restore can restore text-state parameters.
+
+This is strictly a coverage diagnostic. It does not decode the page's glyphs, interpret simple-font Encoding/Differences or Type 0 descendant/CID semantics, validate CIDToGIDMap, inspect Form XObjects, or account for every PDF text-state and graphics-state interaction. A mapped source code is not proof that the displayed glyph is correct. glyph_mapping_decoded remains false and no editing path consumes this report.
