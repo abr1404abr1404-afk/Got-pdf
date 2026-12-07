@@ -426,7 +426,7 @@ The editor inspection report still provides a read-only `edit_document` plan. A 
 A session pins one immutable source SHA-256 and owns the current PDF bytes, a monotonic revision, optimistic-concurrency checks, a bounded operation journal, and byte-level undo/redo. The current UI routes these editor families through that same session for one opened PDF:
 
 1. Isolated native text/vector edits use the existing guarded PyMuPDF helpers.
-2. Embedded-image edits use the existing image adapter, then run OCR recovery on pages that have no native text layer.
+2. Embedded-image edits use the existing image adapter, then run OCR recovery on pages that have no native text layer; up to 500 OCR line regions per page also receive visual handwriting/decorative-style heuristics, with candidate counts and samples shown for human review.
 3. Reviewed OCR text can be added as an invisible searchable layer.
 4. Permanent redaction is applied to the current session PDF, followed by selective OCR recovery on image-only pages.
 5. The PDFium/EditCore editor can open the current session from the main UI, and—after explicit opt-in—commits each exported native PDF back into the same revision journal. Returning to the main UI resumes that session.
