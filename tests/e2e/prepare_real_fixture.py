@@ -158,4 +158,45 @@ form_doc.save(form_path, garbage=4, deflate=True)
 form_doc.close()
 
 doc.close()
-print(json.dumps({**metadata, "form_fixture": str(form_path)}, ensure_ascii=False))
+
+# A second independent Arabic source from a separate public repository record.
+# This is a 15-page Saudi Basic Law PDF, distinct from the Dubai legal source.
+SECOND_URL = "https://www.refworld.org/sites/default/files/2025-05/alnzam_alasasy_llhkm.pdf"
+second_response = requests.get(
+    SECOND_URL, timeout=(20, 180),
+    headers={"User-Agent": "GotPDF-independent-Arabic-PDF-test/1.0"},
+)
+second_response.raise_for_status()
+second_pdf_path = OUT / "real-saudi-basic-law.pdf"
+second_pdf_path.write_bytes(second_response.content)
+if not second_response.content.startswith(b"%PDF-"):
+    raise RuntimeError("Independent Arabic PDF fixture is not a valid PDF")
+second_doc = pymupdf.open(stream=second_response.content, filetype="pdf")
+if second_doc.page_count < 3:
+    raise RuntimeError("Independent Arabic PDF fixture must contain at least 3 pages")
+second_page_text = [
+    second_doc[index].get_text("text") or ""
+    for index in range(min(3, second_doc.page_count))
+]
+if sum(len(value) for value in second_page_text) < 300:
+    raise RuntimeError("Independent Arabic PDF fixture has insufficient extractable text")
+second_metadata = {
+    "source": SECOND_URL,
+    "document": "Saudi Basic Law of Governance (Arabic)",
+    "page_count": second_doc.page_count,
+    "tested_pages": len(second_page_text),
+    "reference_chars": sum(len(value) for value in second_page_text),
+    "arabic_chars": sum(
+        1 for value in second_page_text for char in value
+        if "\\u0600" <= char <= "\\u06ff"
+    ),
+}
+second_doc.close()
+(OUT / "independent-arabic-pdf-metadata.json").write_text(
+    json.dumps(second_metadata, ensure_ascii=False, indent=2), encoding="utf-8"
+)
+print(json.dumps({
+    **metadata,
+    "form_fixture": str(form_path),
+    "independent_arabic_pdf": second_metadata,
+}, ensure_ascii=False))
