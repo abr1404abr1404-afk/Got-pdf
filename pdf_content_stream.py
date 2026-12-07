@@ -372,6 +372,43 @@ def analyze_pdf_content_stream(content: bytes | bytearray | memoryview) -> dict[
     }
 
 
+def _inspect_page_font_resources(document: pymupdf.Document,
+                                  page: pymupdf.Page) -> list[dict[str, Any]]:
+    """Inventory page-visible font resources without decoding glyph mappings."""
+    resources: list[dict[str, Any]] = []
+    try:
+        fonts = page.get_fonts(full=True)
+    except Exception:
+        return resources
+
+    for entry in fonts:
+        if len(entry) < 6:
+            continue
+        xref, extension, font_type, base_font, resource_name, encoding, *tail = entry
+        font_xref = int(xref or 0)
+        has_to_unicode = False
+        to_unicode_kind = "unavailable"
+        if font_xref > 0:
+            try:
+                to_unicode_kind, _value = document.xref_get_key(font_xref, "ToUnicode")
+                has_to_unicode = to_unicode_kind == "xref"
+            except Exception:
+                to_unicode_kind = "unreadable"
+        resources.append({
+            "xref": font_xref,
+            "resource_name": str(resource_name or ""),
+            "base_font": str(base_font or ""),
+            "font_type": str(font_type or ""),
+            "extension": str(extension or ""),
+            "encoding": str(encoding or ""),
+            "referencer_xref": int(tail[0]) if tail and str(tail[0]).lstrip("-").isdigit() else None,
+            "to_unicode_present": has_to_unicode,
+            "to_unicode_entry_kind": to_unicode_kind,
+            "glyph_mapping_decoded": False,
+        })
+    return resources
+
+
 def inspect_pdf_content_streams(data: bytes | bytearray | memoryview) -> dict[str, Any]:
     """Read every page's complete Contents sequence and trace supported text operators.
 
@@ -480,6 +517,7 @@ def inspect_pdf_content_streams(data: bytes | bytearray | memoryview) -> dict[st
 
             page_report: dict[str, Any] = {
                 "page": page_index + 1,
+                "font_resources": _inspect_page_font_resources(document, page),
                 "content_xrefs": xrefs,
                 "content_bytes": len(content),
                 "content_sha256": hashlib.sha256(content).hexdigest(),
