@@ -235,6 +235,65 @@ class PdfImageToolsTests(unittest.TestCase):
         with pymupdf.open(stream=source, filetype="pdf") as original:
             self.assertEqual(original[0].get_text("text").count("OldLabel"), 2)
 
+    def test_text_edits_reject_form_widget_and_link_regions(self):
+        doc = pymupdf.open()
+        page = doc.new_page(width=600, height=240)
+        page.insert_text((30, 60), "Label", fontsize=12)
+        page.insert_text((170, 60), "RemoveMe", fontsize=12)
+        page.insert_text((30, 145), "LinkLabel", fontsize=12)
+
+        for field_name, rect in (
+            ("label-field", pymupdf.Rect(20, 40, 110, 70)),
+            ("delete-field", pymupdf.Rect(160, 40, 260, 70)),
+        ):
+            widget = pymupdf.Widget()
+            widget.field_name = field_name
+            widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+            widget.rect = rect
+            page.add_widget(widget)
+
+        page.insert_link({
+            "kind": pymupdf.LINK_URI,
+            "from": pymupdf.Rect(20, 120, 115, 150),
+            "uri": "https://example.com",
+        })
+        source = doc.tobytes()
+        doc.close()
+
+        objects = [
+            item for item in inspect_pdf_objects(source)["objects"]
+            if item["type"] == "text"
+        ]
+        label = next(item for item in objects if item["text"] == "Label")
+        removable = next(item for item in objects if item["text"] == "RemoveMe")
+        linked = next(item for item in objects if item["text"] == "LinkLabel")
+
+        with self.assertRaisesRegex(ValueError, "حقل نموذج PDF"):
+            replace_isolated_latin_pdf_text(source, {
+                "action": "replace", "page": label["page"],
+                "object_id": label["id"], "text_hash": label["text_hash"],
+                "rect": label["rect"], "replacement": "NewLabel",
+            })
+        with self.assertRaisesRegex(ValueError, "حقل نموذج PDF"):
+            delete_isolated_pdf_text(source, {
+                "action": "delete", "page": removable["page"],
+                "object_id": removable["id"], "text_hash": removable["text_hash"],
+                "rect": removable["rect"],
+            })
+        with self.assertRaisesRegex(ValueError, "رابط PDF"):
+            replace_isolated_latin_pdf_text(source, {
+                "action": "replace", "page": linked["page"],
+                "object_id": linked["id"], "text_hash": linked["text_hash"],
+                "rect": linked["rect"], "replacement": "NewLink",
+            })
+
+        with pymupdf.open(stream=source, filetype="pdf") as original:
+            extracted = original[0].get_text("text")
+            for preserved in ("Label", "RemoveMe", "LinkLabel"):
+                self.assertIn(preserved, extracted)
+            self.assertEqual(len(list(original[0].widgets() or [])), 2)
+            self.assertEqual(len(original[0].get_links()), 1)
+
     def test_replace_latin_text_rejects_arabic(self):
         doc = pymupdf.open()
         page = doc.new_page()
