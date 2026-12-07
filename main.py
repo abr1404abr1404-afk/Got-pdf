@@ -2800,6 +2800,8 @@ async def pdf_edit_assist(
         assist_status = "ocr-recovered"
     else:
         assist_status = "native-applied"
+    if len(working) > MAX_CONVERTED_MB * 1024 * 1024:
+        raise HTTPException(413, "حجم PDF الناتج يتجاوز الحد المسموح.")
     report["output_bytes"] = len(working)
     import base64
     report_header = base64.urlsafe_b64encode(
@@ -2846,7 +2848,8 @@ async def open_pdf_workflow_session(request: Request, file: UploadFile = File(..
 
 
 @app.get("/api/pdf/workflow/session/{session_id}")
-async def get_pdf_workflow_session(session_id: str):
+async def get_pdf_workflow_session(request: Request, session_id: str):
+    _guard_expensive_request(request, "pdf-workflow-state", client_limit=20, global_limit=80)
     try:
         return _pdf_workflow_sessions.get(session_id).snapshot()
     except KeyError as exc:
@@ -2854,7 +2857,8 @@ async def get_pdf_workflow_session(session_id: str):
 
 
 @app.get("/api/pdf/workflow/session/{session_id}/download")
-async def download_pdf_workflow_session(session_id: str):
+async def download_pdf_workflow_session(request: Request, session_id: str):
+    _guard_expensive_request(request, "pdf-workflow-download", client_limit=8, global_limit=32)
     try:
         session = _pdf_workflow_sessions.get(session_id)
         state = session.snapshot()
@@ -3121,7 +3125,8 @@ async def apply_pdf_workflow_redaction(
 
 
 @app.post("/api/pdf/workflow/session/{session_id}/undo")
-async def undo_pdf_workflow_session(session_id: str, expected_revision: int = Form(..., ge=0)):
+async def undo_pdf_workflow_session(request: Request, session_id: str, expected_revision: int = Form(..., ge=0)):
+    _guard_expensive_request(request, "pdf-workflow-undo", client_limit=8, global_limit=32)
     try:
         session = _pdf_workflow_sessions.get(session_id)
         state = session.undo(expected_revision=expected_revision)
@@ -3144,7 +3149,8 @@ async def undo_pdf_workflow_session(session_id: str, expected_revision: int = Fo
 
 
 @app.post("/api/pdf/workflow/session/{session_id}/redo")
-async def redo_pdf_workflow_session(session_id: str, expected_revision: int = Form(..., ge=0)):
+async def redo_pdf_workflow_session(request: Request, session_id: str, expected_revision: int = Form(..., ge=0)):
+    _guard_expensive_request(request, "pdf-workflow-redo", client_limit=8, global_limit=32)
     try:
         session = _pdf_workflow_sessions.get(session_id)
         state = session.redo(expected_revision=expected_revision)
