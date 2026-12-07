@@ -2,7 +2,7 @@ import unittest
 
 import pymupdf
 
-from pdf_image_tools import _base14_font_alias,  list_pdf_images, edit_pdf_images, inspect_pdf_objects, edit_pdf_vector_objects, delete_isolated_pdf_text, replace_isolated_latin_pdf_text, replace_isolated_arabic_pdf_text, recolor_isolated_pdf_vector, scale_isolated_pdf_vector, restyle_isolated_pdf_vector, move_isolated_pdf_vector, edit_pdf_images
+from pdf_image_tools import _base14_font_alias, _render_matches_outside_rect,  list_pdf_images, edit_pdf_images, inspect_pdf_objects, edit_pdf_vector_objects, delete_isolated_pdf_text, replace_isolated_latin_pdf_text, replace_isolated_arabic_pdf_text, recolor_isolated_pdf_vector, scale_isolated_pdf_vector, restyle_isolated_pdf_vector, move_isolated_pdf_vector, edit_pdf_images
 
 
 class PdfImageToolsTests(unittest.TestCase):
@@ -208,6 +208,20 @@ class PdfImageToolsTests(unittest.TestCase):
             arabic = next(item for item in objects if "مرحبا" in item["text"])
             self.assertFalse(arabic["editability"]["candidate"])
             self.assertEqual(arabic["editability"]["strategy"], "arabic_shaped_writer_required")
+
+    def test_render_guard_detects_changes_outside_target_region(self):
+        doc = pymupdf.open()
+        page = doc.new_page(width=320, height=180)
+        before = page.get_pixmap(alpha=False)
+        page.draw_rect(pymupdf.Rect(220, 110, 280, 150), color=None, fill=(1, 0, 0))
+        after = page.get_pixmap(alpha=False)
+        self.assertTrue(_render_matches_outside_rect(
+            before, before, pymupdf.Rect(20, 20, 80, 80), 1.0
+        ))
+        self.assertFalse(_render_matches_outside_rect(
+            before, after, pymupdf.Rect(20, 20, 80, 80), 1.0
+        ))
+        doc.close()
 
     def test_base14_font_alias_never_substitutes_arial(self):
         self.assertEqual(_base14_font_alias("Helvetica"), "helv")
