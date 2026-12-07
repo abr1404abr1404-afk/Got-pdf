@@ -2369,7 +2369,12 @@ async function openPdfDocument(bytes){
   }
 }
 async function load(files,recordHistory=true){
-  if(files&&files.length)pdfObjectWorkflow=null;
+  if(files&&files.length){
+    pdfObjectWorkflow=null;
+    if(typeof updUR==="function")updUR();
+    if($("pdfWorkflowUndo"))$("pdfWorkflowUndo").disabled=true;
+    if($("pdfWorkflowRedo"))$("pdfWorkflowRedo").disabled=true;
+  }
   const had=pages.length;
   const historyAllowed=recordHistory?await requestPdfHistoryConsent():false;
   for(const f of files){
