@@ -3492,9 +3492,22 @@ $("pdfFillApply").onclick=async()=>{
   for(const item of pdfFillFields){const {field,input,kind}=item;if(kind==="text"){if(input.value.trim())field.setText(input.value)}else if(kind==="check"){input.checked?field.check():field.uncheck()}else if((kind==="select"||kind==="radio")&&input.value){field.select(input.value)}}
   pdfFillDoc.form.updateFieldAppearances();pdfFillDoc.form.flatten();
   const bytes=await pdfFillDoc.pdf.save(),idx=pdfFillDoc.docIndex;
-  const newPdf=await pdfjsLib.getDocument({data:bytes.slice()}).promise;
-  docs[idx].bytes=bytes;docs[idx].pdf=newPdf;
-  track();closePdfFill();await render();toast("تمت تعبئة الحقول وتثبيت القيم داخل نسخة PDF. يمكنك تنزيلها الآن.");
+  let shared=false;
+  const base=apiBase();
+  if(pdfObjectWorkflow){
+    if(pdfObjectWorkflow.documentIndex!==idx)throw new Error("جلسة التحرير المفتوحة تخص ملفًا آخر.");
+    await commitPdfBytesToWorkflow(base,bytes,"pdf_form_fill",safeName()+".pdf");
+    shared=true;
+  }else if(base&&new Set(pages.map(page=>page.d)).size===1&&confirm("هل تريد إضافة تعبئة النموذج إلى جلسة PDF المشتركة؟ سيُرسل الملف الناتج إلى خادم الفلقي لتتمكن بقية المحررات من متابعة العمل عليه.")){
+    await commitPdfBytesToWorkflow(base,bytes,"pdf_form_fill",safeName()+".pdf");
+    shared=true;
+  }
+  if(!shared){
+    const newPdf=await pdfjsLib.getDocument({data:bytes.slice()}).promise;
+    docs[idx].bytes=bytes;docs[idx].pdf=newPdf;
+  }
+  track();closePdfFill();await render();
+  toast(shared?"تمت تعبئة النموذج واعتمادها في جلسة الملف المشتركة.":"تمت تعبئة الحقول محليًا داخل نسخة PDF.");
  }catch(error){console.error("PDF form fill failed",error);$("pdfFillStatus").textContent="تعذّر التطبيق: "+(error.message||"تحقق من قيم الحقول")}
  finally{button.disabled=false}
 };
@@ -3679,15 +3692,7 @@ $("save").onclick=async()=>{
     if(oneDocument&&confirm("يمكن حفظ هذه التعديلات داخل جلسة PDF المشتركة حتى تتابع محررات النص والصور وOCR على النسخة نفسها. سيؤدي ذلك إلى تثبيت النصوص والصور والعلامات المضافة كجزء من PDF، ويمكن التراجع عن خطوة التثبيت من سجل الملف. هل توافق على إرسال النسخة الناتجة إلى خادم الفلقي؟")){
       try{
         const base=apiBase(),documentIndex=pdfWorkflowDocumentIndex();
-        await ensurePdfWorkflowSession(base,docs[documentIndex].bytes);
-        const form=new FormData();
-        form.append("expected_revision",String(pdfObjectWorkflow.revision));
-        form.append("file",new Blob([bytes],{type:"application/pdf"}),safeName()+".pdf");
-        const response=await fetch(base+"/api/pdf/workflow/session/"+encodeURIComponent(pdfObjectWorkflow.session_id)+"/commit-client",{method:"POST",body:form});
-        const payload=await response.json().catch(()=>({}));
-        if(!response.ok)throw new Error(payload.detail||"تعذّر اعتماد النسخة في جلسة التحرير المشتركة.");
-        pdfObjectWorkflow={...payload,selectionKey:"document:"+documentIndex,documentIndex};
-        await adoptPdfWorkflowPdfBytes(bytes);
+        await commitPdfBytesToWorkflow(base,bytes,"browser_overlay_export",safeName()+".pdf");
         for(const page of pages)if(page.d===documentIndex){page.ov=[];page.img=[];page.an=[];page.rot=0;}
         if(typeof WM==="object"&&WM)WM.t="";
         HU.length=0;HR.length=0;hLast=hJ();hP=hC();
@@ -4090,6 +4095,21 @@ async function adoptPdfWorkflowPdfBytes(bytes){
     page.nat=sourcePage.rotate||0;
   }
   render();
+}
+async function commitPdfBytesToWorkflow(base,bytes,operation,fileName){
+  const documentIndex=pdfWorkflowDocumentIndex();
+  await ensurePdfWorkflowSession(base,docs[documentIndex].bytes);
+  const form=new FormData();
+  form.append("expected_revision",String(pdfObjectWorkflow.revision));
+  form.append("operation",operation);
+  form.append("file",new Blob([bytes],{type:"application/pdf"}),fileName||safeName()+".pdf");
+  const response=await fetch(base+"/api/pdf/workflow/session/"+encodeURIComponent(pdfObjectWorkflow.session_id)+"/commit-client",{method:"POST",body:form});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(payload.detail||"تعذّر اعتماد التعديل في جلسة الملف المشتركة.");
+  pdfObjectWorkflow={...payload,selectionKey:"document:"+documentIndex,documentIndex};
+  await adoptPdfWorkflowPdfBytes(bytes);
+  await refreshPdfWorkflowState(base);
+  return payload;
 }
 async function submitPdfObjectWorkflowEdit(base,form){
   if(!pdfObjectWorkflow)throw new Error("ابدأ فحص عناصر الملف لفتح جلسة التحرير المشتركة.");
