@@ -348,6 +348,48 @@ if (dockStart < 0 || dockEnd < 0) {
     }
   }
 }
+// Validate the standalone Alfalqi overlay-preview page without executing browser code.
+const overlayPagePath = path.join(root, "pdf-overlay-editor.html");
+try {
+  const overlayPage = fs.readFileSync(overlayPagePath, "utf8");
+  const overlayScriptPattern = /<script\\b([^>]*)>([\\s\\S]*?)<\\/script\\s*>/gi;
+  let overlayInlineScripts = 0;
+  for (const match of overlayPage.matchAll(overlayScriptPattern)) {
+    if (!match[2].trim()) continue;
+    overlayInlineScripts += 1;
+    new vm.Script(match[2], { filename: "pdf-overlay-editor.html:inline-script-" + overlayInlineScripts });
+  }
+  for (const feature of [
+    'id="upload-consent"', 'if (!$("upload-consent").checked)',
+    '/api/pdf/document/inspect', '/api/pdf/document/overlay-preview',
+    'origin: "alfalqi_user"', 'writes_pdf_bytes !== false',
+    'imported_objects_included !== false', 'النصوص الأصلية المستوردة للقراءة فقط',
+    'لم يتغير PDF ولم يُنشأ ملف محفوظ'
+  ]) {
+    if (!overlayPage.includes(feature)) failures.push("Overlay preview safety/integration contract is missing: " + feature);
+  }
+  if (/vendor\\/bentopdf-editcore|editcore\\/app\\.js|pdf\\/(?:save|export)/i.test(overlayPage)) {
+    failures.push("Overlay preview page must not load EditCore or expose a PDF writer.");
+  }
+  const overlayResourcePattern = /<(script|link)\\b([^>]*?)>/gi;
+  for (const match of overlayPage.matchAll(overlayResourcePattern)) {
+    const tag = match[1].toLowerCase();
+    const attrs = match[2];
+    const rel = (attrs.match(/\\brel\\s*=\\s*["']([^"']+)["']/i) || [])[1] || "";
+    const attr = tag === "script" ? "src" :
+      rel.toLowerCase().split(/\\s+/).includes("stylesheet") ? "href" : null;
+    if (!attr) continue;
+    const value = (attrs.match(new RegExp("\\\\b" + attr + "\\\\s*=\\\\s*[\"']([^\"']+)[\"']", "i")) || [])[1];
+    if (!value || /^(https?:)?\\/\\//i.test(value) || value.startsWith("data:")) continue;
+    const localPath = path.resolve(root, decodeURIComponent(value.split(/[?#]/, 1)[0]));
+    if (!localPath.startsWith(root + path.sep) || !fs.existsSync(localPath)) {
+      failures.push("Overlay preview page references a missing or blocked local resource: " + value);
+    }
+  }
+} catch (error) {
+  failures.push("Overlay preview page is missing or invalid: " + error.stack);
+}
+
 if (failures.length) {
   console.error("Frontend checks failed:");
   for (const failure of failures) console.error("- " + failure);
