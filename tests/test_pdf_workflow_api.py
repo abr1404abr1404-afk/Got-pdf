@@ -211,6 +211,81 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
         state = await self.client.get(f"/api/pdf/workflow/session/{session_id}")
         self.assertEqual(state.json()["revision"], 1)
 
+    async def test_reviewed_ocr_layer_is_a_shared_undoable_revision(self):
+        document = pymupdf.open()
+        document.new_page(width=595, height=842)
+        source = document.tobytes()
+        document.close()
+        opened = await self.client.post(
+            "/api/pdf/workflow/session/open",
+            files={"file": ("scan.pdf", source, "application/pdf")},
+        )
+        self.assertEqual(opened.status_code, 200, opened.text[:300])
+        session_id = opened.json()["session_id"]
+
+        response = await self.client.post(
+            f"/api/pdf/workflow/session/{session_id}/searchable",
+            data={
+                "expected_revision": "0",
+                "ocr_data": json.dumps({"pages": [{
+                    "page": 1,
+                    "lines": [{"text": "Reviewed OCR result", "bbox": [60, 80, 260, 110]}],
+                }]}),
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text[:300])
+        self.assertEqual(response.headers["x-workflow-revision"], "1")
+        with pymupdf.open(stream=response.content, filetype="pdf") as output:
+            self.assertIn("Reviewed OCR result", output[0].get_text())
+            span = output[0].get_text("dict")["blocks"][0]["lines"][0]["spans"][0]
+            self.assertEqual(span["alpha"], 0)
+
+        undone = await self.client.post(
+            f"/api/pdf/workflow/session/{session_id}/undo",
+            data={"expected_revision": "1"},
+        )
+        self.assertEqual(undone.status_code, 200, undone.text[:300])
+        with pymupdf.open(stream=undone.content, filetype="pdf") as restored:
+            self.assertEqual(restored[0].get_text().strip(), "")
+
+    async def test_redaction_and_ocr_recovery_share_one_revision(self):
+        document = pymupdf.open()
+        page = document.new_page(width=300, height=200)
+        page.insert_text((40, 80), "SECRET-CODE-9281", fontsize=18)
+        page.insert_text((40, 150), "PUBLIC TEXT", fontsize=12)
+        source = document.tobytes()
+        document.close()
+        opened = await self.client.post(
+            "/api/pdf/workflow/session/open",
+            files={"file": ("source.pdf", source, "application/pdf")},
+        )
+        self.assertEqual(opened.status_code, 200, opened.text[:300])
+        session_id = opened.json()["session_id"]
+
+        response = await self.client.post(
+            f"/api/pdf/workflow/session/{session_id}/redact",
+            data={
+                "expected_revision": "0",
+                "regions": json.dumps({"regions": [{
+                    "page": 1, "rect": [0.10, 0.25, 0.72, 0.48],
+                }]}),
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text[:300])
+        self.assertEqual(response.headers["x-workflow-revision"], "1")
+        with pymupdf.open(stream=response.content, filetype="pdf") as redacted:
+            extracted = redacted[0].get_text()
+            self.assertNotIn("SECRET-CODE-9281", extracted)
+            self.assertIn("PUBLIC TEXT", extracted)
+
+        undone = await self.client.post(
+            f"/api/pdf/workflow/session/{session_id}/undo",
+            data={"expected_revision": "1"},
+        )
+        self.assertEqual(undone.status_code, 200, undone.text[:300])
+        with pymupdf.open(stream=undone.content, filetype="pdf") as restored:
+            self.assertIn("SECRET-CODE-9281", restored[0].get_text())
+
     async def test_stale_revision_and_empty_undo_are_rejected(self):
         opened = await self.open_session()
         session_id = opened["session_id"]
