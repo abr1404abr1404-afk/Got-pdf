@@ -25,9 +25,21 @@
 | qpdf | التحويل البنيوي وفحص PDF | Apache-2.0 | مرشح؛ ليس عارضًا أو محرر فقرات |
 | MuPDF.js | معالجة وعرض واستخراج PDF عبر WASM | AGPL-3.0 أو ترخيص تجاري | بديل للمقارنة فقط؛ لم يُعتمد |
 
-## لا نعتمد BentoPDF
+## BentoPDF EditCore — نسخة تقييم معزولة
 
-لا توجد موافقة على إدراج BentoPDF application code أو editcore أو حزم bentopdf-pdfium/bentopdf-viewer ضمن الفلقي. نستخدم مستودعه وملاحظات إصداراته كمرجع للميزات فقط.
+يوجد في هذا الفرع snapshot تجريبي معزول من EditCore، وليس fork للتطبيق أو اعتماداً على كامل BentoPDF. هذا الاستثناء يجب أن يبقى موثقاً ومراجعاً قبل أي تفعيل إنتاجي.
+
+- المصدر: https://github.com/alam00000/bentopdf
+- الإصدار/المراجعة المثبتة في `vendor/bentopdf-editcore/editcore/engine-version.js`: `f1d685bcf607c904f0c6fb385e8048974a2bc8b0` (v2.8.12، 2026-11-19).
+- الترخيص upstream: AGPL-3.0؛ راجع [LICENSE](./LICENSE) للمشروع. هذا السجل لا يغني عن مراجعة قانونية للتوزيع.
+- ملفات EditCore المطابقة بايتياً للمصدر في تلك المراجعة: `app.js`, `shadingsurgery.js`, `streamsplice.js`, `tagsurgery.js`, `type3surgery.js`, و`utils/freetext-script.ts` (نسخة محلية باسم `freetext-script.js`).
+- `core.js` و`engine-loader.js` نسختان معدلتان محلياً؛ يجب مراجعة الفروق عند تحديث upstream.
+- `engine-version.js` ملف provenance محلي يثبت المراجع ولا يُنسب إلى upstream.
+- محمّل PDFium يشير إلى https://github.com/alam00000/bentopdf-pdfium-viewer عند commit `3f6b6114b166760de18923d9e737932a5c0adbcb`. مستودع المحرك منفصل وترخيصه AGPL-3.0 وفق ملف LICENSE الخاص به.
+- لا تُحمّل ملفات PDFium أو EditCore تلقائياً في مسار العرض الأساسي؛ أي تفعيل يجب أن يكون اختيارياً، مثبت الإصدار، ومختبراً، مع توفير المصدر المقابل وأي إشعارات مطلوبة.
+- طبقة Alfalqi الجديدة `pdf_overlay_render_plan.py` مستقلة ولا تستورد هذه الملفات.
+
+هذا snapshot للتقييم فقط. لا يعني أنه اجتاز اختبارات أمان أو توافق أو تحرير عربي أصلي، ولا أن جميع مكونات PDFium الثنائية وتبعياتها قد دُققت بالكامل.
 
 ## بوابة الإصدار
 
