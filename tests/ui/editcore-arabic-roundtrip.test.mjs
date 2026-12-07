@@ -64,7 +64,7 @@ test("Arabic source paragraph can be edited, exported, reopened, and searched", 
     await page.waitForFunction(() =>
       !document.querySelector("#text-editor-app").hidden &&
       document.querySelectorAll("#overlay .para-box").length > 0,
-      { timeout: 150000 }
+      null, { timeout: 150000 }
     );
     const editableParagraphs = await page.locator("#overlay .para-box").count();
     assert.ok(editableParagraphs > 0, "PDFium must expose at least one editable source paragraph");
@@ -86,7 +86,7 @@ test("Arabic source paragraph can be edited, exported, reopened, and searched", 
     assert.notDeepEqual(savedBytes, fs.readFileSync(fixturePath), "Exported PDF must contain the edit");
 
     const extracted = execFileSync("python", ["-c",
-      "import fitz,sys,unicodedata; d=fitz.open(sys.argv[1]); print(unicodedata.normalize('NFKC','\\n'.join(p.get_text() for p in d)))",
+      "import fitz,sys,unicodedata; d=fitz.open(sys.argv[1]); print(unicodedata.normalize('NFKC',chr(10).join(p.get_text() for p in d)))",
       savedPath
     ], { encoding: "utf8" });
     assert.ok(extracted.includes("تم تعديل النص العربي بنجاح"),
@@ -98,7 +98,7 @@ test("Arabic source paragraph can be edited, exported, reopened, and searched", 
       buffer: savedBytes
     });
     await page.waitForFunction(() => document.querySelectorAll("#overlay .para-box").length > 0,
-      { timeout: 60000 });
+      null, { timeout: 60000 });
     await page.locator("#overlay .para-box").first().click({ force: true });
     const reopenedEditor = page.locator("#overlay .editor [contenteditable=true]");
     await reopenedEditor.waitFor({ state: "visible", timeout: 15000 });
