@@ -533,10 +533,7 @@ def create_ocr_docx(pages: list[dict]) -> bytes:
             section = document.add_section(WD_SECTION.NEW_PAGE)
         else:
             section = document.sections[-1]
-        page_anchor_paragraph = document.add_paragraph()
-        page_anchor_paragraph.paragraph_format.space_before = Pt(0)
-        page_anchor_paragraph.paragraph_format.space_after = Pt(0)
-        page_anchor_paragraph.paragraph_format.line_spacing = Pt(1)
+        page_anchor_paragraph = None
         # Match the source PDF's physical page size when geometry is available.
         # This avoids silently rebuilding A4/legal pages on Word's default Letter canvas.
         try:
@@ -568,18 +565,6 @@ def create_ocr_docx(pages: list[dict]) -> bytes:
             points_per_pixel_x = points_per_pixel_y = 72.0 / dpi
         direction = page.get("direction", "rtl")
         vector_artwork = page.get("vector_artwork")
-        if isinstance(vector_artwork, bytes) and vector_artwork:
-            _append_positioned_word_picture(
-                page_anchor_paragraph,
-                vector_artwork,
-                0.0,
-                0.0,
-                float(section.page_width.pt),
-                float(section.page_height.pt),
-                description="PDF vector artwork overlay",
-                behind_text=True,
-                relative_height=0,
-            )
         if (page.get("column_layout")
                 and int((page.get("layout") or {}).get("column_count", 1) or 1) == 2
                 and not (page.get("layout") or {}).get("interstitial_spanning", False)):
@@ -838,6 +823,8 @@ def create_ocr_docx(pages: list[dict]) -> bytes:
             gap_pt = max(0.0, min(36.0, (y0 - previous_bottom) * points_per_pixel_y * 0.45))
             height_pt = max(6.0, min(48.0, (y1 - y0) * points_per_pixel_y * 0.82))
             paragraph = document.add_paragraph()
+            if page_anchor_paragraph is None:
+                page_anchor_paragraph = paragraph
             paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT if direction == "rtl" else WD_ALIGN_PARAGRAPH.LEFT
             paragraph.paragraph_format.space_before = Pt(gap_pt)
             paragraph.paragraph_format.space_after = Pt(1.5)
@@ -904,6 +891,28 @@ def create_ocr_docx(pages: list[dict]) -> bytes:
                 else:
                     prior.addnext(table._tbl)
                 inserted_before[anchor._p] = table._tbl
+
+        # Anchor floating PDF artwork to the first real content paragraph. Creating
+        # a synthetic blank paragraph before text changes paragraph indexes and
+        # breaks callers that rely on the first paragraph's measured geometry.
+        if isinstance(vector_artwork, bytes) and vector_artwork or page.get("positioned_images"):
+            if page_anchor_paragraph is None:
+                page_anchor_paragraph = document.add_paragraph()
+                page_anchor_paragraph.paragraph_format.space_before = Pt(0)
+                page_anchor_paragraph.paragraph_format.space_after = Pt(0)
+                page_anchor_paragraph.paragraph_format.line_spacing = Pt(1)
+            if isinstance(vector_artwork, bytes) and vector_artwork:
+                _append_positioned_word_picture(
+                    page_anchor_paragraph,
+                    vector_artwork,
+                    0.0,
+                    0.0,
+                    float(section.page_width.pt),
+                    float(section.page_height.pt),
+                    description="PDF vector artwork overlay",
+                    behind_text=True,
+                    relative_height=0,
+                )
 
         # In the experimental hybrid path, float pictures at their measured page
         # coordinates so they do not push editable text into later Word pages.
