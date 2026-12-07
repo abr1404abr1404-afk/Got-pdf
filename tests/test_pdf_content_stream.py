@@ -177,6 +177,49 @@ class PdfContentStreamAnalyzerTests(unittest.TestCase):
             analyze_pdf_content_stream(b" " * (8 * 1024 * 1024 + 1))
 
 
+    def test_page_font_inventory_validates_indirect_tounicode_stream(self):
+        from unittest.mock import Mock
+
+        from pdf_content_stream import _inspect_page_font_resources
+
+        cmap = (
+            b"begincmap 1 begincodespacerange <00> <FF> endcodespacerange "
+            b"1 beginbfchar <41> <0041> endbfchar endcmap"
+        )
+        document = Mock()
+        document.xref_get_key.return_value = ("xref", "42 0 R")
+        document.xref_length.return_value = 100
+        document.xref_stream.return_value = cmap
+        page = Mock()
+        page.get_fonts.return_value = [
+            (5, "n/a", "Type1", "Helvetica", "F1", "WinAnsiEncoding", 0)
+        ]
+
+        report = _inspect_page_font_resources(document, page)
+        self.assertEqual(len(report), 1)
+        self.assertEqual(report[0]["to_unicode_xref"], 42)
+        self.assertEqual(report[0]["to_unicode_status"], "validated_subset")
+        self.assertEqual(report[0]["to_unicode_summary"]["mapping_count"], 1)
+        self.assertFalse(report[0]["glyph_mapping_decoded"])
+
+    def test_page_font_inventory_marks_malformed_tounicode_without_failing_page(self):
+        from unittest.mock import Mock
+
+        from pdf_content_stream import _inspect_page_font_resources
+
+        document = Mock()
+        document.xref_get_key.return_value = ("xref", "42 0 R")
+        document.xref_length.return_value = 100
+        document.xref_stream.return_value = b"not a CMap"
+        page = Mock()
+        page.get_fonts.return_value = [
+            (5, "n/a", "Type1", "Helvetica", "F1", "WinAnsiEncoding", 0)
+        ]
+
+        report = _inspect_page_font_resources(document, page)
+        self.assertEqual(report[0]["to_unicode_status"], "invalid_or_unsupported")
+        self.assertIsNone(report[0]["to_unicode_summary"])
+
     def test_page_inspector_inventories_fonts_and_tounicode_presence(self):
         doc = pymupdf.open()
         page = doc.new_page(width=240, height=140)
