@@ -185,7 +185,9 @@ def create_ocr_docx(pages: list[dict]) -> bytes:
         except (TypeError, ValueError, ZeroDivisionError):
             points_per_pixel_x = points_per_pixel_y = 72.0 / dpi
         direction = page.get("direction", "rtl")
-        if page.get("column_layout") and int((page.get("layout") or {}).get("column_count", 1) or 1) == 2:
+        if (page.get("column_layout")
+                and int((page.get("layout") or {}).get("column_count", 1) or 1) == 2
+                and not (page.get("layout") or {}).get("interstitial_spanning", False)):
             from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
 
             column_lines = [
