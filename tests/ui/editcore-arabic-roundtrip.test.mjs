@@ -93,6 +93,10 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
   page.on("pageerror", error => page.evaluate(message => window.__testPageErrors.push(message), error.message).catch(() => {}));
   try {
     await page.goto(baseUrl + "/edit-pdf-text.html?testDiagnostics=1", { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() =>
+      document.querySelectorAll('#fFamily optgroup[data-arabic-fonts="1"] option').length === 20,
+      null, { timeout: 15000 }
+    );
     const arabicFontFamilies = await page.locator("#fFamily option").evaluateAll(options =>
       options.map(option => option.value)
     );
