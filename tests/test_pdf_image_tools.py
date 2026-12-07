@@ -2,7 +2,7 @@ import unittest
 
 import pymupdf
 
-from pdf_image_tools import list_pdf_images, edit_pdf_images, inspect_pdf_objects, edit_pdf_vector_objects, delete_isolated_pdf_text, replace_isolated_latin_pdf_text, replace_isolated_arabic_pdf_text, recolor_isolated_pdf_vector, scale_isolated_pdf_vector, restyle_isolated_pdf_vector, move_isolated_pdf_vector, edit_pdf_images
+from pdf_image_tools import _base14_font_alias,  list_pdf_images, edit_pdf_images, inspect_pdf_objects, edit_pdf_vector_objects, delete_isolated_pdf_text, replace_isolated_latin_pdf_text, replace_isolated_arabic_pdf_text, recolor_isolated_pdf_vector, scale_isolated_pdf_vector, restyle_isolated_pdf_vector, move_isolated_pdf_vector, edit_pdf_images
 
 
 class PdfImageToolsTests(unittest.TestCase):
@@ -208,6 +208,47 @@ class PdfImageToolsTests(unittest.TestCase):
             arabic = next(item for item in objects if "مرحبا" in item["text"])
             self.assertFalse(arabic["editability"]["candidate"])
             self.assertEqual(arabic["editability"]["strategy"], "arabic_shaped_writer_required")
+
+    def test_base14_font_alias_never_substitutes_arial(self):
+        self.assertEqual(_base14_font_alias("Helvetica"), "helv")
+        self.assertEqual(_base14_font_alias("Times-Roman"), "tiro")
+        self.assertEqual(_base14_font_alias("ABCDEF+Courier-Bold"), "cobo")
+        self.assertIsNone(_base14_font_alias("Arial"))
+        self.assertIsNone(_base14_font_alias("ArialMT"))
+        self.assertIsNone(_base14_font_alias(""))
+
+    def test_inspection_rejects_native_candidate_over_vector_background(self):
+        doc = pymupdf.open()
+        page = doc.new_page(width=420, height=180)
+        page.draw_rect(pymupdf.Rect(20, 35, 180, 75), color=None, fill=(0.9, 0.9, 0.9))
+        page.insert_text((30, 60), "OverArtwork", fontsize=12)
+        source = doc.tobytes()
+        doc.close()
+
+        target = next(
+            item for item in inspect_pdf_objects(source)["objects"]
+            if item["type"] == "text" and item["text"] == "OverArtwork"
+        )
+        self.assertFalse(target["editability"]["candidate"])
+        self.assertIn("يتداخل مع صورة أو رسم", target["editability"]["note"])
+
+    def test_replace_refuses_arial_substitution_when_original_font_missing(self):
+        doc = pymupdf.open()
+        page = doc.new_page(width=420, height=180)
+        page.insert_text((30, 60), "OldLabel", fontsize=12)
+        source = doc.tobytes()
+        doc.close()
+        target = next(
+            item for item in inspect_pdf_objects(source)["objects"]
+            if item["type"] == "text" and item["text"] == "OldLabel"
+        )
+        # A stale or forged inventory cannot make a Helvetica span an Arial run.
+        with self.assertRaisesRegex(ValueError, "الخط الأصلي"):
+            replace_isolated_latin_pdf_text(source, {
+                "action": "replace", "page": 1, "object_id": target["id"],
+                "text_hash": target["text_hash"], "rect": target["rect"],
+                "replacement": "NewLabel", "font": "Arial",
+            })
 
     def test_replace_isolated_latin_text_preserves_other_text_and_source(self):
         doc = pymupdf.open()
