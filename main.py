@@ -2653,7 +2653,8 @@ async def pdf_edit_assist(
         "ocr_pages": [],
         "skipped_pages": [],
         "warnings": [],
-        "source_preserved": True,
+        "source_visuals_preserved": True,
+        "source_modified": False,
     }
     working = data
     edit_functions = {
@@ -2767,7 +2768,10 @@ async def pdf_edit_assist(
     else:
         report["ocr_text_layer"] = "not_needed"
 
-    report["source_preserved"] = False
+    report["source_modified"] = bool(
+        any(row["status"] == "applied" for row in report["native_edits"])
+        or report["ocr_text_layer"] == "added_to_same_pdf"
+    )
     report["output_bytes"] = len(working)
     import base64
     report_header = base64.urlsafe_b64encode(
