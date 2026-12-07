@@ -2661,6 +2661,7 @@ async def pdf_edit_assist(
         "workflow": "single_pdf_native_edit_then_ocr_recovery",
         "native_edits": [],
         "ocr_pages": [],
+        "style_analysis": [],
         "skipped_pages": [],
         "warnings": [],
         "source_visuals_preserved": True,
@@ -2733,11 +2734,38 @@ async def pdf_edit_assist(
             try:
                 result = await _run_ocr(_hybrid, image, language)
                 lines = []
+                style_regions = 0
+                handwriting_candidates = 0
+                decorative_candidates = 0
+                style_candidate_samples = []
                 for line in result.get("lines", [])[:20000]:
                     box = line.get("bbox")
                     text = str(line.get("text") or "").strip()
                     if not text or not isinstance(box, (list, tuple)) or len(box) != 4:
                         continue
+                    style = None
+                    if style_regions < 500:
+                        try:
+                            style = analyze_text_style(image, box, text)
+                            style_regions += 1
+                        except (ValueError, cv2.error):
+                            style = None
+                    if style:
+                        is_handwriting = bool(style.get("handwriting_candidate"))
+                        is_decorative = style.get("style_classification") == "decorative_or_irregular"
+                        handwriting_candidates += int(is_handwriting)
+                        decorative_candidates += int(is_decorative)
+                        if (is_handwriting or is_decorative) and len(style_candidate_samples) < 3:
+                            style_candidate_samples.append({
+                                "text": text[:64],
+                                "bbox_pixels": [round(float(value), 1) for value in box],
+                                "classification": style.get("style_classification"),
+                                "handwriting_candidate": is_handwriting,
+                                "style_confidence": style.get("style_confidence"),
+                                "ink_color": style.get("ink_color"),
+                                "background_color": style.get("background_color"),
+                                "background_complexity": style.get("background_complexity"),
+                            })
                     # OCR boxes are measured in the rendered (rotated) page space.
                     # Convert them back to the unrotated PDF page coordinate space
                     # expected by add_searchable_text_layer.
@@ -2746,17 +2774,33 @@ async def pdf_edit_assist(
                     lines.append({
                         "text": text,
                         "bbox": [source_rect.x0, source_rect.y0, source_rect.x1, source_rect.y1],
+                        "style": style,
                     })
+                style_summary = {
+                    "regions_analyzed": style_regions,
+                    "handwriting_candidate_count": handwriting_candidates,
+                    "decorative_candidate_count": decorative_candidates,
+                    "analysis": "visual_heuristic",
+                    "requires_human_review": bool(handwriting_candidates or decorative_candidates),
+                    "limitations": "هذه مؤشرات بصرية احتمالية وليست تحديدًا مؤكدًا للخط أو إثباتًا للكتابة اليدوية.",
+                    "candidate_samples": style_candidate_samples,
+                }
                 if lines:
                     ocr_pages.append({"page": page_index + 1, "lines": lines})
+                    report["style_analysis"].append({"page": page_index + 1, **style_summary})
                     report["ocr_pages"].append({
                         "page": page_index + 1,
                         "line_count": len(lines),
                         "engine": result.get("engine"),
                         "quality": result.get("quality_assessment"),
                         "engines": result.get("engines"),
+                        "style_analysis": style_summary,
                         "requires_review": True,
                     })
+                    if handwriting_candidates or decorative_candidates:
+                        report["warnings"].append(
+                            f"الصفحة {page_index + 1}: عُثر على مرشحات كتابة يدوية/زخرفية تتطلب مراجعة بشرية."
+                        )
                 else:
                     report["ocr_pages"].append({
                         "page": page_index + 1,
