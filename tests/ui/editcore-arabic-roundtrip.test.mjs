@@ -93,6 +93,20 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
   page.on("pageerror", error => page.evaluate(message => window.__testPageErrors.push(message), error.message).catch(() => {}));
   try {
     await page.goto(baseUrl + "/edit-pdf-text.html?testDiagnostics=1", { waitUntil: "domcontentloaded" });
+    const arabicFontFamilies = await page.locator("#fFamily option").evaluateAll(options =>
+      options.map(option => option.value)
+    );
+    const requiredArabicFonts = [
+      "Amiri", "Aref Ruqaa", "Cairo", "El Messiri", "Harmattan",
+      "IBM Plex Sans Arabic", "Lateef", "Mada", "Markazi Text", "Mirza",
+      "Noto Kufi Arabic", "Noto Naskh Arabic", "Noto Sans Arabic",
+      "Readex Pro", "Reem Kufi", "Scheherazade New", "Tajawal",
+      "Vazirmatn", "Kufam", "Rubik"
+    ];
+    for (const family of requiredArabicFonts) {
+      assert.ok(arabicFontFamilies.includes(family),
+        "Arabic font selector must expose " + family);
+    }
     try {
       await page.waitForFunction(() => window.__pdfSourceChangeReady === true, null, { timeout: 15000 });
     } catch {
