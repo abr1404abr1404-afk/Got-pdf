@@ -89,3 +89,19 @@ mapping, decode glyphs, or prove the provenance of inherited resource entries.
 The remaining gates are explicit inherited-resource resolution, recursive Form
 XObject analysis, font encoding and ToUnicode decoding, glyph positioning, and
 Arabic shaping. A parsed page is not automatically an editable page.
+
+
+## ToUnicode CMap parser prototype (7 December 2026)
+
+The separate `pdf_cmap.py` module parses a deliberately small, read-only
+subset of ToUnicode CMaps: codespace ranges, `bfchar`, and `bfrange`
+(including explicit destination arrays). It validates source-code lengths,
+codespace membership, duplicate mappings, UTF-16BE destinations, range
+expansion limits, and overlapping codespace intervals. Unsupported
+`usecmap` inheritance and unimplemented mapping sections fail closed.
+
+This parser is not yet wired into page font-resource inspection. It does not
+resolve font encodings, Type 0 descendant fonts, inherited resources, or
+CMap inheritance; it does not prove mapping coverage for every glyph used by
+a page. A validated CMap therefore does not establish that a PDF text object
+can safely be edited or that extracted text will match the visual glyphs.
