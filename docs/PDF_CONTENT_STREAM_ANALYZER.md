@@ -100,11 +100,13 @@ codespace membership, duplicate mappings, UTF-16BE destinations, range
 expansion limits, and overlapping codespace intervals. Unsupported
 `usecmap` inheritance and unimplemented mapping sections fail closed.
 
-This parser is not yet wired into page font-resource inspection. It does not
-resolve font encodings, Type 0 descendant fonts, inherited resources, or
-CMap inheritance; it does not prove mapping coverage for every glyph used by
-a page. A validated CMap therefore does not establish that a PDF text object
-can safely be edited or that extracted text will match the visual glyphs.
+The parser is wired into page font-resource inspection and the active-font
+coverage diagnostic described below. It does not resolve font encodings,
+Type 0 descendant fonts, inherited resources, or CMap inheritance. Coverage
+is limited to text strings associated with a tracked Tf resource and does not
+prove that every visible glyph on a page has a correct Unicode mapping. A
+validated CMap therefore does not establish that a PDF text object can safely
+be edited or that extracted text will match the visual glyphs.
 
 
 ## Read-only font-map validation integration (7 December 2026)
@@ -116,9 +118,10 @@ as `validated_subset`, `invalid_or_unsupported`, `stream_unreadable`, or
 `absent`, plus a compact summary of validated counts and code-space ranges.
 It deliberately does not copy the full mapping table into page reports.
 
-This remains metadata validation, not glyph decoding: the analyzer does not
-associate text-showing byte strings with a font at each operator, validate
-coverage of used character codes, interpret Encoding/Differences or
+This remains metadata validation and source-code coverage, not glyph
+decoding. The analyzer associates supported text-showing byte strings with
+the tracked font resource from Tf and counts codes covered or missing from
+the validated ToUnicode map. It does not interpret Encoding/Differences or
 CIDToGIDMap, or resolve inherited/Type 0 descendant font semantics. The
 `glyph_mapping_decoded` field therefore remains false, and no editor route
 uses the result.
