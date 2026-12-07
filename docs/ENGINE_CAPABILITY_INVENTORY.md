@@ -380,3 +380,24 @@ background without a covering patch, retain the closest verifiable font/style
 metrics, and fail closed whenever those guarantees cannot be demonstrated.
 This is a staged engineering target, not a claim that arbitrary PDF paragraphs
 or all Arabic text are editable today.
+
+
+### Safety gate refinement — exact font identity and overlap rejection (7 December 2026)
+
+The candidate classifier now rejects a span unless its font can be reused
+without substitution: either an exact supported PDF Base-14 face or an
+extractable embedded font matching the span's font resource. Arial is not
+treated as Helvetica, and bold/italic Base-14 variants are mapped separately.
+If the source font cannot be extracted or matched exactly, replacement fails
+closed instead of silently changing glyph metrics.
+
+The inspector also checks each span against other text spans, raster image
+bounds, vector drawing bounds, annotations, widgets and link rectangles.
+Any overlap removes the native-edit candidate flag and supplies a reason in
+the inspection record. This is intentionally conservative: a background shape
+or composite design may make a span visually dependent on nearby content.
+
+These checks improve preflight classification; they do not yet rewrite the
+original text-showing operators in place or prove pixel-identical rendering.
+The writer still validates its selected region independently, and the full
+page-render comparison gate remains a prerequisite for broad paragraph editing.
