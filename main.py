@@ -2730,9 +2730,14 @@ async def pdf_edit_assist(
                     text = str(line.get("text") or "").strip()
                     if not text or not isinstance(box, (list, tuple)) or len(box) != 4:
                         continue
+                    # OCR boxes are measured in the rendered (rotated) page space.
+                    # Convert them back to the unrotated PDF page coordinate space
+                    # expected by add_searchable_text_layer.
+                    rendered_rect = pymupdf.Rect(*(float(value) / scale for value in box))
+                    source_rect = rendered_rect * page.derotation_matrix
                     lines.append({
                         "text": text,
-                        "bbox": [float(value) / scale for value in box],
+                        "bbox": [source_rect.x0, source_rect.y0, source_rect.x1, source_rect.y1],
                     })
                 if lines:
                     ocr_pages.append({"page": page_index + 1, "lines": lines})
