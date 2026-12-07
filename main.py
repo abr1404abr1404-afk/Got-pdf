@@ -39,7 +39,7 @@ from searchable_pdf import add_searchable_text_layer
 from redaction import redact_pdf_bytes
 from document_export import create_docx, create_xlsx
 from pdf_security import unlock_pdf_bytes
-from pdf_to_docx import convert_pdf_to_docx, analyze_pdf_docx_quality, create_ocr_docx
+from pdf_to_docx import convert_pdf_to_docx, analyze_pdf_docx_quality, create_ocr_docx, extract_pdf_image_regions, count_pdf_image_placements
 from pdf_image_tools import list_pdf_images, edit_pdf_images, inspect_pdf_objects, edit_pdf_vector_objects, delete_isolated_pdf_text, replace_isolated_latin_pdf_text, replace_isolated_arabic_pdf_text, recolor_isolated_pdf_vector, scale_isolated_pdf_vector, restyle_isolated_pdf_vector, move_isolated_pdf_vector
 from request_limits import SlidingWindowRateLimiter, validate_pixel_dimensions, RequestBodyLimitMiddleware
 from deployment_config import validate_cors_origins
@@ -317,47 +317,9 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
                 result["tables"] = _detect_tables(image, result["lines"])
                 result = attach_table_regions(result, result["tables"])
 
-            page_images = []
-            # Preserve meaningful embedded illustrations/logos on OCR-rebuilt pages.
-            # Full-page scan images are intentionally omitted because editable OCR
-            # text is rebuilt on top and would otherwise appear twice.
-            try:
-                seen_xrefs = set()
-                for image_info in page.get_images(full=True):
-                    xref = int(image_info[0]) if image_info else 0
-                    if xref <= 0 or xref in seen_xrefs or len(page_images) >= 12:
-                        continue
-                    seen_xrefs.add(xref)
-                    extracted = source.extract_image(xref)
-                    image_bytes = extracted.get("image", b"") if isinstance(extracted, dict) else b""
-                    if not image_bytes or len(image_bytes) > 8 * 1024 * 1024:
-                        continue
-                    if total_embedded_image_bytes + len(image_bytes) > 15 * 1024 * 1024:
-                        continue
-                    for rect in page.get_image_rects(xref):
-                        x0, y0, x1, y1 = (float(value) for value in rect)
-                        if x1 <= x0 or y1 <= y0:
-                            continue
-                        area_ratio = ((x1 - x0) * (y1 - y0)) / max(1.0, page.rect.width * page.rect.height)
-                        full_page_background = (
-                            area_ratio >= 0.90
-                            and x0 <= page.rect.width * 0.03
-                            and y0 <= page.rect.height * 0.03
-                            and x1 >= page.rect.width * 0.97
-                            and y1 >= page.rect.height * 0.97
-                        )
-                        if full_page_background or area_ratio < 0.002:
-                            continue
-                        page_images.append({
-                            "data": image_bytes,
-                            "bbox": [round(x0 * scale), round(y0 * scale),
-                                     round(x1 * scale), round(y1 * scale)],
-                        })
-                        total_embedded_image_bytes += len(image_bytes)
-                        break
-            except Exception:
-                # A malformed/unsupported image must not fail the text conversion.
-                page_images = []
+            image_report = extract_pdf_image_regions(page, scale, total_embedded_image_bytes)
+            page_images = image_report["images"]
+            total_embedded_image_bytes = image_report["total_bytes"]
 
             pages_for_docx.append({
                 "page": index + 1,
@@ -392,7 +354,8 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
                         native_column_pages = []
                         break
                     try:
-                        if page.get_images(full=True) or getattr(page.find_tables(), "tables", []):
+                        image_placements = count_pdf_image_placements(page)
+                        if image_placements is None or image_placements > 0 or getattr(page.find_tables(), "tables", []):
                             native_column_pages = []
                             break
                     except Exception:
@@ -424,6 +387,7 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
             if native_hybrid_enabled:
                 hybrid_pages = []
                 hybrid_ok = True
+                hybrid_total_image_bytes = 0
                 for index in range(source.page_count):
                     page = source.load_page(index)
                     result = _native_pdf_page_result(page, scale)
@@ -431,9 +395,18 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
                         hybrid_ok = False
                         break
                     reasons = _native_pdf_page_simple_rejection_reasons(page, result)
-                    if any(reason != "detected_tables" for reason in reasons):
+                    if any(reason not in {"detected_tables", "embedded_images"} for reason in reasons):
                         hybrid_ok = False
                         break
+                    image_placements = count_pdf_image_placements(page)
+                    if image_placements is None:
+                        hybrid_ok = False
+                        break
+                    image_report = extract_pdf_image_regions(page, scale, hybrid_total_image_bytes)
+                    if image_report["skipped_count"] or image_report["exported_count"] != image_placements:
+                        hybrid_ok = False
+                        break
+                    hybrid_total_image_bytes = image_report["total_bytes"]
                     tables = []
                     if "detected_tables" in reasons:
                         # Prefer the same native table geometry that caused this page
@@ -467,20 +440,18 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
                         "image_width": int(result.get("image_width") or 0),
                         "image_height": int(result.get("image_height") or 0),
                         "direction": (result.get("layout") or {}).get("direction", "rtl"),
+                        "layout": result.get("layout") or {},
                         "lines": _merge_native_pdf_lines(result.get("lines") or []),
                         "tables": result.get("tables") or [],
-                        "images": [],
+                        "images": image_report["images"],
                     })
                 if hybrid_ok and len(hybrid_pages) == source.page_count:
                     source.close()
                     output = create_ocr_docx(hybrid_pages)
-                    source_text = "\\n".join(
-                        str(line.get("text", "")).strip()
-                        for page_data in hybrid_pages
-                        for line in (page_data.get("lines") or [])
-                        if str(line.get("text", "")).strip()
-                    )
-                    return (output, "native-hybrid-layout", source_text) if include_quality_text else (output, "native-hybrid-layout")
+                    # A searchable PDF already has its own source text layer. Do not
+                    # compare the reconstructed DOCX against text generated by the same
+                    # layout pipeline; quality analysis must read the original PDF.
+                    return (output, "native-hybrid-layout", "") if include_quality_text else (output, "native-hybrid-layout")
 
             # Experimental and opt-in: only use native reconstruction when every
             # page is text-only, single-column, and confidently free of tables.
@@ -701,7 +672,10 @@ def _native_pdf_page_simple_rejection_reasons(page, result: dict) -> list[str]:
     except (TypeError, ValueError):
         reasons.append("unknown_column_layout")
     try:
-        if page.get_images(full=True):
+        image_placements = count_pdf_image_placements(page)
+        if image_placements is None:
+            reasons.append("image_inspection_failed")
+        elif image_placements:
             reasons.append("embedded_images")
     except Exception:
         reasons.append("image_inspection_failed")
