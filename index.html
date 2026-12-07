@@ -3665,8 +3665,42 @@ $("cpBatchGo").onclick=async()=>{
 const safeName=()=>(($("fn").value.trim().replace(/[\\/:*?"<>|]+/g,"-").replace(/\.pdf$/i,""))||"document");
 $("save").onclick=async()=>{
   const sel=pages.filter(p=>p.sel),list=sel.length?sel:pages;
-  try{toast("جارٍ تجهيز الملف…");const bytes=await buildPdf(list);await window.saveFile(safeName()+".pdf",bytes);$("toast").style.display="none"}
-  catch(e){if(e&&e.code==="declined")return;console.error(e);toast("تعذّر إنشاء الملف: "+((e&&e.message)||e))}
+  try{
+    toast("جارٍ تجهيز الملف…");
+    const bytes=await buildPdf(list);
+    const allPages=list.length===pages.length&&list.every((page,index)=>page===pages[index]);
+    const oneDocument=allPages&&new Set(list.map(page=>page.d)).size===1;
+    if(oneDocument&&confirm("يمكن حفظ هذه التعديلات داخل جلسة PDF المشتركة حتى تتابع محررات النص والصور وOCR على النسخة نفسها. سيؤدي ذلك إلى تثبيت النصوص والصور والعلامات المضافة كجزء من PDF، ويمكن التراجع عن خطوة التثبيت من سجل الملف. هل توافق على إرسال النسخة الناتجة إلى خادم الفلقي؟")){
+      try{
+        const base=apiBase(),documentIndex=pdfWorkflowDocumentIndex();
+        await ensurePdfWorkflowSession(base,docs[documentIndex].bytes);
+        const form=new FormData();
+        form.append("expected_revision",String(pdfObjectWorkflow.revision));
+        form.append("file",new Blob([bytes],{type:"application/pdf"}),safeName()+".pdf");
+        const response=await fetch(base+"/api/pdf/workflow/session/"+encodeURIComponent(pdfObjectWorkflow.session_id)+"/commit-client",{method:"POST",body:form});
+        const payload=await response.json().catch(()=>({}));
+        if(!response.ok)throw new Error(payload.detail||"تعذّر اعتماد النسخة في جلسة التحرير المشتركة.");
+        pdfObjectWorkflow={...payload,selectionKey:"document:"+documentIndex,documentIndex};
+        await adoptPdfWorkflowPdfBytes(bytes);
+        for(const page of pages)if(page.d===documentIndex){page.ov=[];page.img=[];page.an=[];page.rot=0;}
+        if(typeof WM==="object"&&WM)WM.t="";
+        HU.length=0;HR.length=0;hLast=hJ();hP=hC();
+        render();
+        await refreshPdfWorkflowState(base);
+        updUR();
+        await window.saveFile(safeName()+".pdf",bytes);
+        toast("تم حفظ الملف داخل الجلسة المشتركة. أصبحت الإضافات جزءًا من PDF، ويمكن التراجع عن خطوة الحفظ من زر التراجع.");
+        return;
+      }catch(syncError){
+        console.error("Shared PDF save failed:",syncError);
+        await window.saveFile(safeName()+".pdf",bytes);
+        toast("تم تنزيل الملف محليًا، لكن لم تُزامَن النسخة مع الجلسة المشتركة: "+(syncError.message||"تعذّر الاتصال بالخادم."));
+        return;
+      }
+    }
+    await window.saveFile(safeName()+".pdf",bytes);
+    $("toast").style.display="none";
+  }catch(e){if(e&&e.code==="declined")return;console.error(e);toast("تعذّر إنشاء الملف: "+((e&&e.message)||e))}
 };
 $("searchablePdf").onclick=async()=>{
   const base=apiBase();
@@ -4012,6 +4046,7 @@ async function refreshPdfWorkflowState(base){
   const undo=$("pdfWorkflowUndo"),redo=$("pdfWorkflowRedo");
   if(undo)undo.disabled=!state.can_undo;
   if(redo)redo.disabled=!state.can_redo;
+  if(typeof updUR==="function")updUR();
 }
 async function getPdfWorkflowBytes(base){
   if(!pdfObjectWorkflow)throw new Error("لا توجد جلسة تحرير مشتركة مفتوحة.");
