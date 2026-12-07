@@ -431,7 +431,8 @@ A session pins one immutable source SHA-256 and owns the current PDF bytes, a mo
 4. Permanent redaction is applied to the current session PDF, followed by selective OCR recovery on image-only pages.
 5. The PDFium/EditCore editor can open the current session from the main UI, and—after explicit opt-in—commits each exported native PDF back into the same revision journal. Returning to the main UI resumes that session.
 6. The main overlay editor can commit a full-document export as a single shared revision after explicit confirmation. That save checkpoint flattens the added text/images/marks into the PDF, clears the local overlay stack, and uses shared PDF undo/redo to restore the previous byte revision.
-7. Shared undo/redo restores the exact prior PDF bytes, and successful session results are adopted back into the active PDF.js document so subsequent edits use the updated file.
+7. PDF form filling can optionally commit its flattened form result into the same session; if a session is already active for that file, it commits to that revision automatically.
+8. Shared undo/redo restores the exact prior PDF bytes, and successful session results are adopted back into the active PDF.js document so subsequent edits use the updated file.
 
 A failed native object operation is reported as not applied; it is not silently converted into a raster overlay. Each operation checks the expected revision before committing, so two concurrent edits cannot overwrite each other unnoticed. Session memory and history are bounded; sessions expire after 30 minutes. The current store is process-local, so production deployment must keep a single API worker or provide sticky routing/shared session storage before horizontal scaling.
 
