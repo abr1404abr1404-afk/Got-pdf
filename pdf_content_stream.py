@@ -293,6 +293,7 @@ def analyze_pdf_content_stream(content: bytes | bytearray | memoryview) -> dict[
     text_operations: list[dict[str, Any]] = []
     text_objects: list[dict[str, int]] = []
     active_text_object: dict[str, int] | None = None
+    active_font_resource: str | None = None
 
     while True:
         scanner._skip_space_and_comments()
@@ -347,6 +348,16 @@ def analyze_pdf_content_stream(content: bytes | bytearray | memoryview) -> dict[
             if active_text_object is None:
                 raise ContentStreamSyntaxError(f"text operator {operator} is outside BT/ET")
             string_spans = _validate_text_operator(operator, operands)
+            if operator == "Tf":
+                raw_name = operands[0].raw[1:]
+                try:
+                    active_font_resource = re.sub(
+                        rb"#([0-9A-Fa-f]{2})",
+                        lambda match: bytes([int(match.group(1), 16)]),
+                        raw_name,
+                    ).decode("latin-1")
+                except (ValueError, UnicodeDecodeError):
+                    active_font_resource = None
             active_text_object["operation_count"] += 1
             operand_spans = [[item.start, item.end] for item in operands]
             operation_start = min((item.start for item in operands), default=token.start)
@@ -358,6 +369,7 @@ def analyze_pdf_content_stream(content: bytes | bytearray | memoryview) -> dict[
                 "operand_spans": operand_spans,
                 "operand_types": [item.kind for item in operands],
                 "string_spans": string_spans,
+                "font_resource_name": active_font_resource,
             })
 
     if pending:
@@ -371,6 +383,138 @@ def analyze_pdf_content_stream(content: bytes | bytearray | memoryview) -> dict[
         "text_objects": text_objects,
         "text_operation_count": len(text_operations),
         "text_operations": text_operations,
+    }
+
+
+
+def _decode_pdf_string_token(raw: bytes) -> bytes:
+    """Decode PDF literal/hex string syntax into source bytes, without text decoding."""
+    if raw.startswith(b"<") and raw.endswith(b">"):
+        digits = re.sub(rb"\s+", b"", raw[1:-1])
+        if len(digits) % 2:
+            digits += b"0"
+        try:
+            return bytes.fromhex(digits.decode("ascii"))
+        except ValueError as exc:
+            raise ContentStreamSyntaxError("invalid hexadecimal text string") from exc
+    if not (raw.startswith(b"(") and raw.endswith(b")")):
+        raise ContentStreamSyntaxError("unsupported PDF text string token")
+    source = raw[1:-1]
+    output = bytearray()
+    index = 0
+    escapes = {
+        ord("n"): 10, ord("r"): 13, ord("t"): 9,
+        ord("b"): 8, ord("f"): 12,
+        ord("("): 40, ord(")"): 41, ord("\\"): 92,
+    }
+    while index < len(source):
+        value = source[index]
+        index += 1
+        if value != ord("\\"):
+            output.append(value)
+            continue
+        if index >= len(source):
+            raise ContentStreamSyntaxError("trailing escape in PDF text string")
+        escaped = source[index]
+        index += 1
+        if escaped in escapes:
+            output.append(escapes[escaped])
+        elif escaped in (10, 13):
+            if escaped == 13 and index < len(source) and source[index] == 10:
+                index += 1
+        elif ord("0") <= escaped <= ord("7"):
+            octal = bytearray([escaped])
+            for _ in range(2):
+                if index < len(source) and ord("0") <= source[index] <= ord("7"):
+                    octal.append(source[index])
+                    index += 1
+                else:
+                    break
+            output.append(int(octal, 8) & 0xFF)
+        else:
+            output.append(escaped)
+    return bytes(output)
+
+
+def _segment_tounicode_codes(data: bytes,
+                             codespaces: list[dict[str, str]]) -> tuple[list[bytes], int]:
+    """Split source bytes only where exactly one validated codespace length matches."""
+    ranges = [
+        (bytes.fromhex(item["low"]), bytes.fromhex(item["high"]))
+        for item in codespaces
+    ]
+    codes: list[bytes] = []
+    offset = 0
+    undecodable = 0
+    while offset < len(data):
+        matches = []
+        for low, high in ranges:
+            length = len(low)
+            if offset + length > len(data):
+                continue
+            candidate = data[offset:offset + length]
+            if low <= candidate <= high:
+                matches.append(candidate)
+        if len(matches) != 1:
+            undecodable += len(data) - offset
+            break
+        codes.append(matches[0])
+        offset += len(matches[0])
+    return codes, undecodable
+
+
+def _trace_tounicode_coverage(content: bytes, analysis: dict[str, Any],
+                              font_resources: list[dict[str, Any]]) -> dict[str, Any]:
+    """Report source-code coverage by active Tf resource; never claim glyph decoding."""
+    fonts = {item.get("resource_name", ""): item for item in font_resources}
+    stats: dict[str, dict[str, Any]] = {}
+    undecodable_operations = 0
+    text_operations = 0
+    for operation in analysis.get("text_operations", []):
+        if operation["operator"] not in {"Tj", "TJ", "'", '"'}:
+            continue
+        text_operations += 1
+        resource_name = operation.get("font_resource_name")
+        font = fonts.get(resource_name or "")
+        mappings = (font or {}).get("_to_unicode_mappings")
+        summary = (font or {}).get("to_unicode_summary")
+        if not font or not mappings or not summary:
+            undecodable_operations += 1
+            continue
+        item = stats.setdefault(resource_name, {
+            "font_resource_name": resource_name,
+            "distinct_source_code_count": 0,
+            "mapped_source_code_count": 0,
+            "missing_source_code_count": 0,
+            "undecodable_byte_count": 0,
+        })
+        seen: set[str] = item.setdefault("_seen", set())
+        for start, end in operation.get("string_spans", []):
+            raw = _decode_pdf_string_token(content[start:end])
+            codes, undecodable = _segment_tounicode_codes(
+                raw, summary["codespace_ranges"]
+            )
+            item["undecodable_byte_count"] += undecodable
+            for code in codes:
+                key = code.hex().upper()
+                if key in seen:
+                    continue
+                seen.add(key)
+                item["distinct_source_code_count"] += 1
+                if key in mappings:
+                    item["mapped_source_code_count"] += 1
+                else:
+                    item["missing_source_code_count"] += 1
+    font_reports = []
+    for item in stats.values():
+        item.pop("_seen", None)
+        font_reports.append(item)
+    return {
+        "text_showing_operation_count": text_operations,
+        "operations_without_validated_font_map": undecodable_operations,
+        "fonts": font_reports,
+        "glyph_mapping_decoded": False,
+        "read_only": True,
     }
 
 
@@ -446,6 +590,7 @@ def _inspect_page_font_resources(document: pymupdf.Document,
             "to_unicode_xref": to_unicode_ref,
             "to_unicode_status": cmap_status,
             "to_unicode_summary": cmap_summary,
+            "_to_unicode_mappings": parsed["mappings"] if cmap_status == "validated_subset" else None,
             "glyph_mapping_decoded": False,
         })
     return resources
@@ -557,9 +702,10 @@ def inspect_pdf_content_streams(data: bytes | bytearray | memoryview) -> dict[st
             if not stream_offsets_are_mappable:
                 segments = []
 
+            font_resources = _inspect_page_font_resources(document, page)
             page_report: dict[str, Any] = {
                 "page": page_index + 1,
-                "font_resources": _inspect_page_font_resources(document, page),
+                "font_resources": font_resources,
                 "content_xrefs": xrefs,
                 "content_bytes": len(content),
                 "content_sha256": hashlib.sha256(content).hexdigest(),
@@ -571,6 +717,11 @@ def inspect_pdf_content_streams(data: bytes | bytearray | memoryview) -> dict[st
             try:
                 page_report["analysis"] = analyze_pdf_content_stream(content)
                 page_report["analysis_status"] = "parsed"
+                page_report["tounicode_coverage"] = _trace_tounicode_coverage(
+                    content, page_report["analysis"], font_resources
+                )
+                for font in font_resources:
+                    font.pop("_to_unicode_mappings", None)
             except UnsupportedContentStream as exc:
                 page_report["analysis_status"] = "unsupported"
                 page_report["analysis_error"] = str(exc)
