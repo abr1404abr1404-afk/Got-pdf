@@ -615,27 +615,37 @@ try:
         hybrid_docx, hybrid_engine, _hybrid_quality_text = (
             main._convert_pdf_to_docx_adaptive(independent_pdf_bytes, "", True)
         )
-    if not hybrid_docx.startswith(b"PK"):
-        raise ValueError("Native-hybrid candidate did not produce a DOCX package")
-    hybrid_text, hybrid_paragraphs, hybrid_images = read_docx(hybrid_docx)
-    hybrid_quality = analyze_pdf_docx_quality(independent_pdf_bytes, hybrid_docx)
-    hybrid_structure = docx_structure_metrics(hybrid_docx, independent_reference)
-    independent_hybrid_report = {
-        "status": "converted",
-        "engine": hybrid_engine,
-        "production_eligible": False,
-        "output_bytes": len(hybrid_docx),
-        "editable_chars": len(hybrid_text),
-        "paragraphs": hybrid_paragraphs,
-        "images": hybrid_images,
-        "quality": hybrid_quality,
-        "structure": hybrid_structure,
-        "cer_vs_pdf_text": cer(independent_reference, hybrid_text),
-        "render": render_docx_metrics(hybrid_docx, independent_source[0]),
-    }
-    (OUT / "real-roads-buildings-arabic-native-hybrid-candidate.docx").write_bytes(
-        hybrid_docx
-    )
+    if hybrid_engine != "native-hybrid-layout":
+        # A conservative feature gate may intentionally decline pages with
+        # vector art, unsupported images, or structures it cannot preserve.
+        # Do not mistake a fallback pdf2docx result for a native-hybrid candidate.
+        independent_hybrid_report = {
+            "status": "rejected_by_safety_gate",
+            "fallback_engine": hybrid_engine,
+            "production_eligible": False,
+        }
+    else:
+        if not hybrid_docx.startswith(b"PK"):
+            raise ValueError("Native-hybrid candidate did not produce a DOCX package")
+        hybrid_text, hybrid_paragraphs, hybrid_images = read_docx(hybrid_docx)
+        hybrid_quality = analyze_pdf_docx_quality(independent_pdf_bytes, hybrid_docx)
+        hybrid_structure = docx_structure_metrics(hybrid_docx, independent_reference)
+        independent_hybrid_report = {
+            "status": "converted",
+            "engine": hybrid_engine,
+            "production_eligible": False,
+            "output_bytes": len(hybrid_docx),
+            "editable_chars": len(hybrid_text),
+            "paragraphs": hybrid_paragraphs,
+            "images": hybrid_images,
+            "quality": hybrid_quality,
+            "structure": hybrid_structure,
+            "cer_vs_pdf_text": cer(independent_reference, hybrid_text),
+            "render": render_docx_metrics(hybrid_docx, independent_source[0]),
+        }
+        (OUT / "real-roads-buildings-arabic-native-hybrid-candidate.docx").write_bytes(
+            hybrid_docx
+        )
 except Exception as exc:
     independent_hybrid_report = {
         "status": "candidate_failed",
