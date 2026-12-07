@@ -2,8 +2,15 @@ import io
 import unittest
 
 from docx import Document
+from PIL import Image
+import pymupdf
 
-from pdf_to_docx import create_ocr_docx
+from pdf_to_docx import (
+    analyze_pdf_docx_quality,
+    count_pdf_image_placements,
+    create_ocr_docx,
+    extract_pdf_image_regions,
+)
 
 
 class OcrDocxPageGeometryTests(unittest.TestCase):
@@ -82,6 +89,71 @@ class OcrDocxPageGeometryTests(unittest.TestCase):
         paragraphs = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
 
         self.assertEqual(paragraphs, ["يمين أعلى", "يمين أسفل", "يسار أعلى", "يسار أسفل"])
+
+
+class PdfImageTransferTests(unittest.TestCase):
+    @staticmethod
+    def _sample_png():
+        image = Image.new("RGB", (40, 30), (25, 140, 95))
+        output = io.BytesIO()
+        image.save(output, format="PNG")
+        return output.getvalue()
+
+    def test_repeated_visible_image_occurrences_transfer_to_word(self):
+        source = pymupdf.open()
+        page = source.new_page(width=400, height=500)
+        page.insert_text(
+            (20, 220),
+            "Visible image occurrences should remain independently represented in the editable Word output.",
+            fontsize=12,
+        )
+        image_bytes = self._sample_png()
+        image_xref = page.insert_image(
+            pymupdf.Rect(25, 40, 105, 100), stream=image_bytes
+        )
+        page.insert_image(
+            pymupdf.Rect(270, 40, 350, 100), xref=image_xref
+        )
+
+        self.assertEqual(count_pdf_image_placements(page), 2)
+        extracted = extract_pdf_image_regions(page, scale=1.0)
+        self.assertEqual(extracted["detected_count"], 2)
+        self.assertEqual(extracted["exported_count"], 2)
+        self.assertEqual(extracted["skipped_count"], 0)
+
+        source_bytes = source.tobytes()
+        output = create_ocr_docx([{
+            "page_width_pt": 400,
+            "page_height_pt": 500,
+            "image_width": 400,
+            "image_height": 500,
+            "direction": "ltr",
+            "lines": [{
+                "text": "Visible image occurrences should remain independently represented in the editable Word output.",
+                "bbox": [20, 200, 380, 230],
+            }],
+            "images": extracted["images"],
+        }])
+        document = Document(io.BytesIO(output))
+        self.assertEqual(len(document.inline_shapes), 2)
+
+        quality = analyze_pdf_docx_quality(source_bytes, output)
+        self.assertEqual(quality["source_image_count"], 2)
+        self.assertEqual(quality["source_image_resource_count"], 1)
+        self.assertEqual(quality["output_image_count"], 2)
+        self.assertNotIn("صور المصدر", quality["quality_warning"])
+        source.close()
+
+    def test_full_page_scan_background_is_not_counted_as_lost_illustration(self):
+        source = pymupdf.open()
+        page = source.new_page(width=400, height=500)
+        page.insert_image(pymupdf.Rect(0, 0, 400, 500), stream=self._sample_png())
+
+        self.assertEqual(count_pdf_image_placements(page), 0)
+        extracted = extract_pdf_image_regions(page, scale=1.0)
+        self.assertEqual(extracted["detected_count"], 0)
+        self.assertEqual(extracted["exported_count"], 0)
+        source.close()
 
 
 if __name__ == "__main__":
