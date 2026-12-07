@@ -37,6 +37,29 @@ class PdfEnginePlannerApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["status"], "blocked")
         self.assertTrue(payload["unavailable_capabilities"])
 
+    async def test_planner_endpoint_exposes_unified_edit_fallback_workflow(self):
+        response = await self.client.post(
+            "/api/pdf/operations/plan",
+            json={
+                "operations": ["edit_document"],
+                "context": {
+                    "has_sufficient_native_text": False,
+                    "handwriting_candidate": True,
+                    "decorative_text_candidate": True,
+                },
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text[:300])
+        payload = response.json()
+        self.assertEqual(payload["fallback_policy"]["preferred"], "native_source_edit")
+        self.assertTrue(payload["fallback_policy"]["requires_roundtrip_validation"])
+        self.assertFalse(payload["pdf_written"])
+        steps = {step["id"].split(".", 1)[1]: step for step in payload["steps"]}
+        self.assertEqual(steps["ocr"]["when"], "when_text_layer_is_missing_or_incomplete")
+        self.assertEqual(steps["overlay_fallback"]["when"], "when_native_edit_is_unsupported_or_rejected")
+        self.assertIn("muharaf", payload["specialist_candidates"])
+        self.assertTrue(any("Handwriting mode is experimental" in warning for warning in payload["warnings"]))
+
     async def test_planner_endpoint_rejects_unknown_operation(self):
         response = await self.client.post(
             "/api/pdf/operations/plan",
