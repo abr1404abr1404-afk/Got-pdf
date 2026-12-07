@@ -111,7 +111,7 @@ for (const feature of ['id="secureRedactPdf"', '/api/pdf/workflow/session/', '/r
   if (!html.includes(feature)) failures.push("Permanent PDF redaction UI is missing: " + feature);
 }
 
-for (const feature of ["ocrReviewSaveCurrent()", "v:2", "ocr:Array.isArray(p.ocr)", "tables:Array.isArray(p.tables)", "searchablePdf", "/api/pdf/workflow/session/", "/searchable", "ocr_data", "سيتم إرسال نسخة PDF الحالية"]) {
+for (const feature of ["ocrReviewSaveCurrent()", "v:2", "ocr:Array.isArray(p.ocr)", "tables:Array.isArray(p.tables)", "searchablePdf", "/api/pdf/workflow/session/", "/searchable", "ocr_data", "editAssistStyleNotice", "مرشح كتابة يدوية", "مرشح خط زخرفي", "سيتم إرسال نسخة PDF الحالية"]) {
   if (!html.includes(feature)) failures.push("OCR project persistence is missing: " + feature);
 }
 
