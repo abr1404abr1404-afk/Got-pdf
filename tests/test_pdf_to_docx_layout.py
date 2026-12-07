@@ -10,6 +10,7 @@ from pdf_to_docx import (
     count_pdf_image_placements,
     create_ocr_docx,
     extract_pdf_image_regions,
+    extract_pdf_vector_artwork,
 )
 
 
@@ -158,6 +159,101 @@ class PdfImageTransferTests(unittest.TestCase):
         extracted = extract_pdf_image_regions(page, scale=1.0)
         self.assertEqual(extracted["detected_count"], 0)
         self.assertEqual(extracted["exported_count"], 0)
+        source.close()
+
+    def test_positioned_image_occurrences_do_not_consume_text_flow_space(self):
+        source = pymupdf.open()
+        page = source.new_page(width=400, height=500)
+        page.insert_text((20, 220), "Two positioned PDF images should remain separate pictures.", fontsize=12)
+        image_bytes = self._sample_png()
+        image_xref = page.insert_image(
+            pymupdf.Rect(25, 40, 105, 100), stream=image_bytes
+        )
+        page.insert_image(
+            pymupdf.Rect(270, 140, 350, 200), xref=image_xref
+        )
+        extracted = extract_pdf_image_regions(page, scale=1.0)
+        self.assertEqual(extracted["exported_count"], 2)
+        output = create_ocr_docx([{
+            "page_width_pt": 400,
+            "page_height_pt": 500,
+            "image_width": 400,
+            "image_height": 500,
+            "direction": "ltr",
+            "lines": [{"text": "Two positioned PDF images should remain separate pictures.",
+                       "bbox": [20, 200, 380, 230]}],
+            "images": extracted["images"],
+            "positioned_images": True,
+        }])
+        document = Document(io.BytesIO(output))
+        from docx.oxml.ns import qn
+        anchors = [
+            node for node in document.element.body.iter(qn("wp:anchor"))
+            if any(True for _ in node.iter(qn("a:blip")))
+        ]
+        self.assertEqual(len(anchors), 2)
+        self.assertEqual(len(document.inline_shapes), 0)
+        quality = analyze_pdf_docx_quality(source.tobytes(), output)
+        self.assertEqual(quality["output_image_count"], 2)
+        source.close()
+
+    def test_vector_drawing_artwork_is_transparent_and_positioned_behind_text(self):
+        source = pymupdf.open()
+        page = source.new_page(width=400, height=500)
+        shape = page.new_shape()
+        shape.draw_rect(pymupdf.Rect(20, 30, 180, 130))
+        shape.finish(color=(0.0, 0.4, 0.2), fill=(0.0, 0.7, 0.4), width=2)
+        shape.commit()
+        shape = page.new_shape()
+        shape.draw_bezier(
+            pymupdf.Point(30, 180), pymupdf.Point(80, 140),
+            pymupdf.Point(150, 230), pymupdf.Point(210, 180),
+        )
+        shape.finish(color=(0.1, 0.2, 0.8), width=2)
+        shape.commit()
+
+        vector_report = extract_pdf_vector_artwork(page, scale=1.0)
+        self.assertTrue(vector_report["complete"])
+        self.assertEqual(vector_report["detected_count"], 2)
+        self.assertEqual(vector_report["exported_count"], 2)
+        self.assertEqual(vector_report["skipped_count"], 0)
+        self.assertIsInstance(vector_report["data"], bytes)
+
+        overlay = Image.open(io.BytesIO(vector_report["data"])).convert("RGBA")
+        self.assertEqual(overlay.getpixel((0, 0))[3], 0)
+        self.assertGreater(overlay.getpixel((40, 50))[3], 0)
+
+        output = create_ocr_docx([{
+            "page_width_pt": 400,
+            "page_height_pt": 500,
+            "image_width": 400,
+            "image_height": 500,
+            "direction": "ltr",
+            "lines": [{"text": "Editable text remains separate from vector artwork.",
+                       "bbox": [20, 200, 360, 230]}],
+            "images": [],
+            "vector_artwork": vector_report["data"],
+            "positioned_images": True,
+        }])
+        document = Document(io.BytesIO(output))
+        from docx.oxml.ns import qn
+        overlays = []
+        for anchor in document.element.body.iter(qn("wp:anchor")):
+            doc_properties = anchor.find(qn("wp:docPr"))
+            if (doc_properties is not None
+                    and doc_properties.get("descr") == "PDF vector artwork overlay"):
+                overlays.append(anchor)
+        self.assertEqual(len(overlays), 1)
+        self.assertEqual(len(document.inline_shapes), 0)
+        self.assertTrue(any(
+            paragraph.text == "Editable text remains separate from vector artwork."
+            for paragraph in document.paragraphs
+        ))
+        quality = analyze_pdf_docx_quality(source.tobytes(), output)
+        self.assertEqual(quality["source_vector_drawing_count"], 2)
+        self.assertEqual(quality["source_vector_drawing_page_count"], 1)
+        self.assertEqual(quality["output_vector_artwork_count"], 1)
+        self.assertEqual(quality["output_image_count"], 0)
         source.close()
 
 
