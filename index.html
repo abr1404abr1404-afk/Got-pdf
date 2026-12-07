@@ -3790,7 +3790,7 @@ $("secureRedactPdf").onclick=async()=>{
     await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-redacted.pdf",output);
     await refreshPdfWorkflowState(base);
-    toast("اكتمل الحجب النهائي كنسخة مشتركة قابلة للتراجع داخل الجلسة الحالية. احتفظ بنسخة مستقلة قبل المشاركة.");
+    toast(editAssistSuccessMessage(response,"اكتمل الحجب النهائي كنسخة مشتركة قابلة للتراجع داخل الجلسة الحالية. احتفظ بنسخة مستقلة قبل المشاركة."));
   }catch(error){console.error(error);toast(error.message||"حدث خطأ أثناء تطبيق الحجب النهائي.")}
   finally{btn.disabled=false}
 };
@@ -4122,12 +4122,29 @@ async function submitPdfObjectWorkflowEdit(base,form){
   }
   return response;
 }
+function editAssistStyleNotice(response){
+  try{
+    const encoded=response.headers.get("X-Edit-Assist-Report");
+    if(!encoded)return "";
+    const normalized=encoded.replace(/-/g,"+").replace(/_/g,"/");
+    const padded=normalized.padEnd(Math.ceil(normalized.length/4)*4,"=");
+    const binary=atob(padded);
+    const bytes=Uint8Array.from(binary,char=>char.charCodeAt(0));
+    const report=JSON.parse(new TextDecoder().decode(bytes));
+    const summaries=Array.isArray(report.style_analysis)?report.style_analysis:[];
+    const handwriting=summaries.reduce((sum,item)=>sum+Number(item.handwriting_candidate_count||0),0);
+    const decorative=summaries.reduce((sum,item)=>sum+Number(item.decorative_candidate_count||0),0);
+    if(!handwriting&&!decorative)return "";
+    return " تحليل بصري احتمالي: "+handwriting+" مرشح كتابة يدوية و"+decorative+" مرشح خط زخرفي؛ هذه مؤشرات تحتاج مراجعة وليست تحديدًا مؤكدًا للخط.";
+  }catch(_){return ""}
+}
 function editAssistSuccessMessage(response,fallback){
   const status=response.headers.get("X-Edit-Assist-Status");
-  if(status==="partial-ocr-recovery")return "تعذّر تعديل بعض العناصر الأصلية؛ أُضيف نص OCR للصفحات المصوّرة فقط. راجع النص المستخرج والملف الناتج.";
-  if(status==="ocr-recovered")return "لم تكن هناك عملية تحرير أصلية مطلوبة؛ أُضيفت طبقة OCR قابلة للبحث للصفحات المصوّرة. راجع دقة النص.";
-  if(status==="native-edit-failed")return "لم ينجح تعديل العنصر الأصلي، لذلك لم نغيّر ذلك العنصر. احتفظنا بمحتوى الملف كما هو.";
-  return fallback;
+  let message=fallback;
+  if(status==="partial-ocr-recovery")message="تعذّر تعديل بعض العناصر الأصلية؛ أُضيف نص OCR للصفحات المصوّرة فقط. راجع النص المستخرج والملف الناتج.";
+  else if(status==="ocr-recovered")message="لم تكن هناك عملية تحرير أصلية مطلوبة؛ أُضيفت طبقة OCR قابلة للبحث للصفحات المصوّرة. راجع دقة النص.";
+  else if(status==="native-edit-failed")message="لم ينجح تعديل العنصر الأصلي، لذلك لم نغيّر ذلك العنصر. احتفظنا بمحتوى الملف كما هو.";
+  return message+editAssistStyleNotice(response);
 }
 async function deletePdfVectorObject(item){
   if(!item||item.type!=="vector")return;
@@ -4479,7 +4496,7 @@ $("pdfImageApply").onclick=async()=>{
     await saveFile(safeName()+"-images-edited.pdf",output,"application/pdf");
     $("pdfImageStatus").textContent="تم حفظ تعديل الصور في جلسة الملف المشتركة؛ يمكنك متابعة تحرير العناصر الأخرى على النسخة نفسها.";
     await analyzePdfImages(true);
-    toast("تم تطبيق تعديلات الصور على نسخة الملف المشتركة.");
+    toast(editAssistSuccessMessage(response,"تم تطبيق تعديلات الصور على نسخة الملف المشتركة."));
   }catch(error){console.error(error);toast(error.message||"تعذّر تعديل الصور.");}
   finally{button.disabled=false}
 };
