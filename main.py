@@ -2778,6 +2778,15 @@ async def pdf_edit_assist(
         any(row["status"] == "applied" for row in report["native_edits"])
         or report["ocr_text_layer"] == "added_to_same_pdf"
     )
+    failed_edits = any(row["status"] == "not_applied" for row in report["native_edits"])
+    if failed_edits and report["ocr_text_layer"] == "added_to_same_pdf":
+        assist_status = "partial-ocr-recovery"
+    elif failed_edits:
+        assist_status = "native-edit-failed"
+    elif report["ocr_text_layer"] == "added_to_same_pdf":
+        assist_status = "ocr-recovered"
+    else:
+        assist_status = "native-applied"
     report["output_bytes"] = len(working)
     import base64
     report_header = base64.urlsafe_b64encode(
@@ -2789,6 +2798,7 @@ async def pdf_edit_assist(
         headers={
             "Content-Disposition": 'attachment; filename="alfalqi-assisted-edit.pdf"',
             "X-Edit-Assist-Report": report_header,
+            "X-Edit-Assist-Status": assist_status,
             "X-Edit-Assist-Native-Edits": str(sum(1 for row in report["native_edits"] if row["status"] == "applied")),
             "X-Edit-Assist-OCR-Pages": str(len(report["ocr_pages"])),
         },
