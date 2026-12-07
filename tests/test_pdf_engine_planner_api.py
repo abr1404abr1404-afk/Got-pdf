@@ -2,6 +2,7 @@
 import base64
 import json
 import unittest
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import pymupdf
@@ -10,6 +11,7 @@ import main
 
 class PdfEnginePlannerApiTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        main._request_limiter = main.SlidingWindowRateLimiter(max_keys=4096)
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=main.app),
             base_url="http://testserver",
@@ -88,6 +90,47 @@ class PdfEnginePlannerApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(report["source_modified"])
         with pymupdf.open(stream=response.content, filetype="pdf") as output:
             self.assertIn("Native searchable source text", output[0].get_text())
+
+    async def test_image_only_ocr_reports_handwriting_and_decorative_style_hints(self):
+        document = pymupdf.open()
+        document.new_page(width=595, height=842)
+        source = document.tobytes()
+        document.close()
+        ocr_result = {
+            "lines": [{
+                "text": "Stylized note",
+                "bbox": [100, 100, 320, 150],
+            }],
+            "engine": "test-hybrid",
+            "quality_assessment": {"confidence": 0.91},
+            "engines": ["test-hybrid"],
+        }
+        style_result = {
+            "handwriting_candidate": True,
+            "style_classification": "decorative_or_irregular",
+            "style_confidence": 0.74,
+            "ink_color": "#222222",
+            "background_color": "#ffffff",
+            "background_complexity": "low",
+        }
+        with patch("main._run_ocr", new=AsyncMock(return_value=ocr_result)), patch(
+            "main.analyze_text_style", return_value=style_result
+        ):
+            response = await self.client.post(
+                "/api/pdf/edit-assist",
+                files={"file": ("scan.pdf", source, "application/pdf")},
+                data={"operations": "[]"},
+            )
+        self.assertEqual(response.status_code, 200, response.text[:300])
+        report = json.loads(base64.urlsafe_b64decode(
+            response.headers["x-edit-assist-report"].encode("ascii")
+        ))
+        self.assertEqual(report["style_analysis"][0]["handwriting_candidate_count"], 1)
+        self.assertEqual(report["style_analysis"][0]["decorative_candidate_count"], 1)
+        self.assertTrue(report["style_analysis"][0]["requires_human_review"])
+        self.assertTrue(any("مرشحات كتابة يدوية/زخرفية" in warning for warning in report["warnings"]))
+        with pymupdf.open(stream=response.content, filetype="pdf") as output:
+            self.assertIn("Stylized note", output[0].get_text())
 
     async def test_edit_assist_reports_failed_native_edit_without_losing_source(self):
         document = pymupdf.open()
