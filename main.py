@@ -355,7 +355,14 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
                         break
                     try:
                         image_placements = count_pdf_image_placements(page)
-                        if image_placements is None or image_placements > 0 or getattr(page.find_tables(), "tables", []):
+                        get_drawings = getattr(page, "get_drawings", None)
+                        vector_drawings = get_drawings() if callable(get_drawings) else []
+                        if (
+                            image_placements is None
+                            or image_placements > 0
+                            or vector_drawings
+                            or getattr(page.find_tables(), "tables", [])
+                        ):
                             native_column_pages = []
                             break
                     except Exception:
@@ -682,6 +689,13 @@ def _native_pdf_page_simple_rejection_reasons(page, result: dict) -> list[str]:
             reasons.append("embedded_images")
     except Exception:
         reasons.append("image_inspection_failed")
+    try:
+        get_drawings = getattr(page, "get_drawings", None)
+        if callable(get_drawings) and get_drawings():
+            # Native text reconstruction does not yet reproduce arbitrary PDF paths.
+            reasons.append("vector_drawings")
+    except Exception:
+        reasons.append("vector_inspection_failed")
     try:
         # A raw find_tables() hit is only a candidate. Validate its extracted
         # cell grid so paragraph fragments and single-cell headings do not
