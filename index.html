@@ -3693,7 +3693,8 @@ $("save").onclick=async()=>{
       try{
         const base=apiBase(),documentIndex=pdfWorkflowDocumentIndex();
         await commitPdfBytesToWorkflow(base,bytes,"browser_overlay_export",safeName()+".pdf");
-        for(const page of pages)if(page.d===documentIndex){page.ov=[];page.img=[];page.an=[];page.rot=0;}
+        pages=pages.map((page,index)=>({...page,d:documentIndex,i:index+1,sel:false,ov:[],img:[],an:[],rot:0}));
+        await adoptPdfWorkflowPdfBytes(bytes);
         if(typeof WM==="object"&&WM)WM.t="";
         HU.length=0;HR.length=0;hLast=hJ();hP=hC();
         render();
