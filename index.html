@@ -3061,11 +3061,18 @@ $("sgok").onclick=()=>{
 const HU=[],HR=[];let hLast=null,hP=null;
 const hJ=()=>JSON.stringify(pages.map(p=>[p.d,p.i,p.rot,p.nat,p.ov.filter(o=>o.t.trim()||o.cover),(p.img||[]).map(({b,u,fresh,...r})=>r),p.an||[]]));
 const hC=()=>pages.map(p=>({...p,sel:false,ov:JSON.parse(JSON.stringify(p.ov.filter(o=>o.t.trim()||o.cover))),img:(p.img||[]).map(im=>({...im,fresh:0})),an:JSON.parse(JSON.stringify(p.an||[]))}));
-const updUR=()=>{$("ud").disabled=!HU.length;$("rd").disabled=!HR.length};
+const updUR=()=>{$("ud").disabled=!HU.length&&!pdfObjectWorkflow?.can_undo;$("rd").disabled=!HR.length&&!pdfObjectWorkflow?.can_redo};
 function track(){const j=hJ();if(j===hLast){if(typeof window.scheduleAutosave==="function")window.scheduleAutosave();return}if(hLast!==null){HU.push({j:hLast,p:hP});if(HU.length>100)HU.shift()}hLast=j;hP=hC();HR.length=0;updUR();if(typeof window.scheduleAutosave==="function")window.scheduleAutosave()}
 function hApply(s){pages=s.p.map(p=>({...p,sel:false,ov:JSON.parse(JSON.stringify(p.ov)),img:p.img.map(im=>({...im})),an:JSON.parse(JSON.stringify(p.an||[]))}));hLast=s.j;hP=hC();cur=null;render();updUR()}
-function undo(){track();if(!HU.length)return;HR.push({j:hLast,p:hP});hApply(HU.pop())}
-function redo(){if(!HR.length)return;HU.push({j:hLast,p:hP});hApply(HR.pop())}
+function undo(){
+  track();
+  if(HU.length){HR.push({j:hLast,p:hP});hApply(HU.pop());return}
+  if(pdfObjectWorkflow?.can_undo)applyPdfWorkflowHistory("undo").catch(error=>toast(error.message||"تعذّر التراجع عن إصدار PDF."));
+}
+function redo(){
+  if(HR.length){HU.push({j:hLast,p:hP});hApply(HR.pop());return}
+  if(pdfObjectWorkflow?.can_redo)applyPdfWorkflowHistory("redo").catch(error=>toast(error.message||"تعذّرت إعادة إصدار PDF."));
+}
 $("ud").onclick=undo;$("rd").onclick=redo;
 ["pointerup","click","change","focusout"].forEach(ev=>addEventListener(ev,()=>setTimeout(track,60),true));
 let hT;addEventListener("input",()=>{clearTimeout(hT);hT=setTimeout(track,700)},true);
@@ -4025,7 +4032,9 @@ async function applyPdfWorkflowHistory(action){
   const output=new Uint8Array(await response.arrayBuffer());
   await adoptPdfWorkflowPdfBytes(output);
   await saveFile(safeName()+"-workflow-"+action+".pdf",output,"application/pdf");
-  await inspectPdfObjects(true);
+  await refreshPdfWorkflowState(base);
+  updUR();
+  if($("pdfObjectInspector")?.style.display==="flex")await inspectPdfObjects(true);
 }
 
 async function adoptPdfWorkflowPdfBytes(bytes){
