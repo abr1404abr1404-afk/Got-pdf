@@ -583,25 +583,25 @@ def replace_isolated_latin_pdf_text(data: bytes, operation: dict[str, Any]) -> b
         color_int = int(target.get("color") or 0)
         color = (((color_int>>16)&255)/255, ((color_int>>8)&255)/255, (color_int&255)/255)
         origin = target.get("origin") or (target_rect.x0, target_rect.y1-font.ascender*fontsize)
-        expected = [span["text"] for index, (_rect, span) in enumerate(spans) if index != span_index]
+        expected_counts = Counter(
+            identity for index, (_rect, span) in enumerate(spans)
+            if index != span_index
+            if (identity := _text_identity(span["text"]))
+        )
         page.add_redact_annot(target_rect, fill=None, cross_out=False)
         page.apply_redactions(images=0, graphics=0, text=0)
         page.insert_text((float(origin[0]), float(origin[1])), replacement,
                          fontname=font_alias, fontsize=fontsize, color=color, overlay=True)
-        after = []
-        for block in page.get_text("dict").get("blocks", []):
-            if block.get("type") != 0:
-                continue
-            for line in block.get("lines", []):
-                for span in line.get("spans", []):
-                    value = str(span.get("text", "")).strip()
-                    if value:
-                        after.append(value)
-        import unicodedata
-        normalize_text = lambda value: unicodedata.normalize("NFKC", value).replace("\u200e", "").replace("\u200f", "").strip()
-        normalized_after = normalize_text(" ".join(after))
-        if not all(normalize_text(value) in normalized_after for value in expected) or normalize_text(replacement) not in normalized_after:
-            raise ValueError("تعذّر التحقق من النص الناتج؛ أُلغي التعديل.")
+
+        # Require the exact post-edit multiset: untouched text spans must remain
+        # with their original multiplicities, and one replacement span is added.
+        # Substring checks can be fooled by duplicate labels elsewhere on the page.
+        after_counts = _page_text_span_counts(page)
+        replacement_identity = _text_identity(replacement)
+        expected_after = expected_counts.copy()
+        expected_after[replacement_identity] += 1
+        if after_counts != expected_after:
+            raise ValueError("تعذّر التحقق من النصوص وعدد المقاطع الناتجة؛ أُلغي التعديل.")
         output = doc.tobytes(garbage=4, deflate=True, clean=True)
         if not output.startswith(b"%PDF-"):
             raise ValueError("تعذّر إنشاء النسخة المعدّلة.")
