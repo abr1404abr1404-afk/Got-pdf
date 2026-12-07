@@ -2225,8 +2225,11 @@ async def preview_pdf_overlay_plan(request: Request):
     async with request.form(
         max_files=1, max_fields=2, max_part_size=MAX_BROWSER_SNAPSHOT_BYTES
     ) as form:
-        if set(form.keys()) != {"file", "transaction", "page_id"}:
-            raise HTTPException(400, "Expected one PDF file, one transaction, and one page_id.")
+        if (
+            set(form.keys()) != {"file", "transaction", "page_id"}
+            or len(form.multi_items()) != 3
+        ):
+            raise HTTPException(400, "Expected exactly one PDF file, one transaction, and one page_id.")
         file = form.get("file")
         transaction_json = form.get("transaction")
         page_id = form.get("page_id")
