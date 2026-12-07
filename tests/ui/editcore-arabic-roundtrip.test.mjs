@@ -1,0 +1,119 @@
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { chromium } from "playwright";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+
+const root = process.cwd();
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "alfalqi-editcore-arabic-"));
+const fixturePath = path.join(tempDir, "arabic-source.pdf");
+let server;
+let browser;
+let baseUrl;
+
+before(async () => {
+  execFileSync("python", ["tests/ui/create_editcore_arabic_fixture.py", fixturePath], {
+    cwd: root,
+    stdio: "inherit"
+  });
+  server = http.createServer((request, response) => {
+    const pathname = new URL(request.url, "http://127.0.0.1").pathname;
+    const target = path.resolve(root, "." + decodeURIComponent(pathname));
+    if (!target.startsWith(root + path.sep)) {
+      response.writeHead(403).end();
+      return;
+    }
+    try {
+      const body = fs.readFileSync(target);
+      const ext = path.extname(target);
+      const type = ext === ".html" ? "text/html; charset=utf-8" :
+        ext === ".js" ? "text/javascript; charset=utf-8" :
+        ext === ".css" ? "text/css; charset=utf-8" : "application/octet-stream";
+      response.writeHead(200, { "content-type": type });
+      response.end(body);
+    } catch {
+      response.writeHead(404).end("Not found");
+    }
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  baseUrl = "http://127.0.0.1:" + server.address().port;
+  browser = await chromium.launch({ headless: true });
+});
+
+after(async () => {
+  await browser?.close();
+  await new Promise(resolve => server?.close(resolve));
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+test("Arabic source paragraph can be edited, exported, reopened, and searched", { timeout: 240000 }, async () => {
+  const page = await browser.newPage({ acceptDownloads: true });
+  const pageErrors = [];
+  page.on("pageerror", error => pageErrors.push(error.message));
+  try {
+    await page.goto(baseUrl + "/edit-pdf-text.html", { waitUntil: "domcontentloaded" });
+    await page.locator("#pdf-source").setInputFiles({
+      name: "arabic-source.pdf",
+      mimeType: "application/pdf",
+      buffer: fs.readFileSync(fixturePath)
+    });
+
+    await page.waitForFunction(() =>
+      !document.querySelector("#text-editor-app").hidden &&
+      document.querySelectorAll("#overlay .para-box").length > 0,
+      { timeout: 150000 }
+    );
+    const editableParagraphs = await page.locator("#overlay .para-box").count();
+    assert.ok(editableParagraphs > 0, "PDFium must expose at least one editable source paragraph");
+
+    await page.locator("#overlay .para-box").first().click({ force: true });
+    const editor = page.locator("#overlay .editor [contenteditable=true]");
+    await editor.waitFor({ state: "visible", timeout: 15000 });
+    await editor.fill("تم تعديل النص العربي بنجاح");
+    await editor.press("Tab");
+    await page.waitForFunction(() => !document.querySelector("#save").disabled, { timeout: 15000 });
+
+    const downloadPromise = page.waitForEvent("download");
+    await page.locator("#save").click();
+    const download = await downloadPromise;
+    const savedPath = await download.path();
+    assert.ok(savedPath, "EditCore must produce a downloadable PDF");
+    const savedBytes = fs.readFileSync(savedPath);
+    assert.ok(savedBytes.subarray(0, 5).toString() === "%PDF-", "Export must be a PDF");
+    assert.notDeepEqual(savedBytes, fs.readFileSync(fixturePath), "Exported PDF must contain the edit");
+
+    const extracted = execFileSync("python", ["-c",
+      "import fitz,sys,unicodedata; d=fitz.open(sys.argv[1]); print(unicodedata.normalize('NFKC','\\n'.join(p.get_text() for p in d)))",
+      savedPath
+    ], { encoding: "utf8" });
+    assert.ok(extracted.includes("تم تعديل النص العربي بنجاح"),
+      "Saved PDF text extraction/search must preserve the edited Arabic phrase: " + extracted);
+
+    await page.locator("#file").setInputFiles({
+      name: "arabic-edited.pdf",
+      mimeType: "application/pdf",
+      buffer: savedBytes
+    });
+    await page.waitForFunction(() => document.querySelectorAll("#overlay .para-box").length > 0,
+      { timeout: 60000 });
+    await page.locator("#overlay .para-box").first().click({ force: true });
+    const reopenedEditor = page.locator("#overlay .editor [contenteditable=true]");
+    await reopenedEditor.waitFor({ state: "visible", timeout: 15000 });
+    const reopenedText = await reopenedEditor.textContent();
+    assert.ok((reopenedText || "").normalize("NFKC").includes("تم تعديل النص العربي بنجاح"),
+      "Reopened PDFium model must contain the edited Arabic text: " + reopenedText);
+
+    assert.deepEqual(pageErrors, [], "Browser runtime must not report uncaught errors");
+    console.log("EDITCORE_ARABIC_ROUND_TRIP=PASS", JSON.stringify({
+      editableParagraphs,
+      savedBytes: savedBytes.length,
+      extractedArabic: extracted.includes("تم تعديل النص العربي بنجاح"),
+      reopenedArabic: reopenedText
+    }));
+  } finally {
+    await page.close();
+  }
+});
