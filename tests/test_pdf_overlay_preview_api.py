@@ -140,6 +140,19 @@ class OverlayPreviewApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("page_id", response.text)
 
+    async def test_preview_rejects_duplicate_multipart_fields(self):
+        response = await self.client.post(
+            "/api/pdf/document/overlay-preview",
+            files=[
+                ("file", ("sample.pdf", self.source, "application/pdf")),
+                ("transaction", (None, "{}")),
+                ("page_id", (None, self.page_id)),
+                ("page_id", (None, self.page_id)),
+            ],
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("exactly one", response.text)
+
 
 if __name__ == "__main__":
     unittest.main()
