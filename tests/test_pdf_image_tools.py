@@ -257,8 +257,28 @@ class PdfImageToolsTests(unittest.TestCase):
             "from": pymupdf.Rect(20, 120, 115, 150),
             "uri": "https://example.com",
         })
+        arabic_widget = pymupdf.Widget()
+        arabic_widget.field_name = "arabic-field"
+        arabic_widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+        arabic_widget.rect = pymupdf.Rect(315, 30, 535, 85)
+        page.add_widget(arabic_widget)
+
         source = doc.tobytes()
         doc.close()
+
+        from pathlib import Path
+        from searchable_pdf import add_searchable_text_layer
+        arabic_font_exists = any(Path(path).is_file() for path in (
+            "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+        ))
+        if arabic_font_exists:
+            source = add_searchable_text_layer(source, {
+                "pages": [{
+                    "page": 1,
+                    "lines": [{"text": "المجلس", "bbox": [330, 40, 520, 75]}],
+                }],
+            })
 
         objects = [
             item for item in inspect_pdf_objects(source)["objects"]
@@ -287,11 +307,21 @@ class PdfImageToolsTests(unittest.TestCase):
                 "rect": linked["rect"], "replacement": "NewLink",
             })
 
+        if arabic_font_exists:
+            arabic = next(item for item in objects
+                          if item["type"] == "text" and "المجلس" in item["text"])
+            with self.assertRaisesRegex(ValueError, "حقل نموذج PDF"):
+                replace_isolated_arabic_pdf_text(source, {
+                    "action": "replace_ar", "page": arabic["page"],
+                    "object_id": arabic["id"], "text_hash": arabic["text_hash"],
+                    "rect": arabic["rect"], "replacement": "مجلس",
+                })
+
         with pymupdf.open(stream=source, filetype="pdf") as original:
             extracted = original[0].get_text("text")
             for preserved in ("Label", "RemoveMe", "LinkLabel"):
                 self.assertIn(preserved, extracted)
-            self.assertEqual(len(list(original[0].widgets() or [])), 2)
+            self.assertEqual(len(list(original[0].widgets() or [])), 3)
             self.assertEqual(len(original[0].get_links()), 1)
 
     def test_replace_latin_text_rejects_arabic(self):
