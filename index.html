@@ -4870,7 +4870,8 @@ function engineInspectionReports(){
         inspectedAt:doc.engineInspectionTimestamp||"",
         summary:reportApi.summarizeInspection(
           doc.engineInspection,doc.engineInspectionBrowserTextCount
-        )
+        ),
+        workflowPlan:doc.engineWorkflowPlan||null
       };
     }catch(error){
       console.warn("Alfalqi inspection report could not summarize a document:",error);
@@ -4887,7 +4888,8 @@ function downloadEngineInspectionReport(reports){
     documents:reports.map(report=>({
       file_name:report.fileName||"PDF",
       inspected_at:report.inspectedAt||null,
-      summary:report.summary
+      summary:report.summary,
+      workflow_plan:report.workflowPlan
     }))
   };
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json;charset=utf-8"});
@@ -4981,6 +4983,36 @@ function showEngineInspectionReport(reports){
       "تعليقات ونماذج وروابط وعناصر أخرى"
     );
     section.append(stats);
+    if(report.workflowPlan&&Array.isArray(report.workflowPlan.steps)){
+      const workflow=engineReportElement("section","engine-report-workflow");
+      workflow.append(engineReportElement("h4","","مسار التحرير الموحد"));
+      workflow.append(engineReportElement("p","engine-report-note",
+        "الأولوية لتحرير النص الأصلي المدعوم؛ يُستخدم OCR للمناطق التي ينقصها النص، وتُستخدم الطبقة المرئية الاحتياطية فقط عند تعذر التحرير الأصلي، ثم يُعاد فتح الملف للتحقق."
+      ));
+      workflow.append(engineReportElement("p","engine-report-meta",
+        "حالة التخطيط: "+String(report.workflowPlan.status||"غير محددة")+" · المحركات المرشحة: "+(report.workflowPlan.selected_engines||[]).join("، ")
+      ));
+      const steps=engineReportElement("ol","engine-report-workflow-steps");
+      for(const step of report.workflowPlan.steps){
+        const item=engineReportElement("li","");
+        item.append(
+          engineReportElement("strong","",step.purpose||step.id),
+          engineReportElement("span","engine-report-meta",
+            (step.engine||"")+" · "+(step.when||"always")
+          )
+        );
+        steps.append(item);
+      }
+      workflow.append(steps);
+      if(report.workflowPlan.specialist_candidates){
+        const candidates=Object.entries(report.workflowPlan.specialist_candidates)
+          .map(([name,item])=>name+": "+(item.runtime_available?"متاح حسب فحص التشغيل":"اختياري / يحتاج إعدادًا"));
+        workflow.append(engineReportElement("p","engine-report-note","المحركات التخصصية: "+candidates.join(" · ")));
+      }
+      section.append(workflow);
+    }else{
+      section.append(engineReportElement("p","engine-report-note","تعذّر إنشاء خطة التحرير الموحد لهذا الملف؛ بقي تقرير فحص البنية متاحًا."));
+    }
     if(summary.matching.inconsistentCounts){
       section.append(engineReportElement(
         "p","engine-report-note",
@@ -5059,6 +5091,29 @@ if(engineInspectButton){
         doc.engineInspection=result;
         doc.engineInspectionBrowserTextCount=browserTextObjects;
         doc.engineInspectionTimestamp=new Date().toLocaleString("ar-SA");
+        const nativeTextPages=(result.pages||[]).filter(page=>Number(page.counts?.text)>0).length;
+        const imageOnlyPages=(result.pages||[]).filter(page=>page.content_type==="possible_scan"||(
+          Number(page.counts?.text)===0&&Number(page.counts?.image)>0
+        )).length;
+        try{
+          const workflowResponse=await fetch(base+"/api/pdf/operations/plan",{
+            method:"POST",
+            headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({
+              operations:["edit_document"],
+              context:{
+                has_sufficient_native_text:nativeTextPages===(result.pages||[]).length,
+                native_text_pages:nativeTextPages,
+                image_only_or_scan_pages:imageOnlyPages
+              }
+            })
+          });
+          const workflowPayload=await workflowResponse.json().catch(()=>({}));
+          doc.engineWorkflowPlan=workflowResponse.ok?workflowPayload:null;
+        }catch(workflowError){
+          console.warn("Unified PDF edit workflow plan unavailable:",workflowError);
+          doc.engineWorkflowPlan=null;
+        }
         matched+=Number(result.metadata?.reconciliation?.matched_text_objects)||0;
         completed++;
       }
