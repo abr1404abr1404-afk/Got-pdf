@@ -3672,7 +3672,7 @@ $("searchablePdf").onclick=async()=>{
     if(!Array.isArray(pg.ocr)||!pg.ocr.length)return;
     const lines=pg.ocr.map(line=>({text:String(line.t||"").trim(),bbox:[Number(line.x0),Number(line.y0),Number(line.x1),Number(line.y1)]}))
       .filter(line=>line.text&&line.bbox.every(Number.isFinite));
-    if(lines.length)entries.push({page:index+1,lines});
+    if(lines.length)entries.push({page:pg.i,lines});
   });
   if(!entries.length)return toast("حلّل النصوص أولًا من شريط الصفحات، ثم أعد المحاولة.");
   if(!window.confirm("سيتم إرسال نسخة PDF الحالية وبيانات OCR المصححة إلى خادم الفلقي لإنشاء طبقة نص قابلة للبحث ضمن جلسة الملف المشتركة. تابع فقط إذا كنت موافقًا على إرسال هذه النسخة."))return;
@@ -3680,7 +3680,8 @@ $("searchablePdf").onclick=async()=>{
   const btn=$("searchablePdf");btn.disabled=true;
   try{
     toast("جارٍ تجهيز نسخة PDF مع التعديلات الحالية…");
-    const source=await buildPdf(selected);
+    const documentIndex=pdfWorkflowDocumentIndex();
+    const source=docs[documentIndex].bytes;
     await ensurePdfWorkflowSession(base,source);
     const form=new FormData();
     form.append("expected_revision",String(pdfObjectWorkflow.revision));
@@ -3690,6 +3691,7 @@ $("searchablePdf").onclick=async()=>{
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر إنشاء PDF قابل للبحث.")}
     pdfObjectWorkflow.revision=Number(response.headers.get("X-Workflow-Revision")||pdfObjectWorkflow.revision);
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-searchable.pdf",output);
     await refreshPdfWorkflowState(base);
     toast("أُضيفت طبقة OCR إلى نسخة الملف المشتركة ويمكن التراجع عنها من سجل الجلسة.");
@@ -3712,7 +3714,7 @@ $("secureRedactPdf").onclick=async()=>{
       else if(rotation===180)rect=[1-right,1-bottom,1-left,1-top];
       else if(rotation===270)rect=[1-bottom,left,1-top,right];
       else rect=[left,top,right,bottom];
-      regions.push({page:index+1,rect});
+      regions.push({page:pg.i,rect});
     });
   });
   if(!regions.length)return toast("ارسم مستطيلًا واحدًا على الأقل بأداة «حجب بصري» فوق البيانات المراد إزالتها.");
@@ -3721,7 +3723,8 @@ $("secureRedactPdf").onclick=async()=>{
   const btn=$("secureRedactPdf");btn.disabled=true;
   try{
     toast("جارٍ تجهيز نسخة PDF ومناطق الحجب…");
-    const source=await buildPdf(selected);
+    const documentIndex=pdfWorkflowDocumentIndex();
+    const source=docs[documentIndex].bytes;
     await ensurePdfWorkflowSession(base,source);
     const form=new FormData();
     form.append("expected_revision",String(pdfObjectWorkflow.revision));
@@ -3731,6 +3734,7 @@ $("secureRedactPdf").onclick=async()=>{
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر تطبيق الحجب النهائي.")}
     pdfObjectWorkflow.revision=Number(response.headers.get("X-Workflow-Revision")||pdfObjectWorkflow.revision);
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-redacted.pdf",output);
     await refreshPdfWorkflowState(base);
     toast("اكتمل الحجب النهائي كنسخة مشتركة قابلة للتراجع داخل الجلسة الحالية. احتفظ بنسخة مستقلة قبل المشاركة.");
@@ -4015,6 +4019,7 @@ async function applyPdfWorkflowHistory(action){
   if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر تنفيذ "+action);}
   pdfObjectWorkflow.revision=Number(response.headers.get("X-Workflow-Revision")||pdfObjectWorkflow.revision);
   const output=new Uint8Array(await response.arrayBuffer());
+  await adoptPdfWorkflowPdfBytes(output);
   await saveFile(safeName()+"-workflow-"+action+".pdf",output,"application/pdf");
   await inspectPdfObjects(true);
 }
@@ -4062,6 +4067,7 @@ async function deletePdfVectorObject(item){
     const response=await submitPdfObjectWorkflowEdit(base,form);
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر حذف الرسم.")}
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-vector-edited.pdf",output,"application/pdf");
     await inspectPdfObjects(true);
     await refreshPdfWorkflowState(base);
@@ -4081,6 +4087,7 @@ async function deletePdfTextObject(item){
     const response=await submitPdfObjectWorkflowEdit(base,form);
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر حذف النص.")}
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-text-edited.pdf",output,"application/pdf");
     await inspectPdfObjects(true);
     toast(editAssistSuccessMessage(response,"أُنشئت نسخة جديدة بعد حذف مقطع النص المحدد."));
@@ -4101,6 +4108,7 @@ async function replacePdfTextObject(item){
     const response=await submitPdfObjectWorkflowEdit(base,form);
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر استبدال النص.")}
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-text-replaced.pdf",output,"application/pdf");
     await inspectPdfObjects(true);
     toast(editAssistSuccessMessage(response,"أُنشئت نسخة جديدة بالنص البديل."));
@@ -4122,6 +4130,7 @@ async function replacePdfArabicTextObject(item){
     const response=await submitPdfObjectWorkflowEdit(base,form);
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر استبدال النص العربي.")}
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-arabic-text-replaced.pdf",output,"application/pdf");
     await inspectPdfObjects(true);
     toast(editAssistSuccessMessage(response,"أُنشئت نسخة جديدة بالنص العربي البديل."));
@@ -4150,6 +4159,7 @@ async function movePdfVectorObject(item){
     const response=await submitPdfObjectWorkflowEdit(base,form);
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر نقل الرسم.")}
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-vector-moved.pdf",output,"application/pdf");
     await inspectPdfObjects(true);
     toast(editAssistSuccessMessage(response,"أُنشئت نسخة جديدة بموضع الرسم المحدّث."));
@@ -4174,6 +4184,7 @@ async function restylePdfVectorObject(item){
     const response=await submitPdfObjectWorkflowEdit(base,form);
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر تعديل تنسيق الرسم.")}
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-vector-styled.pdf",output,"application/pdf");
     await inspectPdfObjects(true);
     toast(editAssistSuccessMessage(response,"أُنشئت نسخة جديدة بتنسيق الرسم المحدّث."));
@@ -4196,6 +4207,7 @@ async function scalePdfVectorObject(item){
     const response=await submitPdfObjectWorkflowEdit(base,form);
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر تغيير حجم الرسم.")}
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-vector-resized.pdf",output,"application/pdf");
     await inspectPdfObjects(true);
     toast(editAssistSuccessMessage(response,"أُنشئت نسخة جديدة بحجم الرسم المحدّث."));
@@ -4219,6 +4231,7 @@ async function recolorPdfVectorObject(item){
     const response=await submitPdfObjectWorkflowEdit(base,form);
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر تغيير لون الرسم.")}
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-vector-recolored.pdf",output,"application/pdf");
     await inspectPdfObjects(true);
     toast(editAssistSuccessMessage(response,"أُنشئت نسخة جديدة بلون الرسم المحدّث."));
@@ -4334,11 +4347,11 @@ async function analyzePdfImages(reuseSession=false){
   const button=$("pdfImageAnalyze");button.disabled=true;
   $("pdfImageManager").style.display="flex";$("pdfImageStatus").textContent="جارٍ تحليل الصور…";$("pdfImageList").replaceChildren();pdfImageItems=[];
   try{
-    const selected=pages.filter(p=>p.sel);
+    const documentIndex=pdfWorkflowDocumentIndex();
     let bytes;
     if(pdfObjectWorkflow)bytes=await getPdfWorkflowBytes(base);
     else{
-      bytes=await buildPdf(selected.length?selected:pages);
+      bytes=docs[documentIndex].bytes;
       await ensurePdfWorkflowSession(base,bytes);
     }
     const form=new FormData();
@@ -4388,6 +4401,7 @@ $("pdfImageApply").onclick=async()=>{
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر تعديل الصور.");}
     pdfObjectWorkflow.revision=Number(response.headers.get("X-Workflow-Revision")||pdfObjectWorkflow.revision);
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-images-edited.pdf",output,"application/pdf");
     $("pdfImageStatus").textContent="تم حفظ تعديل الصور في جلسة الملف المشتركة؛ يمكنك متابعة تحرير العناصر الأخرى على النسخة نفسها.";
     await analyzePdfImages(true);
