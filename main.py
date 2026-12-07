@@ -39,7 +39,7 @@ from searchable_pdf import add_searchable_text_layer
 from redaction import redact_pdf_bytes
 from document_export import create_docx, create_xlsx
 from pdf_security import unlock_pdf_bytes
-from pdf_to_docx import convert_pdf_to_docx, analyze_pdf_docx_quality, create_ocr_docx, extract_pdf_image_regions, count_pdf_image_placements, count_pdf_image_resources
+from pdf_to_docx import convert_pdf_to_docx, analyze_pdf_docx_quality, create_ocr_docx, extract_pdf_image_regions, extract_pdf_vector_artwork, count_pdf_image_placements, count_pdf_image_resources
 from pdf_image_tools import list_pdf_images, edit_pdf_images, inspect_pdf_objects, edit_pdf_vector_objects, delete_isolated_pdf_text, replace_isolated_latin_pdf_text, replace_isolated_arabic_pdf_text, recolor_isolated_pdf_vector, scale_isolated_pdf_vector, restyle_isolated_pdf_vector, move_isolated_pdf_vector
 from request_limits import SlidingWindowRateLimiter, validate_pixel_dimensions, RequestBodyLimitMiddleware
 from deployment_config import validate_cors_origins
@@ -402,6 +402,7 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
                 hybrid_pages = []
                 hybrid_ok = True
                 hybrid_total_image_bytes = 0
+                hybrid_total_vector_bytes = 0
                 for index in range(source.page_count):
                     page = source.load_page(index)
                     result = _native_pdf_page_result(page, scale)
@@ -409,6 +410,17 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
                         hybrid_ok = False
                         break
                     reasons = _native_pdf_page_simple_rejection_reasons(page, result)
+                    vector_report = extract_pdf_vector_artwork(
+                        page, scale, hybrid_total_vector_bytes
+                    )
+                    if not vector_report["complete"] or vector_report["skipped_count"]:
+                        hybrid_ok = False
+                        break
+                    hybrid_total_vector_bytes = vector_report["total_bytes"]
+                    # Vector paths are included only after a complete, transparent
+                    # overlay has been generated. Unknown path operators, clipping,
+                    # or unsupported compositing still reject the hybrid route.
+                    reasons = [reason for reason in reasons if reason != "vector_drawings"]
                     if any(reason not in {"detected_tables", "embedded_images"} for reason in reasons):
                         hybrid_ok = False
                         break
@@ -458,6 +470,8 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
                         "lines": _merge_native_pdf_lines(result.get("lines") or []),
                         "tables": result.get("tables") or [],
                         "images": image_report["images"],
+                        "vector_artwork": vector_report["data"],
+                        "positioned_images": True,
                     })
                 if hybrid_ok and len(hybrid_pages) == source.page_count:
                     source.close()
