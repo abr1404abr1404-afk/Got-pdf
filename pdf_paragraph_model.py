@@ -65,9 +65,15 @@ def _same_line(a: DocumentObject, b: DocumentObject, tolerance: float) -> bool:
     if abs(da[0] - db[0]) > 0.08 or abs(da[1] - db[1]) > 0.08:
         return False
     overlap = max(0.0, min(a.bounds.y1, b.bounds.y1) - max(a.bounds.y0, b.bounds.y0))
-    return overlap >= min(a.bounds.height, b.bounds.height) * 0.35 or (
-        abs((a.bounds.y0 + a.bounds.y1) / 2 - (b.bounds.y0 + b.bounds.y1) / 2) <= tolerance
+    horizontal_gap = max(
+        0.0, max(a.bounds.x0, b.bounds.x0) - min(a.bounds.x1, b.bounds.x1)
     )
+    max_horizontal_gap = max(8.0, min(a.bounds.height, b.bounds.height) * 1.5)
+    same_baseline = (
+        overlap >= min(a.bounds.height, b.bounds.height) * 0.35
+        or abs((a.bounds.y0 + a.bounds.y1) / 2 - (b.bounds.y0 + b.bounds.y1) / 2) <= tolerance
+    )
+    return same_baseline and horizontal_gap <= max_horizontal_gap
 
 
 def _make_line(page_id: str, spans: list[DocumentObject]) -> TextLine:
