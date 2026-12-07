@@ -137,6 +137,16 @@ test("preview requires consent and then renders only the returned user overlay",
     );
     assert.deepEqual(requests, { inspect: 1, preview: 1 });
     assert.equal(await page.locator("#preview").evaluate(canvas => canvas.width > 0), true);
+
+    const secondPreview = page.waitForResponse(response =>
+      response.url().endsWith("/api/pdf/document/overlay-preview")
+    );
+    await page.locator("#preview-button").click();
+    await secondPreview;
+    await page.waitForFunction(() =>
+      document.querySelector("#status").textContent.includes("اكتملت المعاينة")
+    );
+    assert.deepEqual(requests, { inspect: 1, preview: 2 });
   } finally {
     await page.close();
   }
