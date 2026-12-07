@@ -365,7 +365,7 @@ try {
     'id="pdf-source"', 'id="text-editor-app"', 'id="save"',
     'import { openFile, engineReady, setOnSaved } from "./vendor/bentopdf-editcore/editcore/app.js";',
     'await engineReady', 'await openFile(file, null, knownBytes)', '/commit-client',
-    'workflow-consent', 'هذا هو مسار التحرير الفعلي',
+    'workflow-consent', 'يحرر PDFium النصوص الأصلية محلياً',
     'دعم العربية وRTL قيد التحقق'
   ]) {
     if (!nativeEditor.includes(feature)) failures.push("Native PDF text editor entry is incomplete: " + feature);
