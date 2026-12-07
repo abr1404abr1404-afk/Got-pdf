@@ -203,6 +203,38 @@ class PdfImageToolsTests(unittest.TestCase):
         with pymupdf.open(stream=source, filetype="pdf") as original:
             self.assertIn("OldLabel", original[0].get_text())
 
+    def test_latin_replacement_preserves_duplicate_neighbor_span(self):
+        doc = pymupdf.open()
+        page = doc.new_page(width=420, height=220)
+        page.insert_text((30, 55), "OldLabel", fontsize=12)
+        page.insert_text((30, 120), "OldLabel", fontsize=12)
+        page.insert_text((250, 185), "KeepMe", fontsize=12)
+        source = doc.tobytes()
+        doc.close()
+
+        source_objects = [
+            item for item in inspect_pdf_objects(source)["objects"]
+            if item["type"] == "text"
+        ]
+        targets = [item for item in source_objects if item["text"] == "OldLabel"]
+        self.assertEqual(len(targets), 2)
+        target = targets[0]
+        output = replace_isolated_latin_pdf_text(source, {
+            "action": "replace", "page": target["page"],
+            "object_id": target["id"], "text_hash": target["text_hash"],
+            "rect": target["rect"], "replacement": "NewTag",
+        })
+
+        output_text = [
+            item["text"] for item in inspect_pdf_objects(output)["objects"]
+            if item["type"] == "text"
+        ]
+        self.assertEqual(output_text.count("OldLabel"), 1)
+        self.assertEqual(output_text.count("NewTag"), 1)
+        self.assertEqual(output_text.count("KeepMe"), 1)
+        with pymupdf.open(stream=source, filetype="pdf") as original:
+            self.assertEqual(original[0].get_text("text").count("OldLabel"), 2)
+
     def test_replace_latin_text_rejects_arabic(self):
         doc = pymupdf.open()
         page = doc.new_page()
