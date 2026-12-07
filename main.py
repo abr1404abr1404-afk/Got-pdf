@@ -2618,6 +2618,173 @@ async def pdf_objects_inspect(request: Request, file: UploadFile = File(...)):
         raise HTTPException(400, str(exc)) from exc
 
 
+
+@app.post("/api/pdf/edit-assist")
+async def pdf_edit_assist(
+    request: Request,
+    file: UploadFile = File(...),
+    operations: str = Form("[]"),
+    language: str = Form("ara+eng"),
+    dpi: int = Form(OCR_DPI, ge=120, le=288),
+):
+    """Run supported source edits on one PDF, then add OCR text only to image-only pages."""
+    _guard_expensive_request(request, "pdf-edit-assist", client_limit=3, global_limit=8)
+    data = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
+    _check_size(data)
+    if not data.startswith(b"%PDF-"):
+        raise HTTPException(415, "الملف المرفوع ليس PDF صالحًا.")
+    if len(operations.encode("utf-8")) > 64 * 1024:
+        raise HTTPException(413, "قائمة التعديلات تتجاوز الحد المسموح.")
+    try:
+        requested = json.loads(operations)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(400, "قائمة التعديلات ليست JSON صالحًا.") from exc
+    if not isinstance(requested, list) or len(requested) > 20 or any(not isinstance(item, dict) for item in requested):
+        raise HTTPException(400, "أرسل قائمة من صفر إلى 20 عملية تعديل صالحة.")
+    allowed_actions = {"delete", "replace", "replace_ar", "recolor", "scale", "restyle", "move", "delete_vector"}
+    if any(item.get("action") not in allowed_actions for item in requested):
+        raise HTTPException(422, "توجد عملية تعديل غير مدعومة في القائمة.")
+    if language not in {"ara", "eng", "ara+eng", "eng+ara"}:
+        raise HTTPException(422, "لغة OCR غير مدعومة.")
+
+    report = {
+        "workflow": "single_pdf_native_edit_then_ocr_recovery",
+        "native_edits": [],
+        "ocr_pages": [],
+        "skipped_pages": [],
+        "warnings": [],
+        "source_preserved": True,
+    }
+    working = data
+    edit_functions = {
+        "delete": delete_isolated_pdf_text,
+        "replace": replace_isolated_latin_pdf_text,
+        "replace_ar": replace_isolated_arabic_pdf_text,
+        "recolor": recolor_isolated_pdf_vector,
+        "scale": scale_isolated_pdf_vector,
+        "restyle": restyle_isolated_pdf_vector,
+        "move": move_isolated_pdf_vector,
+    }
+    for index, operation in enumerate(requested, start=1):
+        action = operation.get("action")
+        try:
+            if action == "delete_vector":
+                working = await _run_cpu(edit_pdf_vector_objects, working, [operation])
+            else:
+                working = await _run_cpu(edit_functions[action], working, operation)
+            report["native_edits"].append({"index": index, "action": action, "status": "applied"})
+        except (ValueError, TypeError, KeyError, RuntimeError) as exc:
+            report["native_edits"].append({
+                "index": index, "action": action, "status": "not_applied",
+                "reason": str(exc)[:240],
+            })
+            report["warnings"].append(
+                f"تعذّر تطبيق التعديل {index} على النص/العنصر الأصلي؛ لم يُستبدل بصمت بطبقة صورة."
+            )
+
+    try:
+        document = pymupdf.open(stream=working, filetype="pdf")
+    except Exception as exc:
+        raise HTTPException(415, "تعذّر فتح نسخة PDF الناتجة عن التعديلات.") from exc
+    ocr_pages = []
+    total_pixels = 0
+    scale = dpi / 72.0
+    try:
+        if document.needs_pass:
+            raise HTTPException(415, "ملف PDF محمي بكلمة مرور؛ افتحه أولًا.")
+        if not 1 <= document.page_count <= MAX_PDF_PAGES:
+            raise HTTPException(413, f"عدد الصفحات يجب أن يكون بين 1 و{MAX_PDF_PAGES}.")
+        for page_index in range(document.page_count):
+            page = document.load_page(page_index)
+            native_text = page.get_text("text").strip()
+            if native_text:
+                report["skipped_pages"].append({
+                    "page": page_index + 1,
+                    "reason": "native_text_present",
+                })
+                continue
+            width = max(1, math.ceil(page.rect.width * scale))
+            height = max(1, math.ceil(page.rect.height * scale))
+            pixels = validate_pixel_dimensions(width, height, MAX_RENDERED_PIXELS)
+            total_pixels += pixels
+            if total_pixels > MAX_DOCUMENT_RENDERED_PIXELS:
+                raise HTTPException(413, "إجمالي دقة صفحات OCR يتجاوز الحد الآمن.")
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+            image = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
+            if pix.n == 4:
+                image = cv2.cvtColor(image, cv2.COLOR_RGBA2BGR)
+            else:
+                image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+            try:
+                result = await _run_ocr(_hybrid, image, language)
+                lines = []
+                for line in result.get("lines", [])[:20000]:
+                    box = line.get("bbox")
+                    text = str(line.get("text") or "").strip()
+                    if not text or not isinstance(box, (list, tuple)) or len(box) != 4:
+                        continue
+                    lines.append({
+                        "text": text,
+                        "bbox": [float(value) / scale for value in box],
+                    })
+                if lines:
+                    ocr_pages.append({"page": page_index + 1, "lines": lines})
+                    report["ocr_pages"].append({
+                        "page": page_index + 1,
+                        "line_count": len(lines),
+                        "engine": result.get("engine"),
+                        "quality": result.get("quality_assessment"),
+                        "engines": result.get("engines"),
+                        "requires_review": True,
+                    })
+                else:
+                    report["ocr_pages"].append({
+                        "page": page_index + 1,
+                        "line_count": 0,
+                        "status": "no_text_recognized",
+                        "requires_review": True,
+                    })
+            except (ValueError, RuntimeError, cv2.error) as exc:
+                report["ocr_pages"].append({
+                    "page": page_index + 1,
+                    "status": "ocr_failed",
+                    "reason": str(exc)[:240],
+                    "requires_review": True,
+                })
+                report["warnings"].append(f"تعذّر تحليل الصفحة {page_index + 1}؛ بقيت الصفحة الأصلية محفوظة.")
+    finally:
+        document.close()
+
+    if ocr_pages:
+        try:
+            working = await _run_cpu(add_searchable_text_layer, working, {"pages": ocr_pages})
+            report["ocr_text_layer"] = "added_to_same_pdf"
+        except ValueError as exc:
+            report["ocr_text_layer"] = "not_added"
+            report["warnings"].append(
+                "تم تحليل الصفحات، لكن تعذّر إدراج طبقة OCR في PDF: " + str(exc)[:200]
+            )
+    else:
+        report["ocr_text_layer"] = "not_needed"
+
+    report["source_preserved"] = False
+    report["output_bytes"] = len(working)
+    import base64
+    report_header = base64.urlsafe_b64encode(
+        json.dumps(report, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ).decode("ascii")
+    return Response(
+        content=working,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": 'attachment; filename="alfalqi-assisted-edit.pdf"',
+            "X-Edit-Assist-Report": report_header,
+            "X-Edit-Assist-Native-Edits": str(sum(1 for row in report["native_edits"] if row["status"] == "applied")),
+            "X-Edit-Assist-OCR-Pages": str(len(report["ocr_pages"])),
+        },
+    )
+
+
 @app.post("/api/pdf/objects/edit")
 async def pdf_objects_edit(request: Request, file: UploadFile = File(...), operations: str = Form(...)):
     """Apply validated isolated PDF text/vector edits and return a new copy."""
