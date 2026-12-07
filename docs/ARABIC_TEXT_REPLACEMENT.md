@@ -1,27 +1,31 @@
-# Arabic PDF Text Replacement — Validation Gate
+# Arabic PDF Text Editing — Validation Gate
 
 ## Current status
 
-Arabic text replacement is intentionally not enabled. The existing editor continues to support only isolated, horizontal Latin text spans when the original font and replacement width can be validated.
+The native EditCore/PDFium editor is available again as an experimental client-side editor for existing PDF paragraphs. It can open source PDFs, expose eligible paragraphs for editing, and export modified PDF bytes. This is genuine source-content editing, not an overlay.
 
-## Technical investigation
+Arabic and RTL support are the product's primary acceptance target. It must not be described as broadly verified until the browser round-trip suite passes and the wider Arabic regression matrix is complete. Scanned pages, unsupported encodings, unsupported font programs, and non-editable PDF structures can still remain read-only.
 
-PyMuPDF's `Page.insert_htmlbox()` uses its Story layout engine and HarfBuzz for complex-script shaping, including right-to-left languages. An isolated rendering experiment in the current development environment displayed Arabic text with connected glyphs and correct RTL visual order when the HTML paragraph explicitly used `dir="rtl"`.
+The separate Alfalqi-owned PyMuPDF text-replacement path remains disabled for Arabic. Its earlier visual-shaping experiment produced unreliable Unicode extraction for some ligatures and must not be used as a substitute for native source-text editing.
 
-However, extracting the inserted text from the resulting PDF did not preserve the original Unicode sequence reliably: Arabic glyphs were returned as presentation forms and at least one ligature was mapped to an unrelated character. A direct text search for the original Arabic phrase also failed. A visually correct but non-searchable or incorrectly mapped replacement is not acceptable for this product.
+## Required browser round-trip
 
-## Release criteria
+The CI browser test generates a searchable Arabic PDF with an embedded Noto Naskh Arabic font, opens it in the real PDFium/WASM engine, edits an existing source paragraph, exports the PDF, reopens it, and verifies that the edited Arabic survives both model reconstruction and text extraction/search.
 
-Arabic replacement must remain disabled until automated tests demonstrate all of the following:
+This is the first acceptance fixture, not proof of support for every Arabic PDF. The fixture must stay in CI.
 
-1. Correct visual joining and shaping for Arabic letters, including beginning, middle, end, and isolated forms.
+## Full Arabic release criteria
+
+1. Correct visual joining and shaping for beginning, middle, end, and isolated letter forms.
 2. Correct RTL paragraph order and mixed Arabic/Latin/numeral ordering.
-3. Correct Unicode text extraction and PDF text search after saving and reopening the output.
-4. Preservation of neighboring text, images, vector objects, annotations, and the source PDF.
-5. No clipping: if replacement does not fit the original region at the agreed font size, reject it rather than silently shrink or overflow.
-6. A supported Arabic font is embedded in the output and its license is reviewed.
-7. Regression coverage for diacritics, punctuation, Arabic-Indic digits, Latin digits, and common ligatures.
+3. Correct Unicode extraction and PDF text search after saving and reopening.
+4. Correct handling of diacritics, punctuation, Arabic-Indic digits, Latin digits, and common ligatures.
+5. Preservation of neighboring text, images, vector objects, annotations, links, and page geometry.
+6. A supported Arabic font is embedded when substitution is required, and its license is reviewed.
+7. No clipping or silent overflow; reject unsafe edits instead of silently changing size or layout.
+8. Regression coverage for multiple Arabic font families, subsets, encodings, rotations, and mixed-direction paragraphs.
+9. The original input bytes remain unchanged; export creates a separate output file.
 
 ## Safe current behavior
 
-The editor must continue to reject Arabic replacement rather than silently use a Latin-only insertion method. Users can still add Arabic as a separate overlay through the existing text annotation workflow, but that is not a replacement of the underlying PDF text.
+Only paragraphs that the engine marks editable may be changed. Unsupported or ambiguous content must remain untouched. Users should retain the original PDF until the exported document has been reopened and checked. The editor remains client-side; PDFs are not sent to the Alfalqi API by this workflow.
