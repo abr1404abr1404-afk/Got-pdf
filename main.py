@@ -2838,6 +2838,8 @@ async def open_pdf_workflow_session(request: Request, file: UploadFile = File(..
         session = _pdf_workflow_sessions.create(raw)
     except HTTPException:
         raise
+    except OverflowError as exc:
+        raise HTTPException(503, str(exc)) from exc
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(400, "تعذّر إنشاء جلسة تحرير لهذا الملف.") from exc
     return {**session.snapshot(), "page_count": page_count}
