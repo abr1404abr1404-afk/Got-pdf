@@ -40,6 +40,29 @@ class OcrDocxPageGeometryTests(unittest.TestCase):
             ["الصفحة الأولى", "الصفحة الثانية"],
         )
 
+    def test_interstitial_spanning_layout_uses_reading_order_fallback(self):
+        page = {
+            "page_width_pt": 595.28,
+            "page_height_pt": 841.89,
+            "image_width": 1190,
+            "image_height": 1684,
+            "direction": "rtl",
+            "column_layout": True,
+            "layout": {"column_count": 2, "interstitial_spanning": True},
+            "lines": [
+                {"text": "يسار أعلى", "bbox": [40, 70, 300, 90], "column": 2, "reading_order": 4},
+                {"text": "يمين أعلى", "bbox": [700, 70, 1100, 90], "column": 1, "reading_order": 2},
+                {"text": "عنوان عريض", "bbox": [40, 130, 1100, 160], "column": 0, "reading_order": 5},
+                {"text": "يسار أسفل", "bbox": [40, 190, 300, 210], "column": 2, "reading_order": 7},
+                {"text": "يمين أسفل", "bbox": [700, 190, 1100, 210], "column": 1, "reading_order": 6},
+            ],
+        }
+        document = Document(io.BytesIO(create_ocr_docx([page])))
+        paragraphs = [p.text for p in document.paragraphs if p.text.strip()]
+        self.assertEqual(paragraphs, [
+            "يمين أعلى", "يسار أعلى", "عنوان عريض", "يمين أسفل", "يسار أسفل"
+        ])
+
     def test_explicit_column_reading_order_is_preserved_in_word(self):
         page = {
             "page_width_pt": 595.28,
