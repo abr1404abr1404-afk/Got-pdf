@@ -203,8 +203,12 @@ def parse_tounicode_cmap(data: bytes | bytearray | memoryview) -> dict[str, Any]
                     else:
                         destination = take_hex()
                         _decode_unicode(destination)
+                        destination_value = int.from_bytes(destination, "big")
+                        destination_limit = (1 << (8 * len(destination))) - 1
+                        if destination_value + span - 1 > destination_limit:
+                            raise CMapSyntaxError("bfrange destination increment overflows its UTF-16BE string")
                         for offset in range(span):
-                            value = (int.from_bytes(destination, "big") + offset)
+                            value = destination_value + offset
                             encoded = value.to_bytes(len(destination), "big")
                             text = _decode_unicode(encoded)
                             add_mapping((low + offset).to_bytes(len(first), "big"), text)
@@ -226,8 +230,22 @@ def parse_tounicode_cmap(data: bytes | bytearray | memoryview) -> dict[str, Any]
         raise CMapSyntaxError("CMap has no codespace ranges")
     for i, (low_a, high_a) in enumerate(code_spaces):
         for low_b, high_b in code_spaces[i + 1:]:
-            if len(low_a) == len(low_b) and not (high_a < low_b or high_b < low_a):
-                raise CMapSyntaxError("overlapping codespace ranges")
+            if len(low_a) == len(low_b):
+                overlaps = not (high_a < low_b or high_b < low_a)
+            else:
+                short_low, short_high, long_low, long_high = (
+                    (low_a, high_a, low_b, high_b)
+                    if len(low_a) < len(low_b)
+                    else (low_b, high_b, low_a, high_a)
+                )
+                suffix_bits = 8 * (len(long_low) - len(short_low))
+                long_prefix_low = int.from_bytes(long_low, "big") >> suffix_bits
+                long_prefix_high = int.from_bytes(long_high, "big") >> suffix_bits
+                short_start = int.from_bytes(short_low, "big")
+                short_end = int.from_bytes(short_high, "big")
+                overlaps = not (long_prefix_high < short_start or short_end < long_prefix_low)
+            if overlaps:
+                raise CMapSyntaxError("overlapping or prefix-ambiguous codespace ranges")
     for code in mappings:
         if not any(len(code) == len(low) and low <= code <= high
                    for low, high in code_spaces):
