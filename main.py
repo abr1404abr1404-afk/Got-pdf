@@ -2735,6 +2735,7 @@ async def pdf_edit_assist(
                 result = await _run_ocr(_hybrid, image, language)
                 lines = []
                 style_regions = 0
+                style_attempts = 0
                 handwriting_candidates = 0
                 decorative_candidates = 0
                 style_candidate_samples = []
@@ -2744,7 +2745,8 @@ async def pdf_edit_assist(
                     if not text or not isinstance(box, (list, tuple)) or len(box) != 4:
                         continue
                     style = None
-                    if style_regions < 500:
+                    if style_attempts < 500:
+                        style_attempts += 1
                         try:
                             style = analyze_text_style(image, box, text)
                             style_regions += 1
