@@ -106,6 +106,7 @@ jobs:
             tests/e2e/artifacts/infographic-after-edit.png
             button-audit-results.json
             tests/e2e/artifacts/real-pdf-to-docx-results.json
+            tests/e2e/fixtures/independent-arabic-pdf-metadata.json
             tests/e2e/artifacts/*.docx
             tests/e2e/artifacts/overlay-rotation-*
             /tmp/got-pdf-http.log
