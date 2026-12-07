@@ -2757,9 +2757,9 @@ async def pdf_edit_assist(
                         is_decorative = style.get("style_classification") == "decorative_or_irregular"
                         handwriting_candidates += int(is_handwriting)
                         decorative_candidates += int(is_decorative)
-                        if (is_handwriting or is_decorative) and len(style_candidate_samples) < 3:
+                        if (is_handwriting or is_decorative) and len(style_candidate_samples) < 2:
                             style_candidate_samples.append({
-                                "text": text[:64],
+                                "text": text[:48],
                                 "bbox_pixels": [round(float(value), 1) for value in box],
                                 "classification": style.get("style_classification"),
                                 "handwriting_candidate": is_handwriting,
