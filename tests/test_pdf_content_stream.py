@@ -177,6 +177,58 @@ class PdfContentStreamAnalyzerTests(unittest.TestCase):
             analyze_pdf_content_stream(b" " * (8 * 1024 * 1024 + 1))
 
 
+
+    def test_tracks_active_font_and_reports_tounicode_coverage(self):
+        from pdf_content_stream import _trace_tounicode_coverage
+
+        content = b"BT /F1 10 Tf <4142> Tj ET"
+        analysis = analyze_pdf_content_stream(content)
+        showing = analysis["text_operations"][-1]
+        self.assertEqual(showing["font_resource_name"], "F1")
+        fonts = [{
+            "resource_name": "F1",
+            "to_unicode_summary": {
+                "codespace_ranges": [{"low": "00", "high": "FF"}]
+            },
+            "_to_unicode_mappings": {"41": "A"},
+        }]
+        coverage = _trace_tounicode_coverage(content, analysis, fonts)
+        self.assertEqual(coverage["text_showing_operation_count"], 1)
+        self.assertEqual(coverage["operations_without_validated_font_map"], 0)
+        self.assertEqual(coverage["fonts"][0]["distinct_source_code_count"], 2)
+        self.assertEqual(coverage["fonts"][0]["mapped_source_code_count"], 1)
+        self.assertEqual(coverage["fonts"][0]["missing_source_code_count"], 1)
+        self.assertFalse(coverage["glyph_mapping_decoded"])
+
+    def test_decodes_pdf_string_escapes_without_unicode_guessing(self):
+        from pdf_content_stream import _decode_pdf_string_token
+
+        self.assertEqual(
+            _decode_pdf_string_token(b"(A\\050B\\051\\101\\nC)"),
+            b"A(B)A\nC",
+        )
+        self.assertEqual(_decode_pdf_string_token(b"<41 4>"), b"A@")
+
+    def test_segments_variable_length_codespaces_and_counts_unknown_bytes(self):
+        from pdf_content_stream import _segment_tounicode_codes
+
+        spaces = [
+            {"low": "00", "high": "7F"},
+            {"low": "8100", "high": "81FF"},
+        ]
+        codes, unknown = _segment_tounicode_codes(b"A\x81\x01\x80", spaces)
+        self.assertEqual(codes, [b"A", b"\x81\x01"])
+        self.assertEqual(unknown, 1)
+
+    def test_q_and_Q_invalidate_font_attribution_until_next_tf(self):
+        content = b"BT /F1 10 Tf (a) Tj q (b) Tj Q (c) Tj /F1 10 Tf (d) Tj ET"
+        report = analyze_pdf_content_stream(content)
+        showing = [op for op in report["text_operations"] if op["operator"] == "Tj"]
+        self.assertEqual(
+            [op["font_resource_name"] for op in showing],
+            ["F1", None, None, "F1"],
+        )
+
     def test_page_font_inventory_validates_indirect_tounicode_stream(self):
         from unittest.mock import Mock
 
