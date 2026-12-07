@@ -2,13 +2,13 @@
 
 ## Product direction
 
-Alfalqi is **not a BentoPDF fork and does not adopt the BentoPDF application or deployment architecture**. The current feature branch contains an isolated, pinned EditCore snapshot for evaluation, with local modifications and AGPL provenance documented in `THIRD_PARTY_NOTICES.md`. It is not part of the default viewer path and is not treated as an approved production dependency. We study mature PDF products to identify solved problems and proven approaches, then select independent components or implement Alfalqi-owned modules behind stable interfaces.
+Alfalqi is **not a BentoPDF fork and does not adopt the BentoPDF application or deployment architecture**. The isolated, pinned EditCore snapshot is used by the experimental native PDF text editor, with local modifications and AGPL provenance documented in `THIRD_PARTY_NOTICES.md`. It is not the application's general viewer or deployment architecture. The native editor is an experimental backend for genuine imported-paragraph edits; Arabic/RTL support is gated by real save/reopen/search tests. We study mature PDF products to identify solved problems and proven approaches, then select independent components or implement Alfalqi-owned modules behind stable interfaces.
 
 The goal is not to reproduce another application's interface. The goal is a stronger Arabic-first PDF workspace with a maintainable, replaceable engine stack.
 
 ## What we learn from other products
 
-BentoPDF's public releases demonstrate useful product capabilities worth evaluating: direct text editing, object manipulation, page cut/copy/paste/replace, large-document workflows, OCR with layout/table/reading-order output, compression, and archival/conformance tools. These are capability references, not code or runtime dependencies.
+BentoPDF's public releases demonstrate useful product capabilities worth evaluating: direct text editing, object manipulation, page cut/copy/paste/replace, large-document workflows, OCR with layout/table/reading-order output, compression, and archival/conformance tools. These are capability references; the isolated EditCore snapshot is the explicitly documented exception used by the experimental native editor, not a wholesale BentoPDF adoption.
 
 ## Recommended independent architecture
 
