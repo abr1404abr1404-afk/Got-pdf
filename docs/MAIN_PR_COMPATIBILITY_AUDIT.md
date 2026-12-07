@@ -22,7 +22,8 @@ This is a source and Git-history compatibility audit, not a production deploymen
 | Existing FastAPI service | 21 routes | All 21 retained, plus 4 new routes | No route removals observed |
 | PDF document inspection | Existing object/image inspection APIs | Adds `POST /api/pdf/document/inspect` | Additive endpoint; read-only snapshot |
 | Cross-engine reconciliation | No canonical PDF.js/PyMuPDF reconciliation endpoint | Adds `POST /api/pdf/document/reconcile` | Additive endpoint; validates source binding and snapshot |
-| Operation planning | No multi-engine planner endpoint | Adds `POST /api/pdf/operations/plan` | Additive, read-only plan; not a PDF writer |\n| Overlay preview | No canonical overlay-preview endpoint | Adds `POST /api/pdf/document/overlay-preview` | Applies a bounded transaction in memory and returns renderer-neutral draw commands; does not write PDF bytes |
+| Operation planning | No multi-engine planner endpoint | Adds `POST /api/pdf/operations/plan` | Additive, read-only plan; not a PDF writer |
+| Overlay preview | No canonical overlay-preview endpoint | Adds `POST /api/pdf/document/overlay-preview` | Applies a bounded transaction in memory and returns renderer-neutral draw commands; does not write PDF bytes |
 | Browser editor | Existing editing, annotation, forms, OCR and export workflows | Adds explicit “فحص المحركات” action | Existing workflows retained in inspected diff; new action requires explicit consent before upload |
 | User-added object operations | Existing overlay editing/export | Adds canonical transaction/model layer for add/move/resize/rotate/delete | Model transactions do not themselves write PDF bytes |
 | Imported PDF objects | Existing isolated object editing paths | New canonical model keeps imported objects read-only | Avoids claiming general native paragraph editing |
