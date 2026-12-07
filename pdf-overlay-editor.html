@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0f766e">
 <title>معاينة عناصر PDF المضافة — الفلقي</title>
-<link rel="stylesheet" href="./style.css">
 <style>
 :root{color-scheme:dark;font-family:system-ui,"IBM Plex Sans Arabic",Arial,sans-serif;background:#111827;color:#f3f4f6}
 *{box-sizing:border-box}body{margin:0;background:#111827;min-height:100vh}
@@ -78,7 +77,6 @@ small{color:#9ca3af}
   let pdfDocument = null;
   let currentViewport = null;
   let currentPage = null;
-  let latestPlan = null;
 
   if (window.pdfjsLib?.GlobalWorkerOptions) {
     pdfjsLib.GlobalWorkerOptions.workerSrc =
@@ -115,7 +113,6 @@ small{color:#9ca3af}
   fileInput.addEventListener("change", async () => {
     selectedFile = fileInput.files?.[0] || null;
     sourceBytes = null;
-    latestPlan = null;
     button.disabled = true;
     if (!selectedFile) return;
     if (selectedFile.type !== "application/pdf" && !/\.pdf$/i.test(selectedFile.name)) {
@@ -243,7 +240,6 @@ small{color:#9ca3af}
 
   function drawPlan(plan, snapshot) {
     const pageModel = snapshot.pages[0];
-    const crop = pageModel.crop_box || { x0: 0, y0: 0, x1: pageModel.width, y1: pageModel.height };
     const view = currentPage.view;
     const toCanvas = (x, y) => currentViewport.convertToViewportPoint(
       view[0] + x, view[3] - y
@@ -301,7 +297,6 @@ small{color:#9ca3af}
       const plan = await requestPreview(base, transaction, snapshot.pages[0].page_id);
       await renderLocalFirstPage(new Uint8Array(sourceBytes));
       drawPlan(plan, snapshot);
-      latestPlan = plan;
       setStatus("اكتملت المعاينة. العنصر الجديد مرسوم فوق العرض المحلي؛ لم يتغير PDF ولم يُنشأ ملف محفوظ.");
     } catch (error) {
       setStatus(error?.message || "تعذرت معاينة العنصر.", true);
