@@ -160,6 +160,55 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
         with pymupdf.open(stream=undone.content, filetype="pdf") as restored:
             self.assertEqual(len(restored[0].get_images(full=True)), 1)
 
+    async def test_pdfium_export_can_commit_to_same_session_without_changing_page_geometry(self):
+        source_doc = pymupdf.open()
+        source_page = source_doc.new_page(width=320, height=420)
+        source_page.insert_text((25, 55), "Before EditCore")
+        source = source_doc.tobytes()
+        source_doc.close()
+
+        edited_doc = pymupdf.open()
+        edited_page = edited_doc.new_page(width=320, height=420)
+        edited_page.insert_text((25, 55), "After EditCore")
+        edited = edited_doc.tobytes()
+        edited_doc.close()
+
+        opened = await self.client.post(
+            "/api/pdf/workflow/session/open",
+            files={"file": ("source.pdf", source, "application/pdf")},
+        )
+        self.assertEqual(opened.status_code, 200, opened.text[:300])
+        session_id = opened.json()["session_id"]
+
+        committed = await self.client.post(
+            f"/api/pdf/workflow/session/{session_id}/commit-client",
+            data={"expected_revision": "0"},
+            files={"file": ("edited.pdf", edited, "application/pdf")},
+        )
+        self.assertEqual(committed.status_code, 200, committed.text[:300])
+        self.assertEqual(committed.json()["revision"], 1)
+        self.assertEqual(committed.json()["engine"], "bentopdf_editcore_pdfium")
+
+        downloaded = await self.client.get(
+            f"/api/pdf/workflow/session/{session_id}/download"
+        )
+        with pymupdf.open(stream=downloaded.content, filetype="pdf") as result:
+            self.assertIn("After EditCore", result[0].get_text())
+
+        invalid = pymupdf.open()
+        invalid.new_page(width=320, height=420)
+        invalid.new_page(width=320, height=420)
+        invalid_bytes = invalid.tobytes()
+        invalid.close()
+        rejected = await self.client.post(
+            f"/api/pdf/workflow/session/{session_id}/commit-client",
+            data={"expected_revision": "1"},
+            files={"file": ("wrong-pages.pdf", invalid_bytes, "application/pdf")},
+        )
+        self.assertEqual(rejected.status_code, 422)
+        state = await self.client.get(f"/api/pdf/workflow/session/{session_id}")
+        self.assertEqual(state.json()["revision"], 1)
+
     async def test_stale_revision_and_empty_undo_are_rejected(self):
         opened = await self.open_session()
         session_id = opened["session_id"]
