@@ -546,7 +546,7 @@ if full_document_report["status"] != "passed":
 # Validate a second, independent Arabic legal PDF over multiple pages.
 # Keep this diagnostic separate from the Dubai source and report quality warnings
 # without turning a successful DOCX package into a fidelity pass.
-independent_path = ROOT / "fixtures" / "real-saudi-basic-law.pdf"
+independent_path = ROOT / "fixtures" / "real-hail-roads-regulation.pdf"
 if not independent_path.is_file():
     raise SystemExit("Independent Arabic PDF fixture not found")
 independent_source = pymupdf.open(independent_path)
@@ -572,7 +572,7 @@ with TestClient(main.app) as client:
         "/api/convert/pdf-to-docx",
         files={
             "file": (
-                "real-saudi-basic-law-first-pages.pdf",
+                "real-hail-roads-regulation-first-pages.pdf",
                 independent_pdf_bytes,
                 "application/pdf",
             )
@@ -597,8 +597,8 @@ independent_arabic_chars = sum(
 )
 independent_report = {
     "status": "converted",
-    "source": "Saudi Basic Law of Governance (Arabic), independent Refworld-hosted source",
-    "source_url": "https://www.refworld.org/sites/default/files/2025-05/alnzam_alasasy_llhkm.pdf",
+    "source": "Roads and Buildings regulation (Arabic), independent Hail municipal source",
+    "source_url": "https://amanathail.gov.sa/new_portal/assets/regulations/%D9%86%D8%B8%D8%A7%D9%85%20%D8%A7%D9%84%D8%B7%D8%B1%D9%82%20%D9%88%D8%A7%D9%84%D9%85%D8%A8%D8%A7%D9%86%D9%8A.pdf",
     "source_page_count": independent_source_page_count,
     "tested_pages": independent_pages,
     "reference_chars": len(independent_reference),
@@ -613,7 +613,7 @@ independent_report = {
     "quality": independent_quality,
     "render": render_docx_metrics(independent_docx, independent_source[0]),
 }
-(OUT / "real-saudi-basic-law-first-pages.docx").write_bytes(independent_docx)
+(OUT / "real-hail-roads-regulation-first-pages.docx").write_bytes(independent_docx)
 independent_source.close()
 
 report = {
