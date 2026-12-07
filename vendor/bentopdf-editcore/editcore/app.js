@@ -10279,7 +10279,7 @@ function populateArabicFontOptions(select) {
     select.appendChild(group);
   }
   for (const font of ARABIC_FONT_LIBRARY) {
-    if ([...group.options].some((option) => option.value === font.family))
+    if ([...group.querySelectorAll('option')].some((option) => option.value === font.family))
       continue;
     const option = document.createElement('option');
     option.value = font.family;
