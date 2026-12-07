@@ -603,6 +603,44 @@ independent_arabic_chars = sum(
     1 for char in independent_text if "\u0600" <= char <= "\u06ff"
 )
 
+# Diagnose each sampled page before attempting the experimental native-hybrid
+# route. This records which safety gate rejects the route and whether each visible
+# image occurrence can be extracted without violating per-image/document limits.
+independent_hybrid_gate_diagnostics = []
+independent_image_extract_total_bytes = 0
+independent_native_scale = main.OCR_DPI / 72.0
+for page_index in independent_page_indices:
+    sampled_page = independent_source[page_index]
+    page_result = main._native_pdf_page_result(sampled_page, independent_native_scale)
+    rejection_reasons = (
+        main._native_pdf_page_simple_rejection_reasons(sampled_page, page_result)
+        if page_result is not None else ["native_text_unavailable"]
+    )
+    image_placements = main.count_pdf_image_placements(sampled_page)
+    image_report = main.extract_pdf_image_regions(
+        sampled_page, independent_native_scale, independent_image_extract_total_bytes
+    )
+    independent_image_extract_total_bytes = image_report["total_bytes"]
+    independent_hybrid_gate_diagnostics.append({
+        "source_page": page_index + 1,
+        "native_text_available": page_result is not None,
+        "column_count": (
+            (page_result.get("layout") or {}).get("column_count")
+            if page_result is not None else None
+        ),
+        "rejection_reasons": rejection_reasons,
+        "image_placements": image_placements,
+        "image_blocks_detected": image_report["detected_count"],
+        "image_occurrences_exported": image_report["exported_count"],
+        "image_occurrences_skipped": image_report["skipped_count"],
+        "image_bytes_added": image_report["added_bytes"],
+        "image_extraction_complete": (
+            image_placements is not None
+            and image_report["skipped_count"] == 0
+            and image_report["exported_count"] == image_placements
+        ),
+    })
+
 # Run the experimental native-hybrid layout path on the exact same page sample.
 # This is a diagnostic candidate only: the default production route is unchanged.
 independent_hybrid_report = {"status": "not_generated", "production_eligible": False}
@@ -682,6 +720,7 @@ report = {
     "tested_pages": 1,
     "independent_arabic_document": independent_report,
     "independent_native_hybrid_candidate": independent_hybrid_report,
+    "independent_hybrid_gate_diagnostics": independent_hybrid_gate_diagnostics,
     "source_reference_chars": len(reference),
     "native_layout_candidate": native_layout_candidate,
     "native_merged_candidate": native_merged_candidate,
