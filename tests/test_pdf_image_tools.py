@@ -748,7 +748,7 @@ class PdfImageToolsTests(unittest.TestCase):
         source = add_searchable_text_layer(source, {
             "pages": [{
                 "page": 1,
-                "lines": [{"text": "المجلس", "bbox": [350, 55, 520, 90]}],
+                "lines": [{"text": "المجلس", "bbox": [60, 55, 220, 90]}],
             }],
         })
         with pymupdf.open(stream=source, filetype="pdf") as rotated:
