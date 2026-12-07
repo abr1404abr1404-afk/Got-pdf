@@ -22,10 +22,15 @@ not guessed to be Unicode text.
   mistaken for operators.
 - Unterminated strings, malformed arrays/dictionaries, unbalanced `BT`/`ET`,
   invalid operands for known text operators, and excessive input sizes fail closed.
-- The scanner does not resolve page `/Contents` arrays or resource inheritance;
-  callers must provide one already-decoded content byte sequence.
-- It does not decode font encodings, glyph IDs, `/ToUnicode` CMaps, Type 0/CID
-  fonts, or Arabic shaping and bidirectional order.
+- The page-level inspector reads the concatenated `/Contents` sequence and
+  inventories page-visible font resources. It maps individual stream offsets
+  only when their decoded bytes can be matched unambiguously in that sequence.
+  It does not recursively inspect Form XObjects or independently prove inherited
+  resource provenance.
+- It reports font resource names, base-font identifiers, encoding labels, and
+  whether a `/ToUnicode` entry exists. It does not validate or decode that map,
+  decode glyph IDs, resolve Type 0/CID character codes, or perform Arabic
+  shaping and bidirectional ordering.
 - It does not calculate the resulting visual position. That requires the full
   graphics state and text state, including the current transformation matrix,
   text matrix and line matrix, font metrics, character/word spacing, horizontal
@@ -42,10 +47,10 @@ Therefore this prototype exposes source byte ranges only and has no writer API.
 
 ## Next validation gates
 
-1. Read a page's complete `/Contents` sequence and inherited resources without
-   changing object references, including pages with multiple content streams.
-2. Resolve the exact font resource and parse its encoding and `/ToUnicode`
-   mapping; reject unsupported or ambiguous mappings.
+1. Resolve inherited resource dictionaries explicitly and recursively classify
+   Form XObjects, including nested forms and image Xobjects.
+2. Parse font encodings and `/ToUnicode` mappings, validate their coverage, and
+   reject unsupported or ambiguous glyph-to-Unicode mappings.
 3. Model text state and graphics state across operators, including `q/Q`,
    `cm`, marked content, clipping, and form XObjects.
 4. Build round-trip parser fixtures for literal/hex strings, nested arrays,
@@ -60,7 +65,7 @@ isolated replacement remains subject to its separate restrictions and must not
 be described as general in-place PDF paragraph editing.
 
 
-## Page-level Contents sequence support (7 December 2026)
+## Page-level Contents and font inventory (7 December 2026)
 
 The analyzer now has a read-only PDF entry point, inspect_pdf_content_streams.
 It obtains the complete page content sequence with PyMuPDF's read_contents()
@@ -76,7 +81,11 @@ Text string operands for the double-quote operator may be literal or
 hexadecimal. The tool does not call clean_contents() or update_stream() and
 exposes no writer API.
 
-This closes only the first input-reading gate. It still does not resolve
-inherited resource dictionaries, nested Form XObjects, font encodings,
-ToUnicode CMaps, glyph positioning, or Arabic shaping. A parsed page is not
-automatically an editable page.
+The page inspector also lists the font resources exposed by PyMuPDF for each
+page, including resource name, base-font name, encoding label, and whether a
+ToUnicode entry is present. This is an inventory only: it does not validate the
+mapping, decode glyphs, or prove the provenance of inherited resource entries.
+
+The remaining gates are explicit inherited-resource resolution, recursive Form
+XObject analysis, font encoding and ToUnicode decoding, glyph positioning, and
+Arabic shaping. A parsed page is not automatically an editable page.
