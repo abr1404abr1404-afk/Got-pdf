@@ -603,11 +603,38 @@ independent_arabic_chars = sum(
     1 for char in independent_text if "\u0600" <= char <= "\u06ff"
 )
 
+# Isolate each selected source page through the same pdf2docx fallback. This
+# localizes order loss instead of reporting only one aggregate document score.
+independent_page_order_diagnostics = []
+for source_page_index in independent_page_indices:
+    one_page = pymupdf.open()
+    one_page.insert_pdf(
+        independent_source, from_page=source_page_index, to_page=source_page_index
+    )
+    one_page_bytes = one_page.tobytes()
+    one_page.close()
+    one_page_docx = main.convert_pdf_to_docx(one_page_bytes)
+    one_page_quality = analyze_pdf_docx_quality(one_page_bytes, one_page_docx)
+    independent_page_order_diagnostics.append({
+        "source_page": source_page_index + 1,
+        "engine": "pdf2docx",
+        "text_coverage_percent": one_page_quality.get("text_coverage_percent"),
+        "text_precision_percent": one_page_quality.get("text_precision_percent"),
+        "text_order_similarity_percent": one_page_quality.get("text_order_similarity_percent"),
+        "source_word_count": one_page_quality.get("source_word_count"),
+        "output_word_count": one_page_quality.get("output_word_count"),
+        "matched_word_count": one_page_quality.get("matched_word_count"),
+        "source_image_count": one_page_quality.get("source_image_count"),
+        "output_image_count": one_page_quality.get("output_image_count"),
+        "quality_status": one_page_quality.get("quality_status"),
+    })
+
 # Diagnose each sampled page before attempting the experimental native-hybrid
 # route. This records which safety gate rejects the route and whether each visible
 # image occurrence can be extracted without violating per-image/document limits.
 independent_hybrid_gate_diagnostics = []
 independent_image_extract_total_bytes = 0
+independent_vector_extract_total_bytes = 0
 independent_native_scale = main.OCR_DPI / 72.0
 for page_index in independent_page_indices:
     sampled_page = independent_source[page_index]
@@ -621,9 +648,16 @@ for page_index in independent_page_indices:
         sampled_page, independent_native_scale, independent_image_extract_total_bytes
     )
     independent_image_extract_total_bytes = image_report["total_bytes"]
+    vector_report = main.extract_pdf_vector_artwork(
+        sampled_page, independent_native_scale, independent_vector_extract_total_bytes
+    )
+    independent_vector_extract_total_bytes = vector_report["total_bytes"]
     independent_hybrid_gate_diagnostics.append({
         "source_page": page_index + 1,
         "native_text_available": page_result is not None,
+        "native_text_line_count": (
+            len(page_result.get("lines") or []) if page_result is not None else 0
+        ),
         "column_count": (
             (page_result.get("layout") or {}).get("column_count")
             if page_result is not None else None
@@ -639,6 +673,11 @@ for page_index in independent_page_indices:
             and image_report["skipped_count"] == 0
             and image_report["exported_count"] == image_placements
         ),
+        "vector_drawings_detected": vector_report["detected_count"],
+        "vector_drawings_exported": vector_report["exported_count"],
+        "vector_drawings_skipped": vector_report["skipped_count"],
+        "vector_overlay_bytes": vector_report["added_bytes"],
+        "vector_overlay_complete": vector_report["complete"],
     })
 
 # Run the experimental native-hybrid layout path on the exact same page sample.
@@ -720,6 +759,7 @@ report = {
     "tested_pages": 1,
     "independent_arabic_document": independent_report,
     "independent_native_hybrid_candidate": independent_hybrid_report,
+    "independent_page_order_diagnostics": independent_page_order_diagnostics,
     "independent_hybrid_gate_diagnostics": independent_hybrid_gate_diagnostics,
     "source_reference_chars": len(reference),
     "native_layout_candidate": native_layout_candidate,
