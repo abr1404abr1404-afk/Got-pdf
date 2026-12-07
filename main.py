@@ -2851,6 +2851,27 @@ async def get_pdf_workflow_session(session_id: str):
         raise HTTPException(404, str(exc)) from exc
 
 
+@app.get("/api/pdf/workflow/session/{session_id}/download")
+async def download_pdf_workflow_session(session_id: str):
+    try:
+        session = _pdf_workflow_sessions.get(session_id)
+        state = session.snapshot()
+        payload = session.read(expected_revision=state["revision"])
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return Response(
+        content=payload,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": 'attachment; filename="alfalqi-workflow-current.pdf"',
+            "X-Workflow-Session-Id": session_id,
+            "X-Workflow-Revision": str(state["revision"]),
+            "X-Workflow-Source-SHA256": session.source_sha256,
+            "X-Workflow-Current-SHA256": state["current_sha256"],
+        },
+    )
+
+
 @app.post("/api/pdf/workflow/session/{session_id}/apply")
 async def apply_pdf_workflow_session_edit(
     request: Request,
