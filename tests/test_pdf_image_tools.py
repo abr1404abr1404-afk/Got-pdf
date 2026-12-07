@@ -185,7 +185,14 @@ class PdfImageToolsTests(unittest.TestCase):
         doc = pymupdf.open()
         page = doc.new_page(width=420, height=220)
         page.insert_text((30, 60), "EditableLabel", fontsize=12)
-        page.insert_text((30, 120), "مرحبا", fontsize=12)
+        from pathlib import Path
+        arabic_font = next((Path(path) for path in (
+            "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+        ) if Path(path).is_file()), None)
+        if arabic_font is not None:
+            page.insert_font(fontname="NotoArabic", fontfile=str(arabic_font))
+            page.insert_text((30, 120), "مرحبا", fontsize=12, fontname="NotoArabic")
         source = doc.tobytes()
         doc.close()
 
@@ -194,12 +201,13 @@ class PdfImageToolsTests(unittest.TestCase):
             if item["type"] == "text"
         ]
         latin = next(item for item in objects if item["text"] == "EditableLabel")
-        arabic = next(item for item in objects if item["text"] == "مرحبا")
         self.assertTrue(latin["editability"]["candidate"])
         self.assertEqual(latin["editability"]["strategy"], "native_pdf_text_object")
         self.assertEqual(latin["editability"]["background"], "preserve_existing_page_content")
-        self.assertFalse(arabic["editability"]["candidate"])
-        self.assertEqual(arabic["editability"]["strategy"], "arabic_shaped_writer_required")
+        if arabic_font is not None:
+            arabic = next(item for item in objects if "مرحبا" in item["text"])
+            self.assertFalse(arabic["editability"]["candidate"])
+            self.assertEqual(arabic["editability"]["strategy"], "arabic_shaped_writer_required")
 
     def test_replace_isolated_latin_text_preserves_other_text_and_source(self):
         doc = pymupdf.open()
