@@ -427,35 +427,56 @@ def inspect_pdf_content_streams(data: bytes | bytearray | memoryview) -> dict[st
                 break
 
             segments: list[dict[str, Any]] = []
-            decoded_streams: list[bytes] = []
             stream_offsets_are_mappable = len(xrefs) <= MAX_CONTENT_STREAMS_PER_PAGE
-            offset = 0
-            if stream_offsets_are_mappable:
+            stream_mapping_error: str | None = None
+            search_offset = 0
+            if not stream_offsets_are_mappable:
+                stream_mapping_error = "too_many_content_streams"
+            else:
                 for xref in xrefs:
                     try:
                         stream_data = document.xref_stream(xref)
                     except Exception:
                         stream_data = None
                     if stream_data is None:
-                        stream_offsets_are_mappable = False
+                        stream_mapping_error = "content_stream_xref_unreadable"
                         break
                     stream_data = bytes(stream_data)
-                    if len(stream_data) > MAX_CONTENT_STREAM_BYTES:
-                        stream_offsets_are_mappable = False
+                    if not stream_data:
+                        stream_mapping_error = "empty_content_stream_has_ambiguous_offset"
                         break
-                    decoded_streams.append(stream_data)
-                    segments.append({
+                    if len(stream_data) > MAX_CONTENT_STREAM_BYTES:
+                        stream_mapping_error = "content_stream_exceeds_size_limit"
+                        break
+
+                    start = content.find(stream_data, search_offset)
+                    if start < 0:
+                        stream_mapping_error = "decoded_stream_not_found_in_page_sequence"
+                        break
+                    separator = content[search_offset:start]
+                    if any(value not in _WHITESPACE for value in separator):
+                        stream_mapping_error = "non_whitespace_between_decoded_streams"
+                        break
+
+                    segment = {
                         "xref": xref,
-                        "byte_range": [offset, offset + len(stream_data)],
+                        "byte_range": [start, start + len(stream_data)],
                         "byte_length": len(stream_data),
                         "sha256": hashlib.sha256(stream_data).hexdigest(),
-                    })
-                    offset += len(stream_data)
+                    }
+                    if separator:
+                        segment["separator_before_range"] = [search_offset, start]
+                    segments.append(segment)
+                    search_offset = start + len(stream_data)
 
-                if (not stream_offsets_are_mappable
-                        or b"".join(decoded_streams) != content):
-                    stream_offsets_are_mappable = False
-                    segments = []
+                if stream_mapping_error is None:
+                    trailing = content[search_offset:]
+                    if any(value not in _WHITESPACE for value in trailing):
+                        stream_mapping_error = "non_whitespace_after_decoded_streams"
+
+            stream_offsets_are_mappable = stream_mapping_error is None
+            if not stream_offsets_are_mappable:
+                segments = []
 
             page_report: dict[str, Any] = {
                 "page": page_index + 1,
@@ -463,6 +484,7 @@ def inspect_pdf_content_streams(data: bytes | bytearray | memoryview) -> dict[st
                 "content_bytes": len(content),
                 "content_sha256": hashlib.sha256(content).hexdigest(),
                 "stream_offsets_are_mappable": stream_offsets_are_mappable,
+                "stream_mapping_error": stream_mapping_error,
                 "stream_segments": segments,
                 "rewriting_enabled": False,
             }
