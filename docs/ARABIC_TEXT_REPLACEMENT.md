@@ -29,3 +29,21 @@ The fixture also exercises PDF text extraction where RTL glyph runs may be retur
 ## Safe current behavior
 
 Only paragraphs that the engine marks editable may be changed. Unsupported or ambiguous content must remain untouched. Users should retain the original PDF until the exported document has been reopened and checked. The editor remains client-side; PDFs are not sent to the Alfalqi API by this workflow.
+
+
+## Arabic font library
+
+The native editor now exposes 20 Arabic font families in its font selector:
+
+- **Naskh / book text:** Amiri, Noto Naskh Arabic, Scheherazade New, Lateef, Markazi Text, Harmattan
+- **Kufi / geometric:** Noto Kufi Arabic, Reem Kufi, Kufam
+- **Ruqaa / calligraphic:** Aref Ruqaa, Mirza
+- **Contemporary / UI:** Noto Sans Arabic, IBM Plex Sans Arabic, Cairo, Mada, Readex Pro, Tajawal, Vazirmatn, El Messiri, Rubik
+
+Six broadly useful families (Noto Naskh Arabic, Noto Sans Arabic, Noto Kufi Arabic, Amiri, IBM Plex Sans Arabic, and Scheherazade New) are fetched when the editor starts. Other families are fetched only when selected. The font files are served from the corresponding directories in the Google Fonts repository and are licensed under the SIL Open Font License (OFL); the catalog and file names are maintained in `ARABIC_FONT_LIBRARY` in `vendor/bentopdf-editcore/editcore/app.js`.
+
+The catalog requires an internet connection the first time a font is loaded. If a font cannot be fetched, the editor reports the failure and does not silently claim that the selected font was applied. The editor still uses embedded source-font data from the PDF when PDFium can extract it.
+
+**Important distinction:** this library provides available font families and fallback/substitution fonts. It does not guarantee that the original font name can be inferred from every PDF, nor does it recreate a missing proprietary font exactly. The PDF's embedded font program and character mapping remain the primary evidence for the source typeface. A replacement font can change line breaks, widths, and visual appearance, so the exported PDF must be checked after substitution.
+
+The font catalogue is not a substitute for Arabic shaping and bidirectional-layout support. A font may contain Arabic glyphs while the PDF text engine still lacks the shaping, positioning, or encoding information required by a particular document.
