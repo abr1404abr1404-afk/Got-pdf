@@ -4,6 +4,8 @@ from __future__ import annotations
 import math
 import hashlib
 import re
+import unicodedata
+from collections import Counter
 from typing import Any
 
 import pymupdf
@@ -265,6 +267,36 @@ def _overlap_ratio(a: pymupdf.Rect, b: pymupdf.Rect) -> float:
     if intersection.is_empty or intersection.get_area() <= 0:
         return 0.0
     return intersection.get_area() / max(min(a.get_area(), b.get_area()), 1.0)
+
+
+_BIDI_FORMATTING_CONTROLS = frozenset(
+    "\\u061c\\u200e\\u200f"
+    "\\u202a\\u202b\\u202c\\u202d\\u202e"
+    "\\u2066\\u2067\\u2068\\u2069"
+)
+
+
+def _text_identity(value: str) -> str:
+    """Normalize text for preservation checks without treating bidi controls as content."""
+    normalized = unicodedata.normalize("NFKC", str(value))
+    without_controls = "".join(
+        character for character in normalized
+        if character not in _BIDI_FORMATTING_CONTROLS
+    )
+    return " ".join(without_controls.split())
+
+
+def _page_text_span_counts(page: pymupdf.Page) -> Counter[str]:
+    counts: Counter[str] = Counter()
+    for block in page.get_text("dict").get("blocks", []):
+        if block.get("type") != 0:
+            continue
+        for line in block.get("lines", []):
+            for span in line.get("spans", []):
+                identity = _text_identity(str(span.get("text", "")).strip())
+                if identity:
+                    counts[identity] += 1
+    return counts
 
 
 def inspect_pdf_objects(data: bytes) -> dict[str, Any]:
@@ -729,21 +761,33 @@ def replace_isolated_arabic_pdf_text(data: bytes, operation: dict[str, Any]) -> 
             raise ValueError("تعذّر إنشاء طبقة النص العربية القابلة للبحث؛ أُلغي التعديل.") from exc
         try:
             with pymupdf.open(stream=output, filetype="pdf") as verified:
-                after = verified.load_page(page_number - 1).get_text("text")
+                verified_page = verified.load_page(page_number - 1)
+                after_counts = _page_text_span_counts(verified_page)
         except Exception as exc:
             raise ValueError("تعذّر التحقق من طبقة النص العربية الناتجة؛ أُلغي التعديل.") from exc
-        normalized_after = unicodedata.normalize("NFKC", after).replace("\\u200e", "").replace("\\u200f", "")
-        compact_after = "".join(normalized_after.split())
-        normalized_replacement = unicodedata.normalize("NFKC", logical_replacement)
-        compact_replacement = "".join(normalized_replacement.split())
-        if "".join(normalized_original.split()) in compact_after:
-            raise ValueError("لم يُزل النص الأصلي بالكامل؛ أُلغي التعديل.")
-        if compact_replacement not in compact_after:
+
+        # Compare span counts, not simple substring presence. A page may contain
+        # the same Arabic word more than once; preserving one neighbor must not
+        # make a leftover copy of the edited target look like a successful edit.
+        expected_counts = Counter(
+            identity for value in expected
+            if (identity := _text_identity(value))
+        )
+        missing_neighbor = any(
+            after_counts[identity] < count
+            for identity, count in expected_counts.items()
+        )
+        if missing_neighbor:
+            raise ValueError("تغيّر نص مجاور أثناء الاستبدال؛ أُلغي التعديل.")
+
+        replacement_identity = _text_identity(logical_replacement)
+        if not replacement_identity or after_counts[replacement_identity] <= expected_counts[replacement_identity]:
             raise ValueError("طبقة البحث لم تحتفظ بالنص العربي بترتيبه المنطقي؛ أُلغي التعديل.")
-        for neighbor in expected:
-            compact_neighbor = "".join(unicodedata.normalize("NFKC", neighbor).split())
-            if compact_neighbor and compact_neighbor not in compact_after:
-                raise ValueError("تغيّر نص مجاور أثناء الاستبدال؛ أُلغي التعديل.")
+
+        original_identity = _text_identity(original)
+        if (original_identity != replacement_identity
+                and after_counts[original_identity] > expected_counts[original_identity]):
+            raise ValueError("لم يُزل النص الأصلي بالكامل؛ أُلغي التعديل.")
         if not output.startswith(b"%PDF-"):
             raise ValueError("تعذّر إنشاء النسخة المعدّلة.")
         return output
