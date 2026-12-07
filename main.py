@@ -57,6 +57,9 @@ from pdf_engine_planner import build_operation_plan
 from pymupdf_adapter import inspect_pdf_to_snapshot
 from document_reconciliation import reconcile_document_snapshots
 from document_snapshot_codec import snapshot_from_browser_dict, MAX_BROWSER_SNAPSHOT_BYTES
+from pdf_editor_session import PDFEditorSession
+from document_operations import OperationTransaction
+from pdf_overlay_render_plan import build_overlay_render_plan
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
@@ -2213,6 +2216,48 @@ async def pdf_operation_plan(payload: PdfOperationPlanRequest):
         return build_operation_plan(payload.operations, context=payload.context)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/pdf/document/overlay-preview")
+async def preview_pdf_overlay_plan(request: Request):
+    """Build a read-only preview plan for a transaction of Alfalqi-owned overlays."""
+    _guard_expensive_request(request, "pdf-document-overlay-preview", client_limit=4, global_limit=12)
+    async with request.form(
+        max_files=1, max_fields=2, max_part_size=MAX_BROWSER_SNAPSHOT_BYTES
+    ) as form:
+        if set(form.keys()) != {"file", "transaction", "page_id"}:
+            raise HTTPException(400, "Expected one PDF file, one transaction, and one page_id.")
+        file = form.get("file")
+        transaction_json = form.get("transaction")
+        page_id = form.get("page_id")
+        if (
+            not isinstance(file, StarletteUploadFile)
+            or not isinstance(transaction_json, str)
+            or not isinstance(page_id, str)
+            or not page_id.strip()
+        ):
+            raise HTTPException(400, "A PDF file, transaction JSON, and page_id are required.")
+        limit_bytes = MAX_UPLOAD_MB * 1024 * 1024
+        raw = await file.read(limit_bytes + 1)
+        await file.close()
+        if len(raw) > limit_bytes:
+            raise HTTPException(413, f"PDF exceeds the {MAX_UPLOAD_MB} MB upload limit.")
+        if not raw.startswith(b"%PDF-"):
+            raise HTTPException(400, "The uploaded file does not have a PDF header.")
+        if len(transaction_json.encode("utf-8")) > MAX_BROWSER_SNAPSHOT_BYTES:
+            raise HTTPException(413, "Overlay transaction exceeds the 5 MB preview limit.")
+    try:
+        session = await run_in_threadpool(
+            partial(PDFEditorSession.open, raw, max_pages=MAX_PDF_PAGES)
+        )
+        transaction = OperationTransaction.from_dict(json.loads(transaction_json))
+        session.apply(transaction)
+        plan = build_overlay_render_plan(session.snapshot, page_id)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(400, "Overlay transaction is not valid JSON.") from exc
+    except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as exc:
+        raise HTTPException(400, str(exc) or "Overlay transaction is invalid.") from exc
+    return plan.to_dict()
 
 
 @app.get("/api/health")
