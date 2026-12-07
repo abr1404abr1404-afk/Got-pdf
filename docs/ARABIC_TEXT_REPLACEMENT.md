@@ -10,9 +10,9 @@ The separate Alfalqi-owned PyMuPDF text-replacement path remains disabled for Ar
 
 ## Required browser round-trip
 
-The CI browser test generates a searchable Arabic PDF with an embedded Noto Naskh Arabic font, opens it in the real PDFium/WASM engine, edits an existing source paragraph, exports the PDF, reopens it, and verifies that the edited Arabic survives both model reconstruction and text extraction/search.
+The CI browser test generates a searchable five-paragraph RTL PDF with an embedded Noto Sans Arabic font. The fixture covers ordinary Arabic, combining diacritics, mixed Arabic/Latin text, Arabic-Indic and Latin digits, and punctuation. It opens the document in the real PDFium/WASM engine, edits an existing source paragraph, exports the PDF, reopens it, and verifies editable paragraph reconstruction plus preservation of Arabic/Latin content, digits, and diacritics in text extraction.
 
-This is the first acceptance fixture, not proof of support for every Arabic PDF. The fixture must stay in CI.
+The fixture also exercises PDF text extraction where RTL glyph runs may be returned in visual order; assertions check Unicode content and mark preservation without incorrectly assuming that every extractor returns logical reading order. This remains a regression baseline, not proof of support for every Arabic PDF. Keep it in CI and continue expanding it with additional font programs and encodings.
 
 ## Full Arabic release criteria
 
