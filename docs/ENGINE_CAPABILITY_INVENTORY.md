@@ -421,17 +421,19 @@ visual and Unicode gates.
 
 ## Unified editing workflow — current integration milestone
 
-The editor inspection report requests the read-only `edit_document` workflow plan. In addition, the existing PDF object-edit controls now submit their supported text/vector operations to `POST /api/pdf/edit-assist`, which runs the native edit helper against the uploaded PDF and then examines that same output PDF for pages without a text layer.
+The editor inspection report still provides a read-only `edit_document` plan. A byte-level shared workflow session is now implemented in `pdf_workflow_session.py` and exposed through `/api/pdf/workflow/session/*`.
 
-The execution order is:
+A session pins one immutable source SHA-256 and owns the current PDF bytes, a monotonic revision, optimistic-concurrency checks, a bounded operation journal, and byte-level undo/redo. The current UI routes these editor families through that same session for one opened PDF:
 
-1. Apply each supported isolated source-text or vector operation to the current PDF byte buffer. Failed operations are reported individually; they do not silently become raster replacements.
-2. Inspect each output page. Pages with native text are retained without a redundant full-page OCR pass.
-3. Render image-only pages, run the existing hybrid OCR route (Tesseract plus configured specialist workers and geometric fusion), and retain line-level quality/engine diagnostics.
-4. Add the recognized text as an invisible searchable layer to the same PDF while preserving the original page artwork.
-5. Return one PDF with an encoded `X-Edit-Assist-Report` and an explicit `X-Edit-Assist-Status` so the UI can distinguish native success from OCR recovery or a failed native edit.
+1. Isolated native text/vector edits use the existing guarded PyMuPDF helpers.
+2. Embedded-image edits use the existing image adapter, then run OCR recovery on pages that have no native text layer.
+3. Reviewed OCR text can be added as an invisible searchable layer.
+4. Permanent redaction is applied to the current session PDF, followed by selective OCR recovery on image-only pages.
+5. Shared undo/redo restores the exact prior PDF bytes, and successful session results are adopted back into the active PDF.js document so subsequent edits use the updated file.
 
-The browser's isolated text/vector edit controls now use this endpoint and display a different message when OCR recovery occurred or the native operation was rejected. OCR output is still a searchable/selectable text layer, not a claim that the underlying scanned glyphs have become native editable PDF text. Mixed pages containing both native text and image regions are not yet automatically OCR-segmented; they are left intact to avoid duplicate text. The in-memory overlay editor and its undo journal are still separate from this byte-level endpoint, so a single cross-editor transaction/history has not yet been completed.
+A failed native object operation is reported as not applied; it is not silently converted into a raster overlay. Each operation checks the expected revision before committing, so two concurrent edits cannot overwrite each other unnoticed. Session memory and history are bounded; sessions expire after 30 minutes. The current store is process-local, so production deployment must keep a single API worker or provide sticky routing/shared session storage before horizontal scaling.
+
+OCR output is still a searchable/selectable text layer, not a claim that scanned glyphs became native editable PDF text. Full-page OCR is deliberately skipped when native text exists; automatic OCR segmentation of image regions inside mixed native-text pages is not yet implemented. The browser's freeform overlay editor and its local undo/redo, the standalone PDFium/EditCore editor, and the canonical `PDFEditorSession` overlay model are not yet part of the same byte-level transaction journal. Multi-file editing in one session is also not supported; the shared session is bound to one active source PDF.
 
 ### Handwriting and decorative lettering
 
@@ -441,9 +443,9 @@ The paired five-page Muharaf handwriting benchmark recorded mean CER of 47.63% f
 
 ### Next implementation gates
 
-- Connect the plan conditions to one execution/session API that accepts one immutable source PDF hash and a shared revision.
-- Adapt each existing editor action to emit operations against that shared document/session, without converting imported source objects into editable overlays.
-- Commit all successful operations to one transaction journal; reject stale revisions and roll back failed steps.
-- Implement page/region OCR recovery as a supplemental candidate source, then reconcile by geometry without replacing native text.
-- Make the executor produce a new PDF buffer only after all selected transformations succeed; reopen it and run text, geometry, page-count and rendered-diff checks before exposing the result.
-- Add real-file round-trip tests for native text, scans, handwriting, decorative lettering, mixed pages, tables, forms and complex backgrounds.
+- Adapt the freeform overlay editor and PDFium/EditCore editor to the shared source hash and byte revision without flattening their editable objects prematurely.
+- Replace their separate undo stacks with one cross-editor command journal, including overlay add/move/resize/rotate/delete commands.
+- Add a safe writer for canonical overlay transactions, then validate merged source edits and overlays by reopening with PDF.js and PyMuPDF.
+- Add OCR region segmentation for mixed pages and reconcile candidate boxes against native text and image regions without duplicating recognized text.
+- Connect handwriting/decorative analysis candidates to user-reviewed editable text objects while preserving confidence, provenance and source geometry.
+- Add real-file round-trip tests for native text, image edits, OCR layers, redaction, overlays, PDFium/EditCore, handwriting, decorative lettering, mixed pages, tables, forms and complex backgrounds.
