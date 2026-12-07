@@ -2945,10 +2945,18 @@ async def commit_client_pdf_workflow_revision(
     request: Request,
     session_id: str,
     expected_revision: int = Form(..., ge=0),
+    operation: str = Form("pdfium_editcore_native_export"),
     file: UploadFile = File(...),
 ):
     """Commit a browser-native editor's exported PDF into the shared revision journal."""
     _guard_expensive_request(request, "pdf-workflow-client-commit", client_limit=3, global_limit=8)
+    allowed_operations = {
+        "pdfium_editcore_native_export",
+        "browser_overlay_export",
+        "pdf_form_fill",
+    }
+    if operation not in allowed_operations:
+        raise HTTPException(422, "نوع عملية الحفظ المشتركة غير مدعوم.")
     try:
         session = _pdf_workflow_sessions.get(session_id)
         current = session.read(expected_revision=expected_revision)
@@ -2985,15 +2993,15 @@ async def commit_client_pdf_workflow_revision(
         state = session.commit(
             output,
             expected_revision=expected_revision,
-            operation="pdfium_editcore_native_export",
-            report={"engine": "bentopdf_editcore_pdfium", "page_count": page_count},
+            operation=operation,
+            report={"engine": operation, "page_count": page_count},
         )
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
     return {
         **state,
-        "engine": "bentopdf_editcore_pdfium",
-        "message": "تم اعتماد ملف PDF الذي صدّره محرر PDFium ضمن سجل الملف المشترك.",
+        "engine": operation,
+        "message": "تم اعتماد نسخة المحرر ضمن سجل الملف المشترك.",
     }
 
 
