@@ -317,10 +317,6 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
                 result["tables"] = _detect_tables(image, result["lines"])
                 result = attach_table_regions(result, result["tables"])
 
-            image_report = extract_pdf_image_regions(page, scale, total_embedded_image_bytes)
-            page_images = image_report["images"]
-            total_embedded_image_bytes = image_report["total_bytes"]
-
             pages_for_docx.append({
                 "page": index + 1,
                 "dpi": OCR_DPI,
@@ -331,8 +327,19 @@ def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quali
                 "direction": (result.get("layout") or {}).get("direction", "rtl"),
                 "lines": result.get("lines") or [],
                 "tables": result.get("tables") or [],
-                "images": page_images,
+                "images": [],
             })
+
+        if needs_ocr:
+            # Extract placed illustrations only when the OCR reconstruction path
+            # will consume them. Fully native PDF conversions use their native
+            # converter or the separately gated hybrid route, avoiding duplicate work.
+            for index, page_data in enumerate(pages_for_docx):
+                image_report = extract_pdf_image_regions(
+                    source.load_page(index), scale, total_embedded_image_bytes
+                )
+                page_data["images"] = image_report["images"]
+                total_embedded_image_bytes = image_report["total_bytes"]
 
         if not needs_ocr:
             # Multi-column pages have a known weakness in pdf2docx: some one-page
