@@ -597,8 +597,8 @@ independent_arabic_chars = sum(
 )
 independent_report = {
     "status": "converted",
-    "source": "Roads and Buildings regulation (Arabic), independent Hail municipal source",
-    "source_url": "https://amanathail.gov.sa/new_portal/assets/regulations/%D9%86%D8%B8%D8%A7%D9%85%20%D8%A7%D9%84%D8%B7%D8%B1%D9%82%20%D9%88%D8%A7%D9%84%D9%85%D8%A8%D8%A7%D9%86%D9%8A.pdf",
+    "source": "Roads and Buildings regulation (Arabic), independent municipal ministry source",
+    "source_url": "https://momah.gov.sa/sites/default/files/2022-02/%D9%86%D8%B8%D8%A7%D9%85%20%D8%A7%D9%84%D8%B7%D8%B1%D9%82%20%D9%88%D8%A7%D9%84%D9%85%D8%A8%D8%A7%D9%86%D9%8A%20%D8%A7%D9%84%D9%86%D8%B3%D8%AE%D8%A9%20%D8%A7%D9%84%D9%86%D9%87%D8%A7%D8%A6%D9%8A%D8%A9.pdf",
     "source_page_count": independent_source_page_count,
     "tested_pages": independent_pages,
     "reference_chars": len(independent_reference),
