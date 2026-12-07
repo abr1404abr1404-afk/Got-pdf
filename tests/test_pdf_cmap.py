@@ -72,7 +72,7 @@ class ToUnicodeCMapTests(unittest.TestCase):
             b"1 beginbfchar <80> <0041> endbfchar endcmap",
             b"begincmap 2 begincodespacerange <00> <FF> <0000> <FFFF> "
             b"endcodespacerange endcmap",
-            b"begincmap 2 begincodespacerange <10> <1F> <2000> <20FF> "
+            b"begincmap 2 begincodespacerange <20> <20> <2000> <20FF> "
             b"endcodespacerange endcmap",
         )
         for fixture in fixtures:
