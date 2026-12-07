@@ -363,8 +363,9 @@ try {
   }
   for (const feature of [
     'id="pdf-source"', 'id="text-editor-app"', 'id="save"',
-    'import { openFile, engineReady } from "./vendor/bentopdf-editcore/editcore/app.js";',
-    'await engineReady', 'await openFile(file)', 'هذا هو مسار التحرير الفعلي',
+    'import { openFile, engineReady, setOnSaved } from "./vendor/bentopdf-editcore/editcore/app.js";',
+    'await engineReady', 'await openFile(file, null, knownBytes)', '/commit-client',
+    'workflow-consent', 'هذا هو مسار التحرير الفعلي',
     'دعم العربية وRTL قيد التحقق'
   ]) {
     if (!nativeEditor.includes(feature)) failures.push("Native PDF text editor entry is incomplete: " + feature);
