@@ -504,9 +504,6 @@ def inspect_pdf_objects(data: bytes) -> dict[str, Any]:
                     break
             if len(objects) >= MAX_OBJECT_ITEMS:
                 break
-        if len(objects) >= MAX_OBJECT_ITEMS:
-            break
-
             if len(objects) < MAX_OBJECT_ITEMS:
                 for image_index, info in enumerate(page.get_image_info(xrefs=True), start=1):
                     rect = pymupdf.Rect(info.get("bbox", (0, 0, 0, 0)))
