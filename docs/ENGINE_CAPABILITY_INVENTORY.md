@@ -417,3 +417,36 @@ reuse, no detected overlap, fitting replacement metrics, and preservation of
 the page's extracted text inventory. Arabic replacement remains disabled from
 this native path until the shaped vector writer passes the independent Arabic
 visual and Unicode gates.
+
+
+## Unified editing workflow — current integration milestone
+
+The editor inspection report now also requests the read-only `edit_document` workflow plan for the same opened PDF. The plan is attached to the in-memory document record and shown beside the PDF.js/PyMuPDF reconciliation report; it does not upload the file a second time and does not itself execute a transformation.
+
+The workflow contract is deliberately ordered:
+
+1. Inspect the native PDF text layer and source objects.
+2. Cross-check text geometry with the browser PDF.js snapshot when available.
+3. Prefer the existing guarded source-text replacement path for supported isolated spans.
+4. Render and OCR only pages/regions whose native text is missing or incomplete.
+5. Analyze local ink/background/style when reconstructing text from page images.
+6. Fuse independent OCR candidates by geometry and keep disagreements visible for review.
+7. Use the existing visual overlay editor only when native source editing is unsupported or rejected.
+8. Reopen the exported PDF and validate its text, geometry and rendered appearance.
+
+Every step carries an explicit condition (`when`) so a future executor can skip OCR for fully searchable pages and skip the overlay fallback when native editing succeeds. The current endpoint is still a planner, not an executor; it must not be described as having merged the separate editors into one transactional writer yet.
+
+### Handwriting and decorative lettering
+
+The visual style analyzer reports a `handwriting_candidate` hint and `decorative_or_irregular` classification. These are image heuristics, not font identification or confirmed handwriting detection. The Muharaf worker is an optional line-segmentation candidate; it is not a guarantee of accurate transcription. PaddleOCR, EasyOCR, Surya and PaddleOCR-VL are optional candidates whose availability depends on deployment configuration.
+
+The paired five-page Muharaf handwriting benchmark recorded mean CER of 47.63% for PaddleOCR and 57.07% for EasyOCR in one repeat. This is useful evidence for candidate selection, but both error rates are too high for unattended acceptance. Handwritten and decorative text therefore remain review-required workflows. Do not claim 100% recognition or silently accept low-confidence output.
+
+### Next implementation gates
+
+- Connect the plan conditions to one execution/session API that accepts one immutable source PDF hash and a shared revision.
+- Adapt each existing editor action to emit operations against that shared document/session, without converting imported source objects into editable overlays.
+- Commit all successful operations to one transaction journal; reject stale revisions and roll back failed steps.
+- Implement page/region OCR recovery as a supplemental candidate source, then reconcile by geometry without replacing native text.
+- Make the executor produce a new PDF buffer only after all selected transformations succeed; reopen it and run text, geometry, page-count and rendered-diff checks before exposing the result.
+- Add real-file round-trip tests for native text, scans, handwriting, decorative lettering, mixed pages, tables, forms and complex backgrounds.
