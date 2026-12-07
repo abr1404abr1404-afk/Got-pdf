@@ -53,10 +53,14 @@ def _tokens(data: bytes) -> list[_Token]:
             except ValueError as exc:
                 raise CMapSyntaxError("invalid hexadecimal CMap string") from exc
             result.append(_Token("hex", value, start))
+        elif raw.startswith(b"("):
+            result.append(_Token("literal", raw, start))
         elif raw == b"[":
             result.append(_Token("lbracket", raw, start))
         elif raw == b"]":
             result.append(_Token("rbracket", raw, start))
+        elif raw in (b"{", b"}"):
+            result.append(_Token("brace", raw, start))
         elif re.fullmatch(rb"[+-]?[0-9]+", raw):
             result.append(_Token("integer", int(raw), start))
         elif raw.startswith(b"/"):
@@ -136,7 +140,22 @@ def parse_tounicode_cmap(data: bytes | bytearray | memoryview) -> dict[str, Any]
         mappings[code] = text
 
     while index < len(body):
-        if body[index].kind == "integer":
+        token = body[index]
+        if token.kind == "word" and token.value == "usecmap":
+            raise CMapSyntaxError("usecmap inheritance is not supported")
+        is_section = (
+            token.kind == "integer" and index + 1 < len(body)
+            and body[index + 1].kind == "word"
+            and body[index + 1].value in {
+                "begincodespacerange", "beginbfchar", "beginbfrange"
+            }
+        )
+        if not is_section:
+            if token.kind == "word" and token.value.startswith("begin"):
+                raise CMapSyntaxError(f"unsupported CMap section: {token.value}")
+            index += 1
+            continue
+        if is_section:
             count = take("integer").value
             if count < 0 or count > MAX_MAPPINGS:
                 raise CMapSyntaxError("invalid CMap section count")
