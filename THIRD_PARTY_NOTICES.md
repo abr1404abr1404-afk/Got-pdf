@@ -56,9 +56,9 @@
 
 ## خطوط عربية مفتوحة — مكتبة محرر النص الأصلي
 
-يحتوي محرر النص الأصلي على قائمة من 20 عائلة خطوط عربية من مستودع [google/fonts](https://github.com/google/fonts)، وجميع العائلات المدرجة في بيانات Google Fonts تحمل ترخيص SIL Open Font License (OFL). تُحمّل ملفات TTF من مساراتها داخل المستودع عند بدء المحرر أو عند اختيار الخط، لذلك يتطلب أول تحميل اتصالاً بالإنترنت.
+يحتوي محرر النص الأصلي على قائمة من 44 عائلة خطوط عربية من مستودع [google/fonts](https://github.com/google/fonts)، وجميع العائلات المدرجة في بيانات Google Fonts تحمل ترخيص SIL Open Font License (OFL). تُحمّل ملفات TTF من مساراتها داخل المستودع عند بدء المحرر أو عند اختيار الخط، لذلك يتطلب أول تحميل اتصالاً بالإنترنت.
 
-العائلات: Amiri، Aref Ruqaa، Cairo، El Messiri، Harmattan، IBM Plex Sans Arabic، Lateef، Mada، Markazi Text، Mirza، Noto Kufi Arabic، Noto Naskh Arabic، Noto Sans Arabic، Readex Pro، Reem Kufi، Scheherazade New، Tajawal، Vazirmatn، Kufam، Rubik.
+العائلات: Amiri، Aref Ruqaa، Cairo، El Messiri، Harmattan، IBM Plex Sans Arabic، Lateef، Mada، Markazi Text، Mirza، Noto Kufi Arabic، Noto Naskh Arabic، Noto Sans Arabic، Readex Pro، Reem Kufi، Scheherazade New، Tajawal، Vazirmatn، Kufam، Rubik، Almarai، Alexandria، Alkalami، Amiri Quran، Badeen Display، Baloo Bhaijaan 2، Beiruti، Blaka، Changa، Fustat، Gulzar، Jomhuria، Katibeh، Lalezar، Lemonada، Marhey، Noto Nastaliq Urdu، Rakkas، Ruwudu، Zain، Qahiri، Vibes، Parastoo، Playpen Sans Arabic.
 
 - المصدر: https://github.com/google/fonts
 - فهرس العائلات وملفاتها: `vendor/bentopdf-editcore/editcore/app.js` في `ARABIC_FONT_LIBRARY`.
