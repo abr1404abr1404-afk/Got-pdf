@@ -401,3 +401,19 @@ These checks improve preflight classification; they do not yet rewrite the
 original text-showing operators in place or prove pixel-identical rendering.
 The writer still validates its selected region independently, and the full
 page-render comparison gate remains a prerequisite for broad paragraph editing.
+
+### Render-integrity gate — no changes outside the selected text (7 December 2026)
+
+Before an isolated Latin replacement, the writer now captures a bounded page
+render and captures the page again after the edit. It compares every pixel
+outside a small safety margin around the selected text bounds. Any difference
+outside that region aborts the operation. The render is resolution-bounded to
+avoid unbounded memory use, and a page too large for the configured validation
+budget is rejected rather than edited without visual verification.
+
+This is a first visual integrity guard, not a full perceptual equivalence test
+inside the replacement region. The selected region still requires exact font
+reuse, no detected overlap, fitting replacement metrics, and preservation of
+the page's extracted text inventory. Arabic replacement remains disabled from
+this native path until the shaped vector writer passes the independent Arabic
+visual and Unicode gates.
