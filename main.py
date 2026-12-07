@@ -2936,6 +2936,54 @@ async def apply_pdf_workflow_session_edit(
 
 
 
+@app.post("/api/pdf/workflow/session/{session_id}/searchable")
+async def apply_pdf_workflow_searchable_layer(
+    request: Request,
+    session_id: str,
+    expected_revision: int = Form(..., ge=0),
+    ocr_data: str = Form(...),
+):
+    """Add reviewed OCR text to the same PDF session as a new undoable revision."""
+    _guard_expensive_request(request, "pdf-workflow-searchable", client_limit=3, global_limit=8)
+    try:
+        session = _pdf_workflow_sessions.get(session_id)
+        current = session.read(expected_revision=expected_revision)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if len(ocr_data.encode("utf-8")) > 5 * 1024 * 1024:
+        raise HTTPException(413, "بيانات OCR تتجاوز حد 5 ميجابايت.")
+    try:
+        payload = json.loads(ocr_data)
+        output = await _run_cpu(add_searchable_text_layer, current, payload)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(400, "بيانات OCR ليست JSON صالحًا.") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if len(output) > MAX_CONVERTED_MB * 1024 * 1024:
+        raise HTTPException(413, "حجم PDF الناتج يتجاوز الحد المسموح.")
+    try:
+        state = session.commit(
+            output,
+            expected_revision=expected_revision,
+            operation="reviewed_ocr_text_layer",
+            report={"ocr_payload_bytes": len(ocr_data.encode("utf-8"))},
+        )
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return Response(
+        content=session.read(expected_revision=state["revision"]),
+        media_type="application/pdf",
+        headers={
+            "X-Workflow-Session-Id": session_id,
+            "X-Workflow-Revision": str(state["revision"]),
+            "X-Workflow-Source-SHA256": session.source_sha256,
+            "X-Workflow-Current-SHA256": state["current_sha256"],
+        },
+    )
+
+
 @app.post("/api/pdf/workflow/session/{session_id}/images")
 async def apply_pdf_workflow_image_edits(
     request: Request,
