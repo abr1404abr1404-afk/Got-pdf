@@ -94,7 +94,7 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
   try {
     await page.goto(baseUrl + "/edit-pdf-text.html?testDiagnostics=1", { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() =>
-      document.querySelectorAll('#fFamily optgroup[data-arabic-fonts="1"] option').length === 20,
+      document.querySelectorAll('#fFamily optgroup[data-arabic-fonts="1"] option').length === 44,
       null, { timeout: 15000 }
     );
     const arabicFontFamilies = await page.locator("#fFamily option").evaluateAll(options =>
@@ -105,7 +105,12 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
       "IBM Plex Sans Arabic", "Lateef", "Mada", "Markazi Text", "Mirza",
       "Noto Kufi Arabic", "Noto Naskh Arabic", "Noto Sans Arabic",
       "Readex Pro", "Reem Kufi", "Scheherazade New", "Tajawal",
-      "Vazirmatn", "Kufam", "Rubik"
+      "Vazirmatn", "Kufam", "Rubik",
+      "Almarai", "Alexandria", "Alkalami", "Amiri Quran", "Badeen Display",
+      "Baloo Bhaijaan 2", "Beiruti", "Blaka", "Changa", "Fustat", "Gulzar",
+      "Jomhuria", "Katibeh", "Lalezar", "Lemonada", "Marhey",
+      "Noto Nastaliq Urdu", "Rakkas", "Ruwudu", "Zain", "Qahiri", "Vibes",
+      "Parastoo", "Playpen Sans Arabic"
     ];
     for (const family of requiredArabicFonts) {
       assert.ok(arabicFontFamilies.includes(family),
