@@ -269,11 +269,11 @@ def _overlap_ratio(a: pymupdf.Rect, b: pymupdf.Rect) -> float:
     return intersection.get_area() / max(min(a.get_area(), b.get_area()), 1.0)
 
 
-_BIDI_FORMATTING_CONTROLS = frozenset(
-    "\\u061c\\u200e\\u200f"
-    "\\u202a\\u202b\\u202c\\u202d\\u202e"
-    "\\u2066\\u2067\\u2068\\u2069"
-)
+_BIDI_FORMATTING_CONTROLS = frozenset(map(chr, (
+    0x061C, 0x200E, 0x200F,
+    0x202A, 0x202B, 0x202C, 0x202D, 0x202E,
+    0x2066, 0x2067, 0x2068, 0x2069,
+)))
 
 
 def _text_identity(value: str) -> str:
