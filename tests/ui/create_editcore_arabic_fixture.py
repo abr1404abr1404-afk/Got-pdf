@@ -9,7 +9,7 @@ from pathlib import Path
 import fitz
 
 OUTPUT = Path(sys.argv[1])
-FONT = Path("/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf")
+FONT = Path("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf")
 if not FONT.is_file():
     raise SystemExit(f"Arabic test font not found: {FONT}")
 
