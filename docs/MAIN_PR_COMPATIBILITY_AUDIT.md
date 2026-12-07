@@ -19,10 +19,10 @@ This is a source and Git-history compatibility audit, not a production deploymen
 
 | Area | `main` | PR #41 | Compatibility result |
 |---|---|---|---|
-| Existing FastAPI service | 21 routes | All 21 retained | No route removals observed |
+| Existing FastAPI service | 21 routes | All 21 retained, plus 4 new routes | No route removals observed |
 | PDF document inspection | Existing object/image inspection APIs | Adds `POST /api/pdf/document/inspect` | Additive endpoint; read-only snapshot |
 | Cross-engine reconciliation | No canonical PDF.js/PyMuPDF reconciliation endpoint | Adds `POST /api/pdf/document/reconcile` | Additive endpoint; validates source binding and snapshot |
-| Operation planning | No multi-engine planner endpoint | Adds `POST /api/pdf/operations/plan` | Additive, read-only plan; not a PDF writer |
+| Operation planning | No multi-engine planner endpoint | Adds `POST /api/pdf/operations/plan` | Additive, read-only plan; not a PDF writer |\n| Overlay preview | No canonical overlay-preview endpoint | Adds `POST /api/pdf/document/overlay-preview` | Applies a bounded transaction in memory and returns renderer-neutral draw commands; does not write PDF bytes |
 | Browser editor | Existing editing, annotation, forms, OCR and export workflows | Adds explicit “فحص المحركات” action | Existing workflows retained in inspected diff; new action requires explicit consent before upload |
 | User-added object operations | Existing overlay editing/export | Adds canonical transaction/model layer for add/move/resize/rotate/delete | Model transactions do not themselves write PDF bytes |
 | Imported PDF objects | Existing isolated object editing paths | New canonical model keeps imported objects read-only | Avoids claiming general native paragraph editing |
@@ -42,9 +42,9 @@ The PR does not replace the existing OCR routing, conversion, editing, or export
 1. `/api/pdf/document/inspect` and `/api/pdf/document/reconcile` inspect and compare; they do not rewrite the source PDF.
 2. `/api/pdf/operations/plan` describes a possible engine sequence; it does not execute those steps.
 3. `document_operations.py` mutates the in-memory canonical model for Alfalqi-created objects. It explicitly refuses source-backed/imported objects and is not a PDF byte writer.
-4. Added text is still exported by the existing browser Canvas-to-PNG path; it is not selectable vector text. General original-paragraph editing and text reflow are not implemented.
-5. The new endpoints are not available on a backend that is still running the `main` version until that backend is deployed with the PR code. Do not infer deployment from source or CI success.
-6. Do not merge or deploy until the latest-head CI, container build/import checks, API compatibility checks, and deployment configuration have been reviewed.
+5. Added text is still exported by the existing browser Canvas-to-PNG path; it is not selectable vector text. General original-paragraph editing and text reflow are not implemented.
+6. The new endpoints are not available on a backend that is still running the `main` version until that backend is deployed with the PR code. Do not infer deployment from source or CI success.
+7. Both Dockerfiles must include the new editor/preview modules; do not merge or deploy until latest-head CI, container build/import checks, API compatibility checks, and deployment configuration have been reviewed.
 
 ## Arabic PDF writer investigation
 
@@ -85,3 +85,14 @@ The latest workflow runs for this head were queued when checked; this is impleme
 The user-facing inspection summary now bounds the displayed match count by the browser text-object count. It preserves the raw server-reported matched count separately and sets an `inconsistentCounts` flag when matched/unmatched totals do not reconcile with the browser count. The report UI displays an Arabic integrity warning when this occurs, rather than presenting an impossible match percentage above 100%.
 
 Regression coverage was added for over-reported matches and inconsistent totals in `tests/ui/engine-inspection-report.test.mjs`. This is defensive reporting: it does not change PDF content, matching decisions, or imported-object editability. CI on the new head is required before considering the change validated.
+
+
+## Follow-up overlay preview and BentoPDF provenance — 7 December 2026
+
+The feature branch adds `pdf_overlay_render_plan.py` and a guarded `POST /api/pdf/document/overlay-preview` endpoint. The endpoint accepts a PDF plus a bounded operation transaction, validates it through the in-memory editor session, and returns deterministic page-local draw commands for Alfalqi-owned objects only. Imported PDF objects remain read-only; no PDF bytes are written. Tests cover Arabic overlay text, direction metadata, unknown pages, and rejection of operations against imported text.
+
+Both `Dockerfile` and `Dockerfile.free` now copy `pdf_paragraph_model.py`, `pdf_text_inspection.py`, `pdf_editor_session.py`, and `pdf_overlay_render_plan.py`, which are required by the new API imports.
+
+A provenance review confirmed that the branch already contained an isolated EditCore snapshot: six files match the pinned BentoPDF upstream revision byte-for-byte, while `core.js` and `engine-loader.js` have local modifications. The PDFium viewer is pinned to a separate upstream repository commit. The details and AGPL-3.0 notices are recorded in `THIRD_PARTY_NOTICES.md`. The new overlay preview layer does not import this vendored code.
+
+At the time of this follow-up, the current `main` head was `b9c964a9e70ddb197de01d487466308d0da41b58`; the feature branch was ahead by 328 commits and behind by 0. Recheck this comparison and all latest-head CI runs before merge. This audit does not imply deployment.
