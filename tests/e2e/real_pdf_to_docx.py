@@ -543,28 +543,35 @@ if full_document_report["status"] != "passed":
         }, ensure_ascii=False)
     )
 
-# Validate a second, independent Arabic legal PDF over multiple pages.
-# Keep this diagnostic separate from the Dubai source and report quality warnings
-# without turning a successful DOCX package into a fidelity pass.
-independent_path = ROOT / "fixtures" / "real-hail-roads-regulation.pdf"
+# Validate a second, independent Arabic legal PDF across representative sections.
+# Sample the beginning, middle, and end rather than only adjacent opening pages.
+independent_path = ROOT / "fixtures" / "real-roads-buildings-arabic.pdf"
 if not independent_path.is_file():
     raise SystemExit("Independent Arabic PDF fixture not found")
 independent_source = pymupdf.open(independent_path)
 independent_source_page_count = independent_source.page_count
-independent_pages = min(3, independent_source_page_count)
-if independent_pages < 2:
-    raise SystemExit("Independent Arabic PDF fixture needs at least two pages")
+if independent_source_page_count < 3:
+    raise SystemExit("Independent Arabic PDF fixture needs at least three pages")
+independent_page_indices = sorted({
+    0,
+    1,
+    2,
+    independent_source_page_count // 2,
+    independent_source_page_count - 1,
+})
+independent_pages = len(independent_page_indices)
 independent_reference_parts = [
     independent_source[index].get_text("text") or ""
-    for index in range(independent_pages)
+    for index in independent_page_indices
 ]
 independent_reference = "\n".join(independent_reference_parts)
 if len(normalize(independent_reference)) < 300:
     raise SystemExit("Independent Arabic PDF has insufficient selectable reference text")
 independent_subset = pymupdf.open()
-independent_subset.insert_pdf(
-    independent_source, from_page=0, to_page=independent_pages - 1
-)
+for page_index in independent_page_indices:
+    independent_subset.insert_pdf(
+        independent_source, from_page=page_index, to_page=page_index
+    )
 independent_pdf_bytes = independent_subset.tobytes()
 independent_subset.close()
 with TestClient(main.app) as client:
@@ -572,7 +579,7 @@ with TestClient(main.app) as client:
         "/api/convert/pdf-to-docx",
         files={
             "file": (
-                "real-hail-roads-regulation-first-pages.pdf",
+                "real-roads-buildings-arabic-selected-pages.pdf",
                 independent_pdf_bytes,
                 "application/pdf",
             )
@@ -595,12 +602,54 @@ independent_quality = analyze_pdf_docx_quality(
 independent_arabic_chars = sum(
     1 for char in independent_text if "\u0600" <= char <= "\u06ff"
 )
+
+# Run the experimental native-hybrid layout path on the exact same page sample.
+# This is a diagnostic candidate only: the default production route is unchanged.
+independent_hybrid_report = {"status": "not_generated", "production_eligible": False}
+try:
+    with patch.dict(os.environ, {
+        "PDF_DOCX_HYBRID_NATIVE_PAGES": "true",
+        "PDF_DOCX_NATIVE_COLUMNS": "false",
+        "PDF_DOCX_NATIVE_SIMPLE_PAGES": "false",
+    }):
+        hybrid_docx, hybrid_engine, _hybrid_quality_text = (
+            main._convert_pdf_to_docx_adaptive(independent_pdf_bytes, "", True)
+        )
+    if not hybrid_docx.startswith(b"PK"):
+        raise ValueError("Native-hybrid candidate did not produce a DOCX package")
+    hybrid_text, hybrid_paragraphs, hybrid_images = read_docx(hybrid_docx)
+    hybrid_quality = analyze_pdf_docx_quality(independent_pdf_bytes, hybrid_docx)
+    hybrid_structure = docx_structure_metrics(hybrid_docx, independent_reference)
+    independent_hybrid_report = {
+        "status": "converted",
+        "engine": hybrid_engine,
+        "production_eligible": False,
+        "output_bytes": len(hybrid_docx),
+        "editable_chars": len(hybrid_text),
+        "paragraphs": hybrid_paragraphs,
+        "images": hybrid_images,
+        "quality": hybrid_quality,
+        "structure": hybrid_structure,
+        "cer_vs_pdf_text": cer(independent_reference, hybrid_text),
+        "render": render_docx_metrics(hybrid_docx, independent_source[0]),
+    }
+    (OUT / "real-roads-buildings-arabic-native-hybrid-candidate.docx").write_bytes(
+        hybrid_docx
+    )
+except Exception as exc:
+    independent_hybrid_report = {
+        "status": "candidate_failed",
+        "production_eligible": False,
+        "error": f"{type(exc).__name__}: {exc}"[:1200],
+    }
+
 independent_report = {
     "status": "converted",
     "source": "Roads and Buildings regulation (Arabic), independent municipal ministry source",
     "source_url": "https://momah.gov.sa/sites/default/files/2022-02/%D9%86%D8%B8%D8%A7%D9%85%20%D8%A7%D9%84%D8%B7%D8%B1%D9%82%20%D9%88%D8%A7%D9%84%D9%85%D8%A8%D8%A7%D9%86%D9%8A%20%D8%A7%D9%84%D9%86%D8%B3%D8%AE%D8%A9%20%D8%A7%D9%84%D9%86%D9%87%D8%A7%D8%A6%D9%8A%D8%A9.pdf",
     "source_page_count": independent_source_page_count,
     "tested_pages": independent_pages,
+    "tested_source_pages": [index + 1 for index in independent_page_indices],
     "reference_chars": len(independent_reference),
     "reference_arabic_chars": sum(
         1 for char in independent_reference if "\u0600" <= char <= "\u06ff"
@@ -613,7 +662,7 @@ independent_report = {
     "quality": independent_quality,
     "render": render_docx_metrics(independent_docx, independent_source[0]),
 }
-(OUT / "real-hail-roads-regulation-first-pages.docx").write_bytes(independent_docx)
+(OUT / "real-roads-buildings-arabic-selected-pages.docx").write_bytes(independent_docx)
 independent_source.close()
 
 report = {
@@ -622,6 +671,7 @@ report = {
     "source_page_count": source.page_count,
     "tested_pages": 1,
     "independent_arabic_document": independent_report,
+    "independent_native_hybrid_candidate": independent_hybrid_report,
     "source_reference_chars": len(reference),
     "native_layout_candidate": native_layout_candidate,
     "native_merged_candidate": native_merged_candidate,
