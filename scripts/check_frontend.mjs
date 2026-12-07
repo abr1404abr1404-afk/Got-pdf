@@ -63,7 +63,7 @@ for (const match of html.matchAll(scriptPattern)) {
   }
 }
 
-for (const feature of ['id="inspectEngines"', 'id="openOverlayPreview"', 'href="./pdf-overlay-editor.html"', 'id="viewEngineReport"', 'AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib)', 'AlFaqiEngineInspectionReport.summarizeInspection', '/api/pdf/document/reconcile', 'doc.engineInspection=result', 'showEngineInspectionReport(engineInspectionReports())', 'downloadEngineInspectionReport(currentEngineInspectionReports)', 'تنزيل التقرير JSON', 'يتطلب فحص المحركات إرسال نسخة من ملفات PDF المحددة إلى خادم الفلقي']) {
+for (const feature of ['id="inspectEngines"', 'id="openNativePdfEditor"', 'id="openOverlayPreview"', 'href="./pdf-overlay-editor.html"', 'id="viewEngineReport"', 'AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib)', 'AlFaqiEngineInspectionReport.summarizeInspection', '/api/pdf/document/reconcile', 'doc.engineInspection=result', 'showEngineInspectionReport(engineInspectionReports())', 'downloadEngineInspectionReport(currentEngineInspectionReports)', 'تنزيل التقرير JSON', 'يتطلب فحص المحركات إرسال نسخة من ملفات PDF المحددة إلى خادم الفلقي']) {
   if (!html.includes(feature)) failures.push("Explicit cross-engine PDF inspection action is missing or incomplete: " + feature);
 }
 
@@ -348,6 +348,34 @@ if (dockStart < 0 || dockEnd < 0) {
     }
   }
 }
+// Keep the real PDFium/EditCore text editor reachable from the main UI.
+const nativeEditorPath = path.join(root, "edit-pdf-text.html");
+try {
+  const nativeEditor = fs.readFileSync(nativeEditorPath, "utf8");
+  const editorAssets = [
+    "vendor/bentopdf-editcore/editcore/app.js",
+    "vendor/bentopdf-editcore/editcore/core.js",
+    "vendor/bentopdf-editcore/editcore/engine-loader.js",
+    "vendor/bentopdf-editcore/editcore/edit-pdf-text.css"
+  ];
+  for (const asset of editorAssets) {
+    if (!fs.existsSync(path.join(root, asset))) failures.push("Native PDF editor asset is missing: " + asset);
+  }
+  for (const feature of [
+    'id="pdf-source"', 'id="text-editor-app"', 'id="save"',
+    'import { openFile, engineReady } from "./vendor/bentopdf-editcore/editcore/app.js";',
+    'await engineReady', 'await openFile(file)', 'هذا هو مسار التحرير الفعلي',
+    'دعم العربية وRTL قيد التحقق'
+  ]) {
+    if (!nativeEditor.includes(feature)) failures.push("Native PDF text editor entry is incomplete: " + feature);
+  }
+  if (!html.includes('id="openNativePdfEditor"') || !html.includes('href="./edit-pdf-text.html"')) {
+    failures.push("The main toolbar must link to the real native PDF text editor.");
+  }
+} catch (error) {
+  failures.push("Native PDF text editor entry is missing or invalid: " + error.stack);
+}
+
 // Validate the standalone Alfalqi overlay-preview page without executing browser code.
 const overlayPagePath = path.join(root, "pdf-overlay-editor.html");
 try {
