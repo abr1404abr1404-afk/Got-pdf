@@ -23,6 +23,7 @@ def make_pdf():
 class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         main._pdf_workflow_sessions = PDFWorkflowSessionStore()
+        main._request_limiter = main.SlidingWindowRateLimiter(max_keys=4096)
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=main.app),
             base_url="http://testserver",
