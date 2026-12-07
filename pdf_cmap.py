@@ -16,7 +16,7 @@ MAX_SOURCE_CODE_BYTES = 4
 MAX_DESTINATION_BYTES = 16
 
 _TOKEN = re.compile(
-    rb"\s+|%[^\r\n]*|<([0-9A-Fa-f\s]*)>|\((?:\\\\.|[^\\\\)])*\)|"
+    rb"\s+|%[^\r\n]*|<([0-9A-Fa-f\s]*)>|\((?:\\.|[^\\)])*\)|"
     rb"\[|\]|[{}]|[+-]?[0-9]+|[A-Za-z][A-Za-z0-9_]*|/[^\s<>\[\](){}%/]+"
 )
 
