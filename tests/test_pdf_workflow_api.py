@@ -287,6 +287,56 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
         with pymupdf.open(stream=undone.content, filetype="pdf") as restored:
             self.assertIn("SECRET-CODE-9281", restored[0].get_text())
 
+    async def test_overlay_and_form_editors_commit_to_the_same_revision_journal(self):
+        def make_pdf(text):
+            document = pymupdf.open()
+            page = document.new_page(width=320, height=420)
+            page.insert_text((25, 55), text)
+            payload = document.tobytes()
+            document.close()
+            return payload
+
+        source = make_pdf("Original source")
+        overlay = make_pdf("Overlay export committed")
+        form_fill = make_pdf("Form values committed")
+        opened = await self.client.post(
+            "/api/pdf/workflow/session/open",
+            files={"file": ("source.pdf", source, "application/pdf")},
+        )
+        self.assertEqual(opened.status_code, 200, opened.text[:300])
+        session_id = opened.json()["session_id"]
+
+        overlay_commit = await self.client.post(
+            f"/api/pdf/workflow/session/{session_id}/commit-client",
+            data={"expected_revision": "0", "operation": "browser_overlay_export"},
+            files={"file": ("overlay.pdf", overlay, "application/pdf")},
+        )
+        self.assertEqual(overlay_commit.status_code, 200, overlay_commit.text[:300])
+        self.assertEqual(overlay_commit.json()["revision"], 1)
+        self.assertEqual(overlay_commit.json()["operation"], "browser_overlay_export")
+
+        form_commit = await self.client.post(
+            f"/api/pdf/workflow/session/{session_id}/commit-client",
+            data={"expected_revision": "1", "operation": "pdf_form_fill"},
+            files={"file": ("form-fill.pdf", form_fill, "application/pdf")},
+        )
+        self.assertEqual(form_commit.status_code, 200, form_commit.text[:300])
+        self.assertEqual(form_commit.json()["revision"], 2)
+        self.assertEqual(form_commit.json()["operation"], "pdf_form_fill")
+        self.assertEqual(
+            [item["operation"] for item in form_commit.json()["journal"]],
+            ["browser_overlay_export", "pdf_form_fill"],
+        )
+
+        undone = await self.client.post(
+            f"/api/pdf/workflow/session/{session_id}/undo",
+            data={"expected_revision": "2"},
+        )
+        self.assertEqual(undone.status_code, 200, undone.text[:300])
+        with pymupdf.open(stream=undone.content, filetype="pdf") as result:
+            self.assertIn("Overlay export committed", result[0].get_text())
+            self.assertNotIn("Form values committed", result[0].get_text())
+
     async def test_stale_revision_and_empty_undo_are_rejected(self):
         opened = await self.open_session()
         session_id = opened["session_id"]
