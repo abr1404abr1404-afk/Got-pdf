@@ -2,7 +2,13 @@ import unittest
 
 import pymupdf
 
-from pdf_image_tools import _base14_font_alias, _render_matches_outside_rect,  list_pdf_images, edit_pdf_images, inspect_pdf_objects, edit_pdf_vector_objects, delete_isolated_pdf_text, replace_isolated_latin_pdf_text, replace_isolated_arabic_pdf_text, recolor_isolated_pdf_vector, scale_isolated_pdf_vector, restyle_isolated_pdf_vector, move_isolated_pdf_vector, edit_pdf_images
+from pdf_image_tools import (
+    _base14_font_alias, _render_matches_outside_rect,
+    list_pdf_images, edit_pdf_images, inspect_pdf_objects, edit_pdf_vector_objects,
+    delete_isolated_pdf_text, replace_isolated_latin_pdf_text,
+    replace_isolated_arabic_pdf_text, recolor_isolated_pdf_vector,
+    scale_isolated_pdf_vector, restyle_isolated_pdf_vector, move_isolated_pdf_vector,
+)
 
 
 class PdfImageToolsTests(unittest.TestCase):
