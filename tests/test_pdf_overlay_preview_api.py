@@ -6,7 +6,7 @@ import httpx
 import pymupdf
 
 import main
-from document_operations import DocumentOperation, OperationTransaction, ReadOnlyObjectError
+from document_operations import DocumentOperation, OperationTransaction
 from document_model import Rect
 from pdf_editor_session import PDFEditorSession
 
@@ -33,14 +33,19 @@ class OverlayPreviewApiTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.client.aclose()
 
-    async def post_preview(self, transaction):
+    async def post_preview_payload(self, transaction_json, *, source=None, page_id=None):
         return await self.client.post(
             "/api/pdf/document/overlay-preview",
             files={
-                "file": ("sample.pdf", self.source, "application/pdf"),
-                "transaction": (None, json.dumps(transaction.to_dict(), ensure_ascii=False)),
-                "page_id": (None, self.page_id),
+                "file": ("sample.pdf", self.source if source is None else source, "application/pdf"),
+                "transaction": (None, transaction_json),
+                "page_id": (None, self.page_id if page_id is None else page_id),
             },
+        )
+
+    async def post_preview(self, transaction):
+        return await self.post_preview_payload(
+            json.dumps(transaction.to_dict(), ensure_ascii=False)
         )
 
     async def test_preview_returns_user_overlay_draw_commands_only(self):
@@ -113,6 +118,27 @@ class OverlayPreviewApiTests(unittest.IsolatedAsyncioTestCase):
         response = await self.post_preview(transaction)
 
         self.assertEqual(response.status_code, 400)
+
+    async def test_preview_rejects_malformed_transaction_json(self):
+        response = await self.post_preview_payload("{not-json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("not valid JSON", response.text)
+
+    async def test_preview_rejects_transaction_over_two_megabytes_before_parsing(self):
+        oversized = " " * (2 * 1024 * 1024 + 1)
+        response = await self.post_preview_payload(oversized)
+        self.assertEqual(response.status_code, 413)
+        self.assertIn("2 MB transaction limit", response.text)
+
+    async def test_preview_rejects_non_pdf_upload(self):
+        response = await self.post_preview_payload("{}", source=b"not a PDF")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("PDF header", response.text)
+
+    async def test_preview_rejects_empty_page_id(self):
+        response = await self.post_preview_payload("{}", page_id="   ")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("page_id", response.text)
 
 
 if __name__ == "__main__":
