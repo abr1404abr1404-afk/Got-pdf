@@ -54,7 +54,7 @@ test("Arabic source paragraph can be edited, exported, reopened, and searched", 
   const pageErrors = [];
   page.on("pageerror", error => pageErrors.push(error.message));
   try {
-    await page.goto(baseUrl + "/edit-pdf-text.html", { waitUntil: "domcontentloaded" });
+    await page.goto(baseUrl + "/edit-pdf-text.html?testDiagnostics=1", { waitUntil: "domcontentloaded" });
     await page.locator("#pdf-source").setInputFiles({
       name: "arabic-source.pdf",
       mimeType: "application/pdf",
@@ -62,14 +62,21 @@ test("Arabic source paragraph can be edited, exported, reopened, and searched", 
     });
 
     await page.waitForFunction(() =>
-      !document.querySelector("#text-editor-app").hidden &&
-      document.querySelectorAll("#overlay .para-box").length > 0,
+      document.querySelector("#docName").textContent === "arabic-source.pdf" &&
+      document.querySelector("#page").width > 0 &&
+      typeof window.__editCoreDiagnostics === "function",
       null, { timeout: 150000 }
     );
-    const editableParagraphs = await page.locator("#overlay .para-box").count();
-    assert.ok(editableParagraphs > 0, "PDFium must expose at least one editable source paragraph");
+    const diagnostics = await page.evaluate(() => window.__editCoreDiagnostics());
+    const editableBoxes = page.locator("#overlay .para-box:not(.block-box)");
+    const editableParagraphs = await editableBoxes.count();
+    assert.ok(
+      editableParagraphs > 0,
+      "PDFium must expose at least one editable source paragraph. Diagnostics: " +
+        JSON.stringify(diagnostics)
+    );
 
-    await page.locator("#overlay .para-box").first().click({ force: true });
+    await editableBoxes.first().click({ force: true });
     const editor = page.locator("#overlay .editor [contenteditable=true]");
     await editor.waitFor({ state: "visible", timeout: 15000 });
     await editor.fill("تم تعديل النص العربي بنجاح");
