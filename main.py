@@ -3107,6 +3107,8 @@ async def apply_pdf_workflow_image_edits(
         except (ValueError, UnicodeError, json.JSONDecodeError):
             report = {"report_decode": "failed"}
     report["image_operations"] = len(parsed)
+    report["source_modified"] = True
+    report["upstream_operation"] = "embedded_image_edit"
     try:
         state = session.commit(
             output,
@@ -3165,7 +3167,11 @@ async def apply_pdf_workflow_redaction(
     if len(output) > MAX_CONVERTED_MB * 1024 * 1024:
         raise HTTPException(413, "حجم PDF الناتج يتجاوز الحد المسموح.")
     import base64
-    report = {"regions_json_bytes": len(regions.encode("utf-8"))}
+    report = {
+        "regions_json_bytes": len(regions.encode("utf-8")),
+        "source_modified": True,
+        "upstream_operation": "permanent_redaction",
+    }
     encoded_report = recovery.headers.get("X-Edit-Assist-Report", "")
     if encoded_report:
         try:
