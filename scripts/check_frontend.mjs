@@ -363,7 +363,7 @@ try {
     'id="upload-consent"', 'if (!$("upload-consent").checked)',
     '/api/pdf/document/inspect', '/api/pdf/document/overlay-preview',
     'origin: "alfalqi_user"', 'writes_pdf_bytes !== false',
-    'imported_objects_included !== false', 'النصوص الأصلية المستوردة للقراءة فقط',
+    'imported_objects_included !== false', 'selectedFile.size > 10 * 1024 * 1024', 'pdfDocument.numPages > 5', 'النصوص الأصلية المستوردة للقراءة فقط',
     'لم يتغير PDF ولم يُنشأ ملف محفوظ'
   ]) {
     if (!overlayPage.includes(feature)) failures.push("Overlay preview safety/integration contract is missing: " + feature);
