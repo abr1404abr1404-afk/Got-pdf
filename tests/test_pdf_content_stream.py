@@ -6,6 +6,7 @@ from pdf_content_stream import (
     ContentStreamSyntaxError,
     UnsupportedContentStream,
     analyze_pdf_content_stream,
+    inspect_pdf_content_streams,
 )
 
 
@@ -108,6 +109,66 @@ class PdfContentStreamAnalyzerTests(unittest.TestCase):
             with self.subTest(content=content):
                 with self.assertRaises(ContentStreamSyntaxError):
                     analyze_pdf_content_stream(content)
+
+
+    def test_double_quote_operator_accepts_hexadecimal_text_string(self):
+        content = b"BT 3 4 <4142> \" ET"
+        report = analyze_pdf_content_stream(content)
+        operation = report["text_operations"][0]
+        self.assertEqual(operation["operator"], '"')
+        start, end = operation["string_spans"][0]
+        self.assertEqual(content[start:end], b"<4142>")
+
+    def test_refuses_xobject_invocations_for_recursive_text_visibility(self):
+        with self.assertRaisesRegex(UnsupportedContentStream, "XObject invocation"):
+            analyze_pdf_content_stream(b"q /Fm0 Do Q")
+
+    def test_refuses_unknown_content_operators(self):
+        with self.assertRaisesRegex(UnsupportedContentStream, "unknown content-stream operator"):
+            analyze_pdf_content_stream(b"BT (visible) Tj ET ZZ")
+
+    def test_reads_multiple_contents_streams_and_maps_their_ranges(self):
+        doc = pymupdf.open()
+        page = doc.new_page(width=240, height=140)
+        first_xref = doc.get_new_xref()
+        doc.update_object(first_xref, "<<>>")
+        doc.update_stream(first_xref, b"BT (first) Tj ET ")
+        second_xref = doc.get_new_xref()
+        doc.update_object(second_xref, "<<>>")
+        doc.update_stream(second_xref, b"BT (second) Tj ET")
+        doc.xref_set_key(page.xref, "Contents", f"[{first_xref} 0 R {second_xref} 0 R]")
+        source = doc.tobytes()
+        doc.close()
+
+        report = inspect_pdf_content_streams(source)
+        page_report = report["pages"][0]
+        self.assertTrue(report["read_only"])
+        self.assertFalse(report["rewriting_enabled"])
+        self.assertEqual(page_report["analysis_status"], "parsed")
+        self.assertEqual(page_report["analysis"]["text_operation_count"], 2)
+        self.assertEqual(page_report["content_xrefs"], [first_xref, second_xref])
+        self.assertTrue(page_report["stream_offsets_are_mappable"])
+        self.assertEqual(len(page_report["stream_segments"]), 2)
+        self.assertLess(
+            page_report["stream_segments"][0]["byte_range"][0],
+            page_report["stream_segments"][1]["byte_range"][0],
+        )
+
+    def test_page_inspector_reports_unsupported_inline_image_without_mutation(self):
+        doc = pymupdf.open()
+        page = doc.new_page(width=240, height=140)
+        xref = doc.get_new_xref()
+        doc.update_object(xref, "<<>>")
+        doc.update_stream(xref, b"BT (before) Tj ET BI /W 1 /H 1 ID \\x00 EI")
+        page.set_contents(xref)
+        source = doc.tobytes()
+        before = __import__("hashlib").sha256(source).hexdigest()
+        doc.close()
+
+        report = inspect_pdf_content_streams(source)
+        self.assertEqual(report["pages"][0]["analysis_status"], "unsupported")
+        self.assertIn("inline images", report["pages"][0]["analysis_error"])
+        self.assertEqual(__import__("hashlib").sha256(source).hexdigest(), before)
 
     def test_applies_size_and_input_type_limits(self):
         with self.assertRaises(TypeError):
