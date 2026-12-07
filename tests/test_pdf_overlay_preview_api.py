@@ -9,6 +9,7 @@ import main
 from document_operations import DocumentOperation, OperationTransaction
 from document_model import Rect
 from pdf_editor_session import PDFEditorSession
+from request_limits import SlidingWindowRateLimiter
 
 
 def sample_pdf():
@@ -22,6 +23,9 @@ def sample_pdf():
 
 class OverlayPreviewApiTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        # Each API test starts with a fresh limiter so earlier test requests do not
+        # consume the per-minute budget of later cases sharing the ASGI client IP.
+        main._request_limiter = SlidingWindowRateLimiter()
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=main.app),
             base_url="http://testserver",
