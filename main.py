@@ -2957,6 +2957,11 @@ async def commit_client_pdf_workflow_revision(
     }
     if operation not in allowed_operations:
         raise HTTPException(422, "نوع عملية الحفظ المشتركة غير مدعوم.")
+    engine_name = {
+        "pdfium_editcore_native_export": "bentopdf_editcore_pdfium",
+        "browser_overlay_export": "alfalqi_browser_overlay",
+        "pdf_form_fill": "pdf_lib_form",
+    }[operation]
     try:
         session = _pdf_workflow_sessions.get(session_id)
         current = session.read(expected_revision=expected_revision)
@@ -2994,13 +2999,14 @@ async def commit_client_pdf_workflow_revision(
             output,
             expected_revision=expected_revision,
             operation=operation,
-            report={"engine": operation, "page_count": page_count},
+            report={"engine": engine_name, "operation": operation, "page_count": page_count},
         )
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
     return {
         **state,
-        "engine": operation,
+        "engine": engine_name,
+        "operation": operation,
         "message": "تم اعتماد نسخة المحرر ضمن سجل الملف المشترك.",
     }
 
