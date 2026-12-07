@@ -53,7 +53,24 @@ test("Arabic source paragraph can be edited, exported, reopened, and searched", 
   const page = await browser.newPage({ acceptDownloads: true });
   const pageErrors = [];
   page.on("pageerror", error => pageErrors.push(error.message));
-  await page.addInitScript(() => { window.__testPageErrors = []; });
+  await page.addInitScript(() => {
+    window.__testPageErrors = [];
+    window.addEventListener("error", event => {
+      window.__testPageErrors.push({
+        message: event.message,
+        filename: event.filename,
+        line: event.lineno,
+        column: event.colno,
+        stack: event.error?.stack || ""
+      });
+    });
+    window.addEventListener("unhandledrejection", event => {
+      window.__testPageErrors.push({
+        message: String(event.reason?.message || event.reason),
+        stack: event.reason?.stack || ""
+      });
+    });
+  });
   const consoleErrors = [];
   const failedRequests = [];
   page.on("console", message => {
