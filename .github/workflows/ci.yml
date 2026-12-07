@@ -58,12 +58,17 @@ jobs:
         run: |
           npm install --no-save playwright
           npx playwright install --with-deps chromium
-      - name: Run responsive UI emulation
+      - name: Install Arabic PDFium round-trip fixture dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-core
+          python -m pip install 'PyMuPDF>=1.28.0,<2'
+      - name: Run responsive UI emulation and real PDF editing tests
         run: |
           mkdir -p artifacts
           node tests/ui/emulate-toolbar.mjs
           node tests/ui/compare-local.mjs
-          node --test --test-reporter=spec tests/ui/overlay-preview-page.test.mjs
+          node --test --test-reporter=spec tests/ui/overlay-preview-page.test.mjs tests/ui/editcore-arabic-roundtrip.test.mjs
       - name: Upload emulator screenshots
         if: always()
         uses: actions/upload-artifact@v4
