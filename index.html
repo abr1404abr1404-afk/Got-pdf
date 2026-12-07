@@ -3970,6 +3970,10 @@ comparePicker.onchange=async()=>{
 };
 
 let pdfObjectWorkflow=null;
+const nativeEditorLink=$("openNativePdfEditor");
+if(nativeEditorLink)nativeEditorLink.addEventListener("click",()=>{
+  if(pdfObjectWorkflow)nativeEditorLink.href="./edit-pdf-text.html?workflow_session="+encodeURIComponent(pdfObjectWorkflow.session_id);
+});
 function pdfWorkflowDocumentIndex(){
   const documentIndexes=[...new Set(pages.map(p=>p.d))];
   if(documentIndexes.length!==1)throw new Error("جلسة التحرير المشتركة تعمل على ملف PDF واحد في كل مرة. افتح الملف المطلوب وحده ثم أعد المحاولة.");
@@ -5276,6 +5280,28 @@ if(engineInspectButton){
 
 
 render();
+(async()=>{
+  const sessionId=new URLSearchParams(location.search).get("workflow_session");
+  if(!sessionId)return;
+  try{
+    const base=apiBase();
+    const stateResponse=await fetch(base+"/api/pdf/workflow/session/"+encodeURIComponent(sessionId));
+    const state=await stateResponse.json().catch(()=>({}));
+    if(!stateResponse.ok)throw new Error(state.detail||"انتهت جلسة الملف المشتركة.");
+    const fileResponse=await fetch(base+"/api/pdf/workflow/session/"+encodeURIComponent(sessionId)+"/download");
+    if(!fileResponse.ok)throw new Error("تعذّر استعادة نسخة PDF الحالية من الجلسة.");
+    const revision=Number(fileResponse.headers.get("X-Workflow-Revision")||state.revision);
+    const bytes=new Uint8Array(await fileResponse.arrayBuffer());
+    const file=new File([bytes],"alfalqi-workflow.pdf",{type:"application/pdf"});
+    await load([file],false);
+    pdfObjectWorkflow={...state,revision,selectionKey:"document:0",documentIndex:0};
+    await refreshPdfWorkflowState(base);
+    toast("استُعيد الملف من جلسة التحرير المشتركة. يمكن متابعة التعديل في الأدوات المختلفة.");
+  }catch(error){
+    console.error("Shared PDF workflow restore failed:",error);
+    toast(error.message||"تعذّر استعادة جلسة التحرير المشتركة.");
+  }
+})();
 </script>
 <script src="./viewer-upgrade.js" defer></script>
 <script src="./experience-toolbar.js" defer></script>
