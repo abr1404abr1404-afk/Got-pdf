@@ -335,6 +335,11 @@ def analyze_pdf_content_stream(content: bytes | bytearray | memoryview) -> dict[
                 "operation_count": 0,
             }
             continue
+        if operator in {"q", "Q"}:
+            # q/Q save and restore graphics state, including text-state parameters.
+            # Do not attribute following strings until a fresh Tf establishes the font.
+            active_font_resource = None
+            continue
         if operator == "ET":
             if active_text_object is None:
                 raise ContentStreamSyntaxError("ET without a matching BT")
@@ -478,7 +483,7 @@ def _trace_tounicode_coverage(content: bytes, analysis: dict[str, Any],
         font = fonts.get(resource_name or "")
         mappings = (font or {}).get("_to_unicode_mappings")
         summary = (font or {}).get("to_unicode_summary")
-        if not font or not mappings or not summary:
+        if not font or mappings is None or not summary:
             undecodable_operations += 1
             continue
         item = stats.setdefault(resource_name, {
