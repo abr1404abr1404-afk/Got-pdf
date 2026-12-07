@@ -4262,14 +4262,21 @@ function renderPdfImageItems(){
   }
   $("pdfImageApply").disabled=!pdfImageItems.length;
 }
-async function analyzePdfImages(){
+async function analyzePdfImages(reuseSession=false){
   if(!pages.length)return toast("افتح ملف PDF أولًا.");
   const base=apiBase();if(!base)return toast("خادم الفلقي غير متصل.");
-  if(!confirm("سيتم إرسال نسخة PDF الحالية إلى خادم الفلقي لتحليل الصور المضمنة وإرجاع معايناتها. تابع فقط إذا كنت توافق."))return;
+  if(!reuseSession&&!confirm("سيتم إرسال نسخة PDF الحالية إلى خادم الفلقي لتحليل الصور المضمنة وإرجاع معايناتها ضمن جلسة التحرير المشتركة. تابع فقط إذا كنت توافق."))return;
   const button=$("pdfImageAnalyze");button.disabled=true;
   $("pdfImageManager").style.display="flex";$("pdfImageStatus").textContent="جارٍ تحليل الصور…";$("pdfImageList").replaceChildren();pdfImageItems=[];
   try{
-    const selected=pages.filter(p=>p.sel),bytes=await buildPdf(selected.length?selected:pages),form=new FormData();
+    const selected=pages.filter(p=>p.sel);
+    let bytes;
+    if(pdfObjectWorkflow)bytes=await getPdfWorkflowBytes(base);
+    else{
+      bytes=await buildPdf(selected.length?selected:pages);
+      await ensurePdfWorkflowSession(base,bytes);
+    }
+    const form=new FormData();
     form.append("file",new Blob([bytes],{type:"application/pdf"}),safeName()+".pdf");
     const response=await fetch(base+"/api/pdf/images/list",{method:"POST",body:form});
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر تحليل الصور.");}
@@ -4308,14 +4315,18 @@ $("pdfImageApply").onclick=async()=>{
   if(!confirm("سيتم تطبيق التغييرات على نسخة PDF جديدة. هل تريد المتابعة؟"))return;
   const button=$("pdfImageApply");button.disabled=true;
   try{
-    const selected=pages.filter(p=>p.sel),bytes=await buildPdf(selected.length?selected:pages),form=new FormData();
-    form.append("file",new Blob([bytes],{type:"application/pdf"}),safeName()+".pdf");form.append("operations",JSON.stringify(operations));
-    const response=await fetch(base+"/api/pdf/images/edit",{method:"POST",body:form});
+    if(!pdfObjectWorkflow)throw new Error("ابدأ تحليل صور الملف لفتح جلسة التحرير المشتركة.");
+    const form=new FormData();
+    form.append("expected_revision",String(pdfObjectWorkflow.revision));
+    form.append("operations",JSON.stringify(operations));
+    const response=await fetch(base+"/api/pdf/workflow/session/"+encodeURIComponent(pdfObjectWorkflow.session_id)+"/images",{method:"POST",body:form});
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر تعديل الصور.");}
+    pdfObjectWorkflow.revision=Number(response.headers.get("X-Workflow-Revision")||pdfObjectWorkflow.revision);
     const output=new Uint8Array(await response.arrayBuffer());
-    $("pdfImageManager").style.display="none";
     await saveFile(safeName()+"-images-edited.pdf",output,"application/pdf");
-    toast("تم إنشاء نسخة PDF بتعديلات الصور. الملف الأصلي لم يتغير.");
+    $("pdfImageStatus").textContent="تم حفظ تعديل الصور في جلسة الملف المشتركة؛ يمكنك متابعة تحرير العناصر الأخرى على النسخة نفسها.";
+    await analyzePdfImages(true);
+    toast("تم تطبيق تعديلات الصور على نسخة الملف المشتركة.");
   }catch(error){console.error(error);toast(error.message||"تعذّر تعديل الصور.");}
   finally{button.disabled=false}
 };
