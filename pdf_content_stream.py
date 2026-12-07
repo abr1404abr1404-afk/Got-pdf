@@ -5,14 +5,19 @@ not decode glyphs, infer Unicode, resolve fonts, or rewrite a PDF content stream
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass
 from typing import Any
+
+import pymupdf
 
 MAX_CONTENT_STREAM_BYTES = 8 * 1024 * 1024
 MAX_CONTENT_TOKENS = 200_000
 MAX_COMPOSITE_DEPTH = 32
 MAX_PENDING_OPERANDS = 1_024
+MAX_CONTENT_STREAMS_PER_PAGE = 128
+MAX_TOTAL_CONTENT_BYTES = 32 * 1024 * 1024
 
 _WHITESPACE = b"\x00\t\n\f\r "
 _DELIMITERS = b"()<>[]{}/%"
@@ -23,6 +28,23 @@ _TEXT_OPERATORS = frozenset({
     "Tc", "Tw", "Tz", "TL", "Tf", "Tr", "Ts",
     "Td", "TD", "Tm", "T*",
     "Tj", "TJ", "'", '"',
+})
+
+# PDF 1.7 content-stream operators. Unknown operators cannot be assumed inert.
+_CONTENT_OPERATORS = frozenset({
+    "w", "J", "j", "M", "d", "ri", "i", "gs",
+    "q", "Q", "cm",
+    "m", "l", "c", "v", "y", "h", "re",
+    "S", "s", "f", "F", "f*", "B", "B*", "b", "b*", "n",
+    "W", "W*",
+    "BT", "ET", "Tc", "Tw", "Tz", "TL", "Tf", "Tr", "Ts",
+    "Td", "TD", "Tm", "T*", "Tj", "TJ", "'", '"',
+    "d0", "d1",
+    "CS", "cs", "SC", "SCN", "sc", "scn", "G", "g",
+    "RG", "rg", "K", "k",
+    "sh", "Do",
+    "MP", "DP", "BMC", "BDC", "EMC",
+    "BX", "EX", "BI", "ID", "EI",
 })
 
 
@@ -118,7 +140,14 @@ class _Scanner:
             current = self.data[self.position]
             if current in _WHITESPACE or current in _DELIMITERS:
                 break
-            self.position += 1
+            if current == ord("#"):
+                if (self.position + 2 >= self.length
+                        or self.data[self.position + 1] not in _HEX_DIGITS
+                        or self.data[self.position + 2] not in _HEX_DIGITS):
+                    raise ContentStreamSyntaxError("invalid hexadecimal escape in name")
+                self.position += 3
+            else:
+                self.position += 1
         return _Token("name", start, self.position, self.data[start:self.position])
 
     def _read_array(self, depth: int) -> _Token:
@@ -221,7 +250,9 @@ def _validate_text_operator(operator: str, operands: tuple[_Token, ...]) -> list
             raise ContentStreamSyntaxError(f"invalid string operand for {operator}")
         string_spans.append([operands[0].start, operands[0].end])
     elif operator == '"':
-        _require_operands(operator, operands, ("number", "number", "literal_string"))
+        if (len(operands) != 3 or operands[0].kind != "number"
+                or operands[1].kind != "number" or not _is_string(operands[2])):
+            raise ContentStreamSyntaxError('invalid string operands for "')
         string_spans.append([operands[2].start, operands[2].end])
     elif operator == "TJ":
         _require_operands(operator, operands, ("array",))
@@ -279,8 +310,16 @@ def analyze_pdf_content_stream(content: bytes | bytearray | memoryview) -> dict[
         operands = tuple(pending)
         pending.clear()
 
+        if operator not in _CONTENT_OPERATORS:
+            raise UnsupportedContentStream(f"unknown content-stream operator: {operator}")
         if operator == "BI":
+            # Stop at BI itself: inline-image payload bytes are not PDF tokens.
             raise UnsupportedContentStream("inline images are not supported by this analyzer")
+        if operator in {"ID", "EI"}:
+            raise ContentStreamSyntaxError(f"unexpected inline-image marker: {operator}")
+        if operator == "Do":
+            # A Form XObject may draw additional text outside this page stream.
+            raise UnsupportedContentStream("XObject invocation requires recursive resource analysis")
         if operator == "BT":
             if active_text_object is not None:
                 raise ContentStreamSyntaxError("nested BT operator")
@@ -331,3 +370,122 @@ def analyze_pdf_content_stream(content: bytes | bytearray | memoryview) -> dict[
         "text_operation_count": len(text_operations),
         "text_operations": text_operations,
     }
+
+
+def inspect_pdf_content_streams(data: bytes | bytearray | memoryview) -> dict[str, Any]:
+    """Read every page's complete Contents sequence and trace supported text operators.
+
+    Offsets refer to Page.read_contents()'s concatenated byte sequence. Per-stream
+    offsets are returned only if concatenating decoded xref streams reproduces
+    that exact sequence. This function never calls clean_contents() or
+    update_stream(), and never changes the source document.
+    """
+    if not isinstance(data, (bytes, bytearray, memoryview)):
+        raise TypeError("PDF input must be bytes-like")
+    source = bytes(data)
+    if not source.startswith(b"%PDF-"):
+        raise ValueError("المدخل ليس ملف PDF صالحًا.")
+    try:
+        document = pymupdf.open(stream=source, filetype="pdf")
+    except Exception as exc:
+        raise ValueError("تعذّر فتح ملف PDF لتحليل تدفقات المحتوى.") from exc
+    if document.needs_pass:
+        document.close()
+        raise ValueError("افتح الملف المحمي بكلمة المرور أولًا.")
+    if not 1 <= document.page_count <= 200:
+        document.close()
+        raise ValueError("عدد صفحات الملف خارج الحد المسموح.")
+
+    pages: list[dict[str, Any]] = []
+    total_bytes = 0
+    try:
+        for page_index in range(document.page_count):
+            page = document.load_page(page_index)
+            try:
+                content = page.read_contents()
+                xrefs = [int(xref) for xref in page.get_contents()]
+            except Exception as exc:
+                pages.append({
+                    "page": page_index + 1,
+                    "analysis_error": "page_content_sequence_unreadable",
+                    "error_type": type(exc).__name__,
+                    "text_operations": [],
+                    "rewriting_enabled": False,
+                })
+                continue
+
+            total_bytes += len(content)
+            if total_bytes > MAX_TOTAL_CONTENT_BYTES:
+                pages.append({
+                    "page": page_index + 1,
+                    "content_bytes": len(content),
+                    "content_xrefs": xrefs,
+                    "analysis_error": "document_content_byte_budget_exceeded",
+                    "text_operations": [],
+                    "rewriting_enabled": False,
+                })
+                break
+
+            segments: list[dict[str, Any]] = []
+            decoded_streams: list[bytes] = []
+            stream_offsets_are_mappable = len(xrefs) <= MAX_CONTENT_STREAMS_PER_PAGE
+            offset = 0
+            if stream_offsets_are_mappable:
+                for xref in xrefs:
+                    try:
+                        stream_data = document.xref_stream(xref)
+                    except Exception:
+                        stream_data = None
+                    if stream_data is None:
+                        stream_offsets_are_mappable = False
+                        break
+                    stream_data = bytes(stream_data)
+                    if len(stream_data) > MAX_CONTENT_STREAM_BYTES:
+                        stream_offsets_are_mappable = False
+                        break
+                    decoded_streams.append(stream_data)
+                    segments.append({
+                        "xref": xref,
+                        "byte_range": [offset, offset + len(stream_data)],
+                        "byte_length": len(stream_data),
+                        "sha256": hashlib.sha256(stream_data).hexdigest(),
+                    })
+                    offset += len(stream_data)
+
+                if (not stream_offsets_are_mappable
+                        or b"".join(decoded_streams) != content):
+                    stream_offsets_are_mappable = False
+                    segments = []
+
+            page_report: dict[str, Any] = {
+                "page": page_index + 1,
+                "content_xrefs": xrefs,
+                "content_bytes": len(content),
+                "content_sha256": hashlib.sha256(content).hexdigest(),
+                "stream_offsets_are_mappable": stream_offsets_are_mappable,
+                "stream_segments": segments,
+                "rewriting_enabled": False,
+            }
+            try:
+                page_report["analysis"] = analyze_pdf_content_stream(content)
+                page_report["analysis_status"] = "parsed"
+            except UnsupportedContentStream as exc:
+                page_report["analysis_status"] = "unsupported"
+                page_report["analysis_error"] = str(exc)
+                page_report["text_operations"] = []
+            except ContentStreamSyntaxError as exc:
+                page_report["analysis_status"] = "malformed"
+                page_report["analysis_error"] = str(exc)
+                page_report["text_operations"] = []
+            pages.append(page_report)
+
+        return {
+            "source_sha256": hashlib.sha256(source).hexdigest(),
+            "page_count": document.page_count,
+            "total_content_bytes": total_bytes,
+            "pages": pages,
+            "read_only": True,
+            "rewriting_enabled": False,
+        }
+    finally:
+        document.close()
