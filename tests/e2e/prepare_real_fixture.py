@@ -159,9 +159,9 @@ form_doc.close()
 
 doc.close()
 
-# A second independent Arabic source from a separate public repository record.
-# This is a 15-page Saudi Basic Law PDF, distinct from the Dubai legal source.
-SECOND_URL = "https://www.refworld.org/sites/default/files/2025-05/alnzam_alasasy_llhkm.pdf"
+# A second independent Arabic PDF from a separate municipal government source.
+# This is a 32-page Roads and Buildings regulation, distinct from the Dubai source.
+SECOND_URL = "https://amanathail.gov.sa/new_portal/assets/regulations/%D9%86%D8%B8%D8%A7%D9%85%20%D8%A7%D9%84%D8%B7%D8%B1%D9%82%20%D9%88%D8%A7%D9%84%D9%85%D8%A8%D8%A7%D9%86%D9%8A.pdf"
 second_response = requests.get(
     SECOND_URL, timeout=(20, 180),
     headers={
@@ -186,7 +186,7 @@ if sum(len(value) for value in second_page_text) < 300:
     raise RuntimeError("Independent Arabic PDF fixture has insufficient extractable text")
 second_metadata = {
     "source": SECOND_URL,
-    "document": "Saudi Basic Law of Governance (Arabic)",
+    "document": "Roads and Buildings regulation (Arabic), Hail Municipality",
     "page_count": second_doc.page_count,
     "tested_pages": len(second_page_text),
     "reference_chars": sum(len(value) for value in second_page_text),
