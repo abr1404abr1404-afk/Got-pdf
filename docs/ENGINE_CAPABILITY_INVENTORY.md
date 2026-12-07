@@ -429,12 +429,13 @@ A session pins one immutable source SHA-256 and owns the current PDF bytes, a mo
 2. Embedded-image edits use the existing image adapter, then run OCR recovery on pages that have no native text layer.
 3. Reviewed OCR text can be added as an invisible searchable layer.
 4. Permanent redaction is applied to the current session PDF, followed by selective OCR recovery on image-only pages.
-5. Shared undo/redo restores the exact prior PDF bytes, and successful session results are adopted back into the active PDF.js document so subsequent edits use the updated file.
+5. The PDFium/EditCore editor can open the current session from the main UI, and—after explicit opt-in—commits each exported native PDF back into the same revision journal. Returning to the main UI resumes that session.
+6. The main overlay editor can commit a full-document export as a single shared revision after explicit confirmation. That save checkpoint flattens the added text/images/marks into the PDF, clears the local overlay stack, and uses shared PDF undo/redo to restore the previous byte revision.
+7. Shared undo/redo restores the exact prior PDF bytes, and successful session results are adopted back into the active PDF.js document so subsequent edits use the updated file.
 
 A failed native object operation is reported as not applied; it is not silently converted into a raster overlay. Each operation checks the expected revision before committing, so two concurrent edits cannot overwrite each other unnoticed. Session memory and history are bounded; sessions expire after 30 minutes. The current store is process-local, so production deployment must keep a single API worker or provide sticky routing/shared session storage before horizontal scaling.
 
-OCR output is still a searchable/selectable text layer, not a claim that scanned glyphs became native editable PDF text. Full-page OCR is deliberately skipped when native text exists; automatic OCR segmentation of image regions inside mixed native-text pages is not yet implemented. The browser's freeform overlay editor and its local undo/redo, the standalone PDFium/EditCore editor, and the canonical `PDFEditorSession` overlay model are not yet part of the same byte-level transaction journal. Multi-file editing in one session is also not supported; the shared session is bound to one active source PDF.
-
+OCR output is still a searchable/selectable text layer, not a claim that scanned glyphs became native editable PDF text. Full-page OCR is deliberately skipped when native text exists; automatic OCR segmentation of image regions inside mixed native-text pages is not yet implemented. Overlay objects remain editable in the browser until the user chooses the shared save checkpoint; after that checkpoint they are baked into the PDF, while shared undo can restore the prior PDF revision. The separate pdf-overlay-editor.html preview remains read-only and does not write PDF bytes. The canonical PDFEditorSession overlay model is not yet the byte-level session's command source. Multi-file editing in one session is not supported; the shared session is bound to one active source PDF.
 ### Handwriting and decorative lettering
 
 The visual style analyzer reports a `handwriting_candidate` hint and `decorative_or_irregular` classification. These are image heuristics, not font identification or confirmed handwriting detection. The Muharaf worker is an optional line-segmentation candidate; it is not a guarantee of accurate transcription. PaddleOCR, EasyOCR, Surya and PaddleOCR-VL are optional candidates whose availability depends on deployment configuration.
@@ -443,9 +444,9 @@ The paired five-page Muharaf handwriting benchmark recorded mean CER of 47.63% f
 
 ### Next implementation gates
 
-- Adapt the freeform overlay editor and PDFium/EditCore editor to the shared source hash and byte revision without flattening their editable objects prematurely.
-- Replace their separate undo stacks with one cross-editor command journal, including overlay add/move/resize/rotate/delete commands.
-- Add a safe writer for canonical overlay transactions, then validate merged source edits and overlays by reopening with PDF.js and PyMuPDF.
+- Replace the overlay save checkpoint with a canonical command writer so overlay add/move/resize/rotate/delete commands can be committed incrementally without flattening all editable objects at once.
+- Connect the canonical PDFEditorSession model to the byte-level session so the browser overlay command journal and shared PDF journal are one source of truth.
+- Validate cross-editor undo/redo for native edits, PDFium exports, images, OCR layers, redaction and overlays using real files.
 - Add OCR region segmentation for mixed pages and reconcile candidate boxes against native text and image regions without duplicating recognized text.
 - Connect handwriting/decorative analysis candidates to user-reviewed editable text objects while preserving confidence, provenance and source geometry.
 - Add real-file round-trip tests for native text, image edits, OCR layers, redaction, overlays, PDFium/EditCore, handwriting, decorative lettering, mixed pages, tables, forms and complex backgrounds.
