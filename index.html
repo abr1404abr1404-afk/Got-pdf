@@ -3958,13 +3958,21 @@ comparePicker.onchange=async()=>{
 };
 
 let pdfObjectWorkflow=null;
+function pdfWorkflowSelectionKey(){
+  const selected=pages.filter(p=>p.sel),list=selected.length?selected:pages;
+  return list.map(p=>p.d+":"+p.i).join(",");
+}
 async function ensurePdfWorkflowSession(base,bytes){
-  if(pdfObjectWorkflow)return pdfObjectWorkflow;
+  const selectionKey=pdfWorkflowSelectionKey();
+  if(pdfObjectWorkflow&&pdfObjectWorkflow.selectionKey===selectionKey)return pdfObjectWorkflow;
+  if(pdfObjectWorkflow&&pdfObjectWorkflow.selectionKey!==selectionKey)throw new Error("تغيّر نطاق الصفحات بعد فتح جلسة التحرير؛ أعد فحص الملف لبدء جلسة جديدة.");
+
   const form=new FormData();
   form.append("file",new Blob([bytes],{type:"application/pdf"}),safeName()+".pdf");
   const response=await fetch(base+"/api/pdf/workflow/session/open",{method:"POST",body:form});
   if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر فتح جلسة التحرير المشتركة.");}
   pdfObjectWorkflow=await response.json();
+  pdfObjectWorkflow.selectionKey=selectionKey;
   return pdfObjectWorkflow;
 }
 async function refreshPdfWorkflowState(base){
@@ -3979,6 +3987,7 @@ async function refreshPdfWorkflowState(base){
 }
 async function getPdfWorkflowBytes(base){
   if(!pdfObjectWorkflow)throw new Error("لا توجد جلسة تحرير مشتركة مفتوحة.");
+  if(pdfObjectWorkflow.selectionKey!==pdfWorkflowSelectionKey())throw new Error("تغيّر نطاق الصفحات؛ أعد فحص الملف لبدء جلسة تحرير متوافقة.");
   await refreshPdfWorkflowState(base);
   const response=await fetch(base+"/api/pdf/workflow/session/"+encodeURIComponent(pdfObjectWorkflow.session_id)+"/download");
   if(!response.ok)throw new Error("انتهت جلسة التحرير المشتركة؛ أعد فتح الملف.");
@@ -4192,6 +4201,7 @@ async function recolorPdfVectorObject(item){
 async function inspectPdfObjects(reuseSession=false){
   if(!pages.length)return toast("افتح ملف PDF أولًا.");
   const base=apiBase();if(!base)return toast("خادم الفلقي غير متصل.");
+  if(!reuseSession&&pdfObjectWorkflow&&pdfObjectWorkflow.selectionKey!==pdfWorkflowSelectionKey())pdfObjectWorkflow=null;
   if(!reuseSession&&!confirm("سيتم إرسال نسخة PDF الحالية إلى خادم الفلقي لفهرسة النصوص والصور والرسومات والتعليقات وفتح جلسة تحرير مشتركة. تابع فقط إذا كنت توافق."))return;
   const button=$("pdfObjectInspect");button.disabled=true;
   const modal=$("pdfObjectInspector");modal.style.display="flex";
