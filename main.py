@@ -2970,6 +2970,7 @@ async def commit_client_pdf_workflow_revision(
                 raise ValueError("لا يمكن اعتماد نسخة PDF محمية ضمن جلسة التحرير.")
             if before.page_count != after.page_count:
                 raise ValueError("يجب أن يحافظ محرر PDF على عدد الصفحات الأصلي.")
+            page_count = after.page_count
             for index in range(before.page_count):
                 old_page, new_page = before.load_page(index), after.load_page(index)
                 if int(old_page.rotation) % 360 != int(new_page.rotation) % 360:
@@ -2985,7 +2986,7 @@ async def commit_client_pdf_workflow_revision(
             output,
             expected_revision=expected_revision,
             operation="pdfium_editcore_native_export",
-            report={"engine": "bentopdf_editcore_pdfium", "page_count": state_page_count(output)},
+            report={"engine": "bentopdf_editcore_pdfium", "page_count": page_count},
         )
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
