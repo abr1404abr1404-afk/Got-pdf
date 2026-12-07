@@ -2223,7 +2223,7 @@ async def preview_pdf_overlay_plan(request: Request):
     """Build a read-only preview plan for a transaction of Alfalqi-owned overlays."""
     _guard_expensive_request(request, "pdf-document-overlay-preview", client_limit=4, global_limit=12)
     async with request.form(
-        max_files=1, max_fields=2, max_part_size=MAX_BROWSER_SNAPSHOT_BYTES
+        max_files=1, max_fields=3, max_part_size=MAX_BROWSER_SNAPSHOT_BYTES
     ) as form:
         if (
             set(form.keys()) != {"file", "transaction", "page_id"}
