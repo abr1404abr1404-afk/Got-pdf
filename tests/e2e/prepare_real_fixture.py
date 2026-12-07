@@ -164,7 +164,11 @@ doc.close()
 SECOND_URL = "https://www.refworld.org/sites/default/files/2025-05/alnzam_alasasy_llhkm.pdf"
 second_response = requests.get(
     SECOND_URL, timeout=(20, 180),
-    headers={"User-Agent": "GotPDF-independent-Arabic-PDF-test/1.0"},
+    headers={
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer": "https://www.refworld.org/",
+        "Accept": "application/pdf,application/octet-stream;q=0.9,*/*;q=0.8",
+    },
 )
 second_response.raise_for_status()
 second_pdf_path = OUT / "real-saudi-basic-law.pdf"
