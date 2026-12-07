@@ -131,24 +131,57 @@ def analyze_layout(
             i for i, item in enumerate(prepared)
             if item["_box"][0] < split < item["_box"][2]
         ]
-    # A full-width title above the columns is read first. Column content is then
-    # read top-to-bottom in RTL/LTR column order; remaining spanning blocks follow.
-    first_column_y = min(
-        (min(prepared[i]["_box"][1] for i in group) for group in columns if group),
-        default=0.0,
-    )
-    top_spanning = [i for i in spanning if prepared[i]["_box"][3] <= first_column_y + 1]
-    other_spanning = [i for i in spanning if i not in top_spanning]
-    reading_indices = sorted(top_spanning, key=lambda i: prepared[i]["_box"][1])
-    for group in columns:
-        reading_indices.extend(sorted(
-            group,
-            key=lambda i: (
-                prepared[i]["_box"][1],
-                -prepared[i]["_box"][0] if page_direction == "rtl" else prepared[i]["_box"][0],
-            ),
-        ))
-    reading_indices.extend(sorted(other_spanning, key=lambda i: prepared[i]["_box"][1]))
+    # Full-width blocks can divide a page into multiple reading zones. Keep
+    # each zone's columns together, but emit spanning headings at their actual
+    # vertical position rather than moving every non-title block to the end.
+    def column_zone_indices(zone_indices: list[int]) -> list[int]:
+        ordered_zone: list[int] = []
+        for group in columns:
+            members = [i for i in group if i in zone_indices]
+            ordered_zone.extend(sorted(
+                members,
+                key=lambda i: (
+                    prepared[i]["_box"][1],
+                    -prepared[i]["_box"][0] if page_direction == "rtl" else prepared[i]["_box"][0],
+                ),
+            ))
+        return ordered_zone
+
+    reading_indices: list[int] = []
+    interstitial_spanning = False
+    if split is not None and spanning:
+        spans = sorted(spanning, key=lambda i: (prepared[i]["_box"][1], prepared[i]["_box"][0]))
+        column_indices = {i for group in columns for i in group}
+        previous_bottom = float("-inf")
+        column_top = min((prepared[i]["_box"][1] for i in column_indices), default=0.0)
+        column_bottom = max((prepared[i]["_box"][3] for i in column_indices), default=0.0)
+        for span_index in spans:
+            span_box = prepared[span_index]["_box"]
+            zone = [
+                i for i in column_indices
+                if previous_bottom <= (prepared[i]["_box"][1] + prepared[i]["_box"][3]) / 2
+                < span_box[1]
+            ]
+            reading_indices.extend(column_zone_indices(zone))
+            reading_indices.append(span_index)
+            if span_box[1] > column_top + 1 and span_box[3] < column_bottom - 1:
+                interstitial_spanning = True
+            previous_bottom = max(previous_bottom, span_box[3])
+        tail_zone = [
+            i for i in column_indices
+            if (prepared[i]["_box"][1] + prepared[i]["_box"][3]) / 2 >= previous_bottom
+        ]
+        reading_indices.extend(column_zone_indices(tail_zone))
+    else:
+        reading_indices = sorted(spanning, key=lambda i: prepared[i]["_box"][1])
+        for group in columns:
+            reading_indices.extend(sorted(
+                group,
+                key=lambda i: (
+                    prepared[i]["_box"][1],
+                    -prepared[i]["_box"][0] if page_direction == "rtl" else prepared[i]["_box"][0],
+                ),
+            ))
     # Map prepared indices to positions in the original returned line array.
     original_indices = [item["_index"] for item in prepared]
     output_position = {original_index: pos for pos, original_index in enumerate(original_indices)}
@@ -195,6 +228,7 @@ def analyze_layout(
         "direction": page_direction,
         "direction_confidence": round(direction_confidence, 3),
         "column_count": len(columns),
+        "interstitial_spanning": interstitial_spanning,
         "regions": dict(Counter(regions)),
         "reading_order": reading_order,
         "lines": [item for _, item in enriched],
