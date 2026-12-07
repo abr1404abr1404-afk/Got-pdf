@@ -9382,8 +9382,14 @@ async function saveFile() {
   URL.revokeObjectURL(a.href);
   state.dirty = false;
   const savedKb = (bytes.length / 1024) | 0;
-  if (onSaved) onSaved(savedKb, state.fileName);
-  else toast('Saved ' + savedKb + ' KB');
+  if (onSaved) {
+    try {
+      await onSaved(savedKb, state.fileName, bytes);
+    } catch (error) {
+      console.error('Shared PDF workflow sync failed:', error);
+      toast('Saved locally; shared PDF session sync failed: ' + (error?.message || 'unknown error'));
+    }
+  } else toast('Saved ' + savedKb + ' KB');
 }
 
 let onSaved = null;
