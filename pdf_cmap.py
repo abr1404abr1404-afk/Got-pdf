@@ -151,7 +151,7 @@ def parse_tounicode_cmap(data: bytes | bytearray | memoryview) -> dict[str, Any]
             }
         )
         if not is_section:
-            if token.kind == "word" and token.value.startswith("begin"):
+            if token.kind == "word" and token.value.startswith("begin") and token.value != "begin":
                 raise CMapSyntaxError(f"unsupported CMap section: {token.value}")
             index += 1
             continue
