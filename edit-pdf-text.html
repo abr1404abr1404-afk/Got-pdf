@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#0f766e">
 <title>تحرير نص PDF الأصلي — الفلقي</title>
 <link rel="stylesheet" href="./vendor/bentopdf-editcore/editcore/edit-pdf-text.css">
+<script src="./config.js"></script>
 <style>
 :root{color-scheme:dark;font-family:system-ui,"IBM Plex Sans Arabic",Arial,sans-serif;background:#111827;color:#f3f4f6}
 *{box-sizing:border-box}
@@ -18,6 +19,8 @@ body{margin:0;min-height:100vh;background:#111827}
 .entry-card input{max-width:100%;margin-top:14px}
 .entry-note{font-size:.88rem;color:#cbd5e1;background:#111827;border:1px solid #374151;border-radius:10px;padding:12px}
 .entry-note strong{color:#5eead4}
+.entry-consent{display:flex;gap:10px;align-items:flex-start;margin:14px 0;color:#e5e7eb;line-height:1.7}
+.entry-consent input{margin-top:5px;flex:0 0 auto}
 .entry-links{display:flex;gap:14px;flex-wrap:wrap;margin-top:18px}
 .entry-links a{color:#5eead4}
 #editor-status{margin-top:12px;color:#a7f3d0;min-height:1.5em}
@@ -29,11 +32,12 @@ body{margin:0;min-height:100vh;background:#111827}
  <div class="entry-card">
   <h1>تحرير النص الأصلي داخل PDF</h1>
   <p>هذا المحرر يستخدم محرك BentoPDF EditCore المبني على PDFium لتحرير الفقرات الموجودة داخل ملف PDF، بدل وضع نص جديد فوق الصفحة.</p>
-  <p class="entry-note">هذا هو مسار التحرير الفعلي لمحتوى PDF الأصلي: اختر فقرة قابلة للتحرير، عدّلها، ثم صدّر الملف من زر «تصدير». يعمل ملف PDF داخل المتصفح ولا يُرفع إلى خادم الفلقي. المحرك تجريبي، وقد تبقى الصفحات الممسوحة ضوئياً أو النصوص ذات الخطوط/الترميزات غير المدعومة للقراءة فقط. دعم العربية وRTL قيد التحقق عبر اختبارات حفظ وإعادة فتح واستخراج النص؛ احتفظ دائماً بنسخة من الملف الأصلي.</p>
+  <p class="entry-note">يحرر PDFium النصوص الأصلية محلياً في المتصفح. يمكنك إبقاء العمل محلياً، أو تفعيل الموافقة الاختيارية لإرسال الملف المصدر ونسخ التصدير إلى جلسة الفلقي المشتركة، بحيث تتعاون تعديلات PDFium مع أدوات الصور وOCR والحجب وسجل التراجع. المحرك تجريبي، وقد تبقى الصفحات الممسوحة ضوئياً أو النصوص ذات الخطوط/الترميزات غير المدعومة للقراءة فقط.</p>
+  <label class="entry-consent"><input id="workflow-consent" type="checkbox"> أوافق على إرسال ملف PDF ونسخ التصدير إلى خادم الفلقي لربط محرر PDFium بجلسة الملف المشتركة وسجل التعديلات. إذا لم أحدد هذا الخيار، يبقى التحرير محلياً فقط.</label>
   <label for="pdf-source">اختر ملف PDF</label>
   <input id="pdf-source" type="file" accept="application/pdf,.pdf">
   <div id="editor-status" role="status" aria-live="polite"></div>
-  <div class="entry-links"><a href="./index.html">العودة إلى أدوات الفلقي</a><a href="https://github.com/alam00000/bentopdf" target="_blank" rel="noopener">المصدر والترخيص</a></div>
+  <div class="entry-links"><a id="return-tools" href="./index.html">العودة إلى أدوات الفلقي</a><a href="https://github.com/alam00000/bentopdf" target="_blank" rel="noopener">المصدر والترخيص</a></div>
  </div>
 </section>
 <div id="text-editor-app" hidden>
@@ -924,11 +928,53 @@ body{margin:0;min-height:100vh;background:#111827}
       <div id="toast" hidden></div>
     </div>
 <script type="module">
-import { openFile, engineReady } from "./vendor/bentopdf-editcore/editcore/app.js";
+import { openFile, engineReady, setOnSaved } from "./vendor/bentopdf-editcore/editcore/app.js";
 const picker = document.getElementById("pdf-source");
 const entry = document.getElementById("editor-entry");
 const editor = document.getElementById("text-editor-app");
 const status = document.getElementById("editor-status");
+const consent = document.getElementById("workflow-consent");
+const returnLink = document.getElementById("return-tools");
+let workflowSession = null;
+const apiBase = () => String(window.ALFALQI_API_BASE || "https://got-pdf.onrender.com").trim().replace(/\/$/, "");
+
+function setReturnLink() {
+  returnLink.href = workflowSession
+    ? "./index.html?workflow_session=" + encodeURIComponent(workflowSession.session_id)
+    : "./index.html";
+}
+async function openWorkflowSession(file) {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  const response = await fetch(apiBase() + "/api/pdf/workflow/session/open", { method: "POST", body: form });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.detail || "تعذّر فتح جلسة الملف المشتركة.");
+  workflowSession = payload;
+  setReturnLink();
+}
+setOnSaved(async (size, fileName, bytes) => {
+  if (!workflowSession) return;
+  const form = new FormData();
+  form.append("expected_revision", String(workflowSession.revision));
+  form.append("file", new Blob([bytes], { type: "application/pdf" }), fileName || "editcore-export.pdf");
+  const response = await fetch(
+    apiBase() + "/api/pdf/workflow/session/" + encodeURIComponent(workflowSession.session_id) + "/commit-client",
+    { method: "POST", body: form }
+  );
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.detail || "تعذّر مزامنة تصدير PDFium مع جلسة الملف.");
+  workflowSession = payload;
+  setReturnLink();
+  status.textContent = "تم تصدير PDF محلياً واعتماد التعديل الأصلي داخل جلسة الفلقي المشتركة (الإصدار " + payload.revision + "). يمكنك العودة إلى أدوات الفلقي لمتابعة الصور وOCR والحجب.";
+});
+
+async function openEditorFile(file, knownBytes) {
+  const ready = await engineReady;
+  if (!ready) throw new Error("تعذر تحميل محرك PDFium.");
+  editor.hidden = false;
+  await openFile(file, null, knownBytes);
+  entry.hidden = true;
+}
 picker.addEventListener("change", async () => {
   const file = picker.files && picker.files[0];
   if (!file) return;
@@ -937,18 +983,52 @@ picker.addEventListener("change", async () => {
     return;
   }
   status.textContent = "تهيئة محرك تحرير PDF…";
+  workflowSession = null;
+  setReturnLink();
   try {
-    const ready = await engineReady;
-    if (!ready) throw new Error("تعذر تحميل محرك PDFium.");
-    editor.hidden = false;
-    await openFile(file);
-    entry.hidden = true;
+    if (consent.checked) {
+      if (!apiBase()) throw new Error("عنوان خادم الفلقي غير مضبوط.");
+      status.textContent = "جارٍ فتح جلسة الملف المشتركة بعد موافقتك…";
+      await openWorkflowSession(file);
+    } else {
+      setOnSaved(null);
+    }
+    await openEditorFile(file);
+    status.textContent = workflowSession
+      ? "تم فتح PDFium على ملف الجلسة المشتركة. التصديرات التالية ستُسجل كإصدارات جديدة."
+      : "تم فتح PDFium محلياً. لم يتم إرسال الملف إلى الخادم.";
   } catch (error) {
     console.error(error);
     status.textContent = "تعذر فتح الملف: " + (error && error.message ? error.message : "خطأ غير معروف");
     editor.hidden = true;
+    workflowSession = null;
+    setOnSaved(null);
+    setReturnLink();
   }
 });
+
+async function restoreExistingWorkflowSession(sessionId) {
+  const base = apiBase();
+  if (!base) throw new Error("عنوان خادم الفلقي غير مضبوط.");
+  const stateResponse = await fetch(base + "/api/pdf/workflow/session/" + encodeURIComponent(sessionId));
+  const state = await stateResponse.json().catch(() => ({}));
+  if (!stateResponse.ok) throw new Error(state.detail || "انتهت جلسة الملف المشتركة.");
+  const fileResponse = await fetch(base + "/api/pdf/workflow/session/" + encodeURIComponent(sessionId) + "/download");
+  if (!fileResponse.ok) throw new Error("تعذّر تنزيل نسخة الملف الحالية من الجلسة.");
+  const bytes = new Uint8Array(await fileResponse.arrayBuffer());
+  workflowSession = state;
+  setReturnLink();
+  const file = new File([bytes], "alfalqi-workflow.pdf", { type: "application/pdf" });
+  await openEditorFile(file, bytes);
+  status.textContent = "تم استئناف جلسة الملف المشتركة (الإصدار " + state.revision + "). احفظ من PDFium لتسجيل التعديلات في الجلسة.";
+}
+const requestedSession = new URLSearchParams(location.search).get("workflow_session");
+if (requestedSession) {
+  restoreExistingWorkflowSession(requestedSession).catch(error => {
+    console.error(error);
+    status.textContent = error.message || "تعذّر استئناف جلسة الملف.";
+  });
+}
 if (new URLSearchParams(location.search).has("testDiagnostics")) {
   window.__pdfSourceChangeReady = true;
 }
