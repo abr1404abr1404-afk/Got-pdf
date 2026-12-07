@@ -19,7 +19,7 @@
 | Tesseract.js | OCR في المتصفح | Apache-2.0 | موجود/ضمن البنية السابقة؛ ثبّت نسخة المحرك وملفات اللغة |
 | OpenCV.js | معالجة الصور | Apache-2.0 مع تفاصيل بناء وتبعيات | موجود/ضمن البنية السابقة؛ راجع build المحدد |
 | Konva.js | تحريك عناصر الفلقي المضافة | MIT | مرشح؛ لم يُضف بعد |
-| Fontkit | قراءة الخطوط وقياسها وتضمينها | MIT | مرشح؛ يحتاج shaping عربي مستقل |
+| Fontkit | قراءة الخطوط وقياسها وتضمينها | MIT | مرشح؛ يحتاج shaping عربي مستقل |\n| Google Fonts Arabic catalogue (20 families) | خطوط بديلة للعرض والتحرير وتضمين الخط عند توفره | SIL Open Font License 1.1 لكل عائلة | يُحمّل حسب الحاجة من مستودع google/fonts؛ راجع القائمة والمصدر أدناه |
 | HarfBuzz | تشكيل الحروف العربية والنصوص المعقدة | MIT | مرشح؛ افحص نسخة WASM وتبعياتها |
 | PDFium | محرك عرض ومعالجة منخفض المستوى | BSD-style مع تراخيص متعددة للتبعيات المضمنة | مرشح للتقييم؛ افحص كل binary وbuild |
 | qpdf | التحويل البنيوي وفحص PDF | Apache-2.0 | مرشح؛ ليس عارضًا أو محرر فقرات |
@@ -52,3 +52,17 @@
 - [ ] مراجعة بشرية نهائية قبل إعلان الامتثال.
 
 وجود هذا السجل لا يعني اكتمال تدقيق التراخيص أو أن جميع المرشحين قد أُضيفوا إلى البرنامج.
+
+
+## خطوط عربية مفتوحة — مكتبة محرر النص الأصلي
+
+يحتوي محرر النص الأصلي على قائمة من 20 عائلة خطوط عربية من مستودع [google/fonts](https://github.com/google/fonts)، وجميع العائلات المدرجة في بيانات Google Fonts تحمل ترخيص SIL Open Font License (OFL). تُحمّل ملفات TTF من مساراتها داخل المستودع عند بدء المحرر أو عند اختيار الخط، لذلك يتطلب أول تحميل اتصالاً بالإنترنت.
+
+العائلات: Amiri، Aref Ruqaa، Cairo، El Messiri، Harmattan، IBM Plex Sans Arabic، Lateef، Mada، Markazi Text، Mirza، Noto Kufi Arabic، Noto Naskh Arabic، Noto Sans Arabic، Readex Pro، Reem Kufi، Scheherazade New، Tajawal، Vazirmatn، Kufam، Rubik.
+
+- المصدر: https://github.com/google/fonts
+- فهرس العائلات وملفاتها: `vendor/bentopdf-editcore/editcore/app.js` في `ARABIC_FONT_LIBRARY`.
+- بيانات الترخيص: ملف `METADATA.pb` وملف `OFL.txt` داخل مجلد كل عائلة في مستودع Google Fonts.
+- أمثلة بيانات المصدر والترخيص: [Noto Kufi Arabic metadata](https://github.com/google/fonts/blob/main/ofl/notokufiarabic/METADATA.pb)، [Amiri metadata](https://github.com/google/fonts/blob/main/ofl/amiri/METADATA.pb).
+
+يجب تثبيت مراجعة مستودع الخطوط ونسخ ملفات OFL المطابقة إلى حزمة الإصدار قبل إصدار production إذا كان المطلوب ضمان إعادة إنتاج الأصول دون الاعتماد على فرع upstream متغير. هذه المكتبة حالياً تحميل شبكي حسب الحاجة وليست ملفات خطوط مضمّنة داخل مستودع الفلقي PDF.
