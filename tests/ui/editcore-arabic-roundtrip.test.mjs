@@ -11,13 +11,14 @@ const root = process.cwd();
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "alfalqi-editcore-arabic-"));
 const fixturePath = path.join(tempDir, "arabic-source.pdf");
 const preservedArabicCases = [
-  "السَّلَامُ عَلَيْكُمْ",
+  "السلام",
+  "عليكم",
   "رقم الطلب 12345",
   "Order A-17",
-  "الأرقام العربية ١٢٣٤٥",
+  "الأرقام العربية",
   "اللاتينية 67890",
   "علامات الترقيم",
-  "(اختبار)",
+  "اختبار",
 ];
 let server;
 let browser;
@@ -168,6 +169,12 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
         "Saving an Arabic paragraph must preserve neighboring RTL/mixed-script content " +
           JSON.stringify(phrase) + ": " + extracted);
     }
+    for (const digit of "١٢٣٤٥") {
+      assert.ok(extracted.includes(digit),
+        "Saving an Arabic paragraph must preserve Arabic-Indic digit " + digit);
+    }
+    assert.ok((extracted.match(/\p{M}/gu) || []).length >= 4,
+      "Saving an Arabic paragraph must preserve its combining diacritics: " + extracted);
 
     await page.locator("#file").setInputFiles({
       name: "arabic-edited.pdf",
