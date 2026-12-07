@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import re
 from types import MappingProxyType
 from typing import Any, Mapping
 
@@ -49,17 +50,24 @@ def _normalize_style(metadata: Mapping[str, Any]) -> Mapping[str, Any]:
     for key, value in raw.items():
         if key in {"fill", "stroke"}:
             if value is not None and (
-                not isinstance(value, str) or len(value) > 64
-                or not value.strip()
+                not isinstance(value, str)
+                or re.fullmatch(r"#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}", value) is None
             ):
-                raise ValueError(f"{key} must be a short color string or null.")
+                raise ValueError(f"{key} must be a hexadecimal color string or null.")
             style[key] = value
         elif key in {"stroke_width", "font_size", "line_height"}:
             style[key] = _finite_number(value, key, minimum=0)
         elif key == "opacity":
             style[key] = _finite_number(value, key, minimum=0, maximum=1)
         elif key == "font_weight":
-            if value not in {"normal", "bold", 100, 200, 300, 400, 500, 600, 700, 800, 900}:
+            valid_weight = (
+                (isinstance(value, str) and value in {"normal", "bold"})
+                or (
+                    isinstance(value, int) and not isinstance(value, bool)
+                    and value in {100, 200, 300, 400, 500, 600, 700, 800, 900}
+                )
+            )
+            if not valid_weight:
                 raise ValueError("font_weight must be normal, bold, or a 100..900 weight.")
             style[key] = value
         elif key == "text_align":
@@ -71,8 +79,11 @@ def _normalize_style(metadata: Mapping[str, Any]) -> Mapping[str, Any]:
                 raise ValueError("Unsupported image_fit value.")
             style[key] = value
         elif key == "font_family":
-            if not isinstance(value, str) or not value.strip() or len(value) > 128:
-                raise ValueError("font_family must contain 1..128 characters.")
+            if (
+                not isinstance(value, str) or not value.strip() or len(value) > 128
+                or re.fullmatch(r"[A-Za-z0-9 _,-]+", value) is None
+            ):
+                raise ValueError("font_family must use 1..128 safe font-name characters.")
             style[key] = value
     return MappingProxyType(style)
 
