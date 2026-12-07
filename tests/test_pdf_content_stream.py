@@ -177,5 +177,21 @@ class PdfContentStreamAnalyzerTests(unittest.TestCase):
             analyze_pdf_content_stream(b" " * (8 * 1024 * 1024 + 1))
 
 
+    def test_page_inspector_inventories_fonts_and_tounicode_presence(self):
+        doc = pymupdf.open()
+        page = doc.new_page(width=240, height=140)
+        page.insert_text((24, 48), "Font resource inventory", fontname="helv")
+        source = doc.tobytes()
+        doc.close()
+
+        report = inspect_pdf_content_streams(source)
+        fonts = report["pages"][0]["font_resources"]
+        self.assertTrue(fonts)
+        self.assertTrue(any(item["resource_name"] for item in fonts))
+        self.assertTrue(any(item["base_font"] for item in fonts))
+        self.assertTrue(all("to_unicode_present" in item for item in fonts))
+        self.assertTrue(all(item["glyph_mapping_decoded"] is False for item in fonts))
+
+
 if __name__ == "__main__":
     unittest.main()
