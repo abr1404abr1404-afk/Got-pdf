@@ -277,6 +277,19 @@ def _overlap_ratio(a: pymupdf.Rect, b: pymupdf.Rect) -> float:
     return intersection.get_area() / max(min(a.get_area(), b.get_area()), 1.0)
 
 
+def _reject_interactive_text_region(page: pymupdf.Page, rect: pymupdf.Rect) -> None:
+    """Do not redact text underneath interactive PDF form fields or links."""
+    for widget in page.widgets() or []:
+        widget_rect = pymupdf.Rect(widget.rect)
+        if _overlap_ratio(rect, widget_rect) > 0:
+            raise ValueError("يتداخل النص مع حقل نموذج PDF؛ لن يتم تعديله.")
+
+    for link in page.get_links() or []:
+        link_bounds = link.get("from")
+        if link_bounds is not None and _overlap_ratio(rect, pymupdf.Rect(link_bounds)) > 0:
+            raise ValueError("يتداخل النص مع رابط PDF؛ لن يتم تعديله.")
+
+
 _BIDI_FORMATTING_CONTROLS = frozenset(map(chr, (
     0x061C, 0x200E, 0x200F,
     0x202A, 0x202B, 0x202C, 0x202D, 0x202E,
@@ -552,6 +565,7 @@ def replace_isolated_latin_pdf_text(data: bytes, operation: dict[str, Any]) -> b
         for annotation in page.annots() or []:
             if _overlap_ratio(target_rect, pymupdf.Rect(annotation.rect)) > 0:
                 raise ValueError("يتداخل النص مع تعليق؛ لن يتم استبداله.")
+        _reject_interactive_text_region(page, target_rect)
         font_name = str(target.get("font") or "")
         font_alias, font_buffer = "helv", None
         for entry in page.get_fonts(full=True):
@@ -693,6 +707,7 @@ def replace_isolated_arabic_pdf_text(data: bytes, operation: dict[str, Any]) -> 
         for annotation in page.annots() or []:
             if _overlap_ratio(target_rect, pymupdf.Rect(annotation.rect)) > 0:
                 raise ValueError("يتداخل النص مع تعليق؛ لن يتم استبداله.")
+        _reject_interactive_text_region(page, target_rect)
         fontsize = max(4.0, min(72.0, float(target.get("size") or 11)))
         color_int = int(target.get("color") or 0)
         color = ((color_int >> 16) & 255, (color_int >> 8) & 255, color_int & 255, 255)
@@ -876,6 +891,7 @@ def delete_isolated_pdf_text(data: bytes, operation: dict[str, Any]) -> bytes:
         for annotation in page.annots() or []:
             if _overlap_ratio(target_rect, pymupdf.Rect(annotation.rect)) > 0:
                 raise ValueError("يتداخل النص مع تعليق؛ لن يتم حذفه.")
+        _reject_interactive_text_region(page, target_rect)
         expected = [value for index, (_rect, value) in enumerate(spans) if index != span_index]
         page.add_redact_annot(target_rect, fill=None, cross_out=False)
         page.apply_redactions(images=0, graphics=0, text=0)
