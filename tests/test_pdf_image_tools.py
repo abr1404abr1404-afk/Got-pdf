@@ -728,12 +728,7 @@ class PdfImageToolsTests(unittest.TestCase):
         self.assertEqual(output_text.count("المجلس"), 1)
         self.assertEqual(output_text.count("مجلس"), 1)
         with pymupdf.open(stream=source, filetype="pdf") as original:
-            self.assertEqual(
-                sum(item["text"] == "المجلس" for item in inspect_pdf_objects(source)["objects"]
-                    if item["type"] == "text"),
-                2,
-            )
-            self.assertGreaterEqual(len(original[0].get_text("text")), 1)
+            self.assertEqual(original[0].get_text("text").count("المجلس"), 2)
 
     def test_arabic_replacement_rejects_overflow_without_shrinking_font(self):
         from pathlib import Path
