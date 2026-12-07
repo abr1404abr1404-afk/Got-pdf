@@ -121,6 +121,8 @@ class PDFWorkflowSession:
                 "after_sha256": sha256(output).hexdigest(),
                 "report": dict(report or {}),
             })
+            if len(self.journal) > 100:
+                del self.journal[:len(self.journal) - 100]
             self.updated_at = time.monotonic()
             return self.snapshot()
 
@@ -140,6 +142,8 @@ class PDFWorkflowSession:
                 "before_sha256": sha256(before).hexdigest(),
                 "after_sha256": sha256(self.current_bytes).hexdigest(),
             })
+            if len(self.journal) > 100:
+                del self.journal[:len(self.journal) - 100]
             self.updated_at = time.monotonic()
             return self.snapshot()
 
@@ -159,6 +163,8 @@ class PDFWorkflowSession:
                 "before_sha256": sha256(before).hexdigest(),
                 "after_sha256": sha256(self.current_bytes).hexdigest(),
             })
+            if len(self.journal) > 100:
+                del self.journal[:len(self.journal) - 100]
             self.updated_at = time.monotonic()
             return self.snapshot()
 
