@@ -350,6 +350,37 @@ def inspect_pdf_objects(data: bytes) -> dict[str, Any]:
                         color_value = span.get("color")
                         color_hex = f"#{int(color_value):06X}" if isinstance(color_value, int) else None
                         direction = line.get("dir")
+                        is_horizontal = (
+                            isinstance(direction, (list, tuple))
+                            and len(direction) >= 2
+                            and abs(float(direction[1])) <= 0.01
+                        )
+                        is_latin_candidate = (
+                            all(ord(character) <= 0x024F for character in raw_text)
+                            and is_horizontal
+                            and int(page.rotation) % 360 == 0
+                        )
+                        if is_latin_candidate:
+                            editability = {
+                                "candidate": True,
+                                "strategy": "native_pdf_text_object",
+                                "background": "preserve_existing_page_content",
+                                "note": "مرشح لتحرير نص PDF كعنصر نصي متجهي؛ سيظل فحص الخط والتداخل إلزاميًا عند التنفيذ.",
+                            }
+                        elif re.search(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]", raw_text):
+                            editability = {
+                                "candidate": False,
+                                "strategy": "arabic_shaped_writer_required",
+                                "background": "no_opaque_background",
+                                "note": "يتطلب محررًا متجهيًا عربيًا يجتاز فحوص التشكيل واستخراج Unicode قبل تفعيله.",
+                            }
+                        else:
+                            editability = {
+                                "candidate": False,
+                                "strategy": "unsupported_or_review_required",
+                                "background": "preserve_source",
+                                "note": "هذا المقطع يحتاج فحصًا إضافيًا قبل السماح بتعديله.",
+                            }
                         objects.append({
                             "id": f"p{page_index + 1}-text-{len(text_spans)}",
                             "type": "text",
@@ -363,6 +394,7 @@ def inspect_pdf_objects(data: bytes) -> dict[str, Any]:
                             "color": color_hex,
                             "writing_direction": [round(float(v), 4) for v in direction] if isinstance(direction, (list, tuple)) and len(direction) == 2 else None,
                             "origin": [round(float(v), 2) for v in span.get("origin", [])[:2]] if isinstance(span.get("origin"), (list, tuple)) else None,
+                            "editability": editability,
                             "rect": _normalized_rect(rect, page_rect),
                         })
                         if len(objects) >= MAX_OBJECT_ITEMS:
