@@ -9667,7 +9667,7 @@ function wireUI() {
     const fam = e.target.value;
     const bundled = ARABIC_FONT_LIBRARY.some((font) => font.family === fam);
     if (bundled) {
-      const loaded = await ensureBundledArabicFont(fam);
+      const loaded = await ensureArabicFontAsset(fam);
       if (!loaded) {
         toast('Could not load this Arabic font. Check your connection and try again.');
         return;
@@ -10263,7 +10263,7 @@ function populateArabicFontOptions(select) {
   }
 }
 
-async function ensureBundledArabicFont(family) {
+async function ensureArabicFontAsset(family) {
   const entry = ARABIC_FONT_LIBRARY.find((font) => font.family === family);
   if (!entry) return false;
   if (PdfEngine.localFonts.has(family)) return true;
@@ -10294,7 +10294,7 @@ async function ensureBundledArabicFont(family) {
 async function loadArabicFontLibrary() {
   populateArabicFontOptions($('fFamily'));
   await Promise.allSettled(
-    ARABIC_FONT_PRELOAD.map((family) => ensureBundledArabicFont(family))
+    ARABIC_FONT_PRELOAD.map((family) => ensureArabicFontAsset(family))
   );
 }
 
