@@ -147,7 +147,12 @@ class PdfImageTransferTests(unittest.TestCase):
     def test_full_page_scan_background_is_not_counted_as_lost_illustration(self):
         source = pymupdf.open()
         page = source.new_page(width=400, height=500)
-        page.insert_image(pymupdf.Rect(0, 0, 400, 500), stream=self._sample_png())
+        # Match image and page aspect ratios so the PDF image occurrence covers
+        # the entire page, rather than a centered letterboxed rectangle.
+        scan = Image.new("RGB", (400, 500), (245, 245, 245))
+        scan_bytes = io.BytesIO()
+        scan.save(scan_bytes, format="PNG")
+        page.insert_image(pymupdf.Rect(0, 0, 400, 500), stream=scan_bytes.getvalue())
 
         self.assertEqual(count_pdf_image_placements(page), 0)
         extracted = extract_pdf_image_regions(page, scale=1.0)
