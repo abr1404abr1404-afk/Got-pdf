@@ -77,6 +77,7 @@ class PdfEnginePlannerApiTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(response.status_code, 200, response.text[:300])
         self.assertEqual(response.headers["content-type"], "application/pdf")
+        self.assertEqual(response.headers["x-edit-assist-status"], "native-applied")
         report = json.loads(base64.urlsafe_b64decode(
             response.headers["x-edit-assist-report"].encode("ascii")
         ))
@@ -105,6 +106,7 @@ class PdfEnginePlannerApiTests(unittest.IsolatedAsyncioTestCase):
             response.headers["x-edit-assist-report"].encode("ascii")
         ))
         self.assertEqual(report["native_edits"][0]["status"], "not_applied")
+        self.assertEqual(response.headers["x-edit-assist-status"], "native-edit-failed")
         self.assertEqual(report["ocr_text_layer"], "not_needed")
         with pymupdf.open(stream=response.content, filetype="pdf") as output:
             self.assertIn("Keep this original text", output[0].get_text())
