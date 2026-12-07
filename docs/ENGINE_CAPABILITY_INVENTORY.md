@@ -324,3 +324,59 @@ Verified in source and unit tests:
 The browser editor now supports 15-degree rotation controls for user-added text and images. Rotation is rendered on the object itself (not on the PDF page), checked against the page's rotated axis-aligned bounds, and exported through the existing pdf-lib writer using a center-preserving transform. Existing page-snapshot undo/redo includes the rotation property, so the UI does not introduce a competing history stack. Dragging and image resizing clamp or reject changes that would push a rotated object outside the visible page. Imported PDF content remains unchanged and read-only.
 
 Verification is covered by Node geometry tests for angle normalization, rotated extents, page-bound clamping and PDF coordinate transforms, plus the existing browser/device emulation suite. The generated PDF visual round-trip still requires E2E validation before this feature should be treated as production-ready.
+
+## 4. Native PDF text editing — capability gate (7 December 2026)
+
+The object inspector now exposes an editability record for each extracted text
+span. This is a capability hint, not a guarantee that a particular operation
+will succeed; the writer must still validate the exact font, geometry, overlaps,
+interactive objects, page rotation, and post-edit text preservation.
+
+- native_pdf_text_object is currently a **candidate** for simple horizontal
+  Latin spans on unrotated pages. The existing isolated writer removes only the
+  selected text through a transparent/no-fill redaction path and inserts a
+  selectable PDF text object. It does not paint a white rectangle over the
+  page. It still does not rewrite the original text-showing operator in place,
+  reproduce every PDF text matrix/character spacing/rendering mode, or reflow
+  paragraphs. A candidate may still be rejected if its font cannot be reused
+  or the region intersects other content.
+- arabic_shaped_writer_required is deliberately not marked as a native-edit
+  candidate. The current Arabic replacement path creates transparent raster
+  glyph artwork plus a logical text layer; it is not an editable vector text
+  run. The Story/HarfBuzz shaping prototype remains blocked until both visual
+  comparison and logical Unicode extraction pass the full fixture corpus.
+- Other scripts, rotated pages, mixed-direction runs, clipped text, text over
+  images/vector artwork, form fields, and links require further classification
+  and writer support. The editor should show a reason and refuse unsafe changes,
+  rather than silently flattening or covering content.
+
+### Target architecture
+
+1. **Parse without flattening.** Keep the original PDF as the authoritative
+   document. Build a page/object graph that retains content-stream references,
+   font resources and encodings, text matrices, clipping, graphics state,
+   transparency, annotations, links, forms, images and vector paths.
+2. **Resolve a text run.** Map the selected visible run back to its exact
+   content-stream operator(s), font resource, glyph codes, Unicode mapping,
+   baseline and transformation matrix. A visual span from text extraction is
+   not by itself a safe source-object identity.
+3. **Choose an explicit edit strategy.** Prefer a native content-stream rewrite
+   when the original font and glyph mapping can be preserved. Otherwise permit
+   a tightly-scoped native PDF text-object replacement only when background
+   and neighboring content are provably untouched. Never substitute an opaque
+   rectangle as a generic eraser.
+4. **Shape and lay out Arabic.** Use a validated shaping/bidi pipeline with
+   embedded fonts, glyph positioning and Unicode mapping. Keep it disabled
+   until the output is visually equivalent and reopens with correct logical
+   text extraction and selection.
+5. **Validate the whole PDF.** Reopen with independent parsers, compare page
+   renders, check untouched text/object inventories, verify links/forms and
+   font resources, and reject changes that exceed defined visual tolerances.
+   Preserve the source bytes and emit a new file only after all checks pass.
+
+**Acceptance target:** edits must remain PDF content (not a page screenshot),
+retain selectable/searchable text where supported, preserve the original page
+background without a covering patch, retain the closest verifiable font/style
+metrics, and fail closed whenever those guarantees cannot be demonstrated.
+This is a staged engineering target, not a claim that arbitrary PDF paragraphs
+or all Arabic text are editable today.
