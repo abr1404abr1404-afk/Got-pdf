@@ -188,7 +188,7 @@ second_metadata = {
     "reference_chars": sum(len(value) for value in second_page_text),
     "arabic_chars": sum(
         1 for value in second_page_text for char in value
-        if "\\u0600" <= char <= "\\u06ff"
+        if "\u0600" <= char <= "\u06ff"
     ),
 }
 second_doc.close()
