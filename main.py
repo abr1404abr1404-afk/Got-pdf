@@ -2940,6 +2940,62 @@ async def apply_pdf_workflow_session_edit(
 
 
 
+@app.post("/api/pdf/workflow/session/{session_id}/commit-client")
+async def commit_client_pdf_workflow_revision(
+    request: Request,
+    session_id: str,
+    expected_revision: int = Form(..., ge=0),
+    file: UploadFile = File(...),
+):
+    """Commit a browser-native editor's exported PDF into the shared revision journal."""
+    _guard_expensive_request(request, "pdf-workflow-client-commit", client_limit=3, global_limit=8)
+    try:
+        session = _pdf_workflow_sessions.get(session_id)
+        current = session.read(expected_revision=expected_revision)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    output = await file.read(MAX_CONVERTED_MB * 1024 * 1024 + 1)
+    await file.close()
+    if len(output) > MAX_CONVERTED_MB * 1024 * 1024:
+        raise HTTPException(413, "حجم PDF الناتج يتجاوز الحد المسموح.")
+    if not output.startswith(b"%PDF-"):
+        raise HTTPException(415, "المحرر أعاد ملفًا ليس PDF صالحًا.")
+    try:
+        with pymupdf.open(stream=current, filetype="pdf") as before, pymupdf.open(
+            stream=output, filetype="pdf"
+        ) as after:
+            if before.needs_pass or after.needs_pass:
+                raise ValueError("لا يمكن اعتماد نسخة PDF محمية ضمن جلسة التحرير.")
+            if before.page_count != after.page_count:
+                raise ValueError("يجب أن يحافظ محرر PDF على عدد الصفحات الأصلي.")
+            for index in range(before.page_count):
+                old_page, new_page = before.load_page(index), after.load_page(index)
+                if int(old_page.rotation) % 360 != int(new_page.rotation) % 360:
+                    raise ValueError("تغيّر اتجاه إحدى الصفحات؛ لم يتم اعتماد النسخة.")
+                if any(abs(a - b) > 1.5 for a, b in zip(old_page.rect, new_page.rect)):
+                    raise ValueError("تغيّرت أبعاد إحدى الصفحات؛ لم يتم اعتماد النسخة.")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(415, "تعذّر التحقق من ملف PDF الذي أعاده المحرر.") from exc
+    try:
+        state = session.commit(
+            output,
+            expected_revision=expected_revision,
+            operation="pdfium_editcore_native_export",
+            report={"engine": "bentopdf_editcore_pdfium", "page_count": state_page_count(output)},
+        )
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {
+        **state,
+        "engine": "bentopdf_editcore_pdfium",
+        "message": "تم اعتماد ملف PDF الذي صدّره محرر PDFium ضمن سجل الملف المشترك.",
+    }
+
+
 @app.post("/api/pdf/workflow/session/{session_id}/searchable")
 async def apply_pdf_workflow_searchable_layer(
     request: Request,
