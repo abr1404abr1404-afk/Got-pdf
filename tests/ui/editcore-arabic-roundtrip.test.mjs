@@ -165,8 +165,8 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     assert.ok(extracted.includes("تم تعديل النص العربي بنجاح"),
       "Saved PDF text extraction/search must preserve the edited Arabic phrase: " + extracted);
     const compactUnicode = value => value.normalize("NFKC")
-      .replace(/\\s+/gu, "")
-      .replace(/\\p{M}/gu, "");
+      .replace(/\s+/gu, "")
+      .replace(/\p{M}/gu, "");
     for (const phrase of preservedArabicCases) {
       assert.ok(compactUnicode(extracted).includes(compactUnicode(phrase)),
         "Saving an Arabic paragraph must preserve neighboring RTL/mixed-script content " +
