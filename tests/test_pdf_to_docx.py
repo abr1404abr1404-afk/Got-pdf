@@ -425,6 +425,17 @@ class PdfToDocxTests(unittest.TestCase):
         self.assertFalse(main._native_pdf_page_is_simple(page, multi_column))
         self.assertEqual(main._native_pdf_page_simple_rejection_reasons(page, multi_column), ["multiple_columns"])
 
+        vector_page = SimpleNamespace(
+            get_images=lambda full=True: [],
+            get_drawings=lambda: [{"type": "re", "rect": (10, 10, 80, 80)}],
+            find_tables=lambda: SimpleNamespace(tables=[]),
+        )
+        self.assertFalse(main._native_pdf_page_is_simple(vector_page, simple))
+        self.assertEqual(
+            main._native_pdf_page_simple_rejection_reasons(vector_page, simple),
+            ["vector_drawings"],
+        )
+
     def test_native_pdf_table_extraction_preserves_rtl_cells_and_geometry(self):
         from types import SimpleNamespace
         import main
