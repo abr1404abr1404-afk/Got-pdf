@@ -1,7 +1,10 @@
 """API tests for the read-only PDF operation planner."""
+import base64
+import json
 import unittest
 
 import httpx
+import pymupdf
 import main
 
 
@@ -59,6 +62,52 @@ class PdfEnginePlannerApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(steps["overlay_fallback"]["when"], "when_native_edit_is_unsupported_or_rejected")
         self.assertIn("muharaf", payload["specialist_candidates"])
         self.assertTrue(any("Handwriting mode is experimental" in warning for warning in payload["warnings"]))
+
+    async def test_edit_assist_keeps_native_text_and_skips_unneeded_ocr(self):
+        document = pymupdf.open()
+        page = document.new_page(width=595, height=842)
+        page.insert_text((72, 100), "Native searchable source text")
+        source = document.tobytes()
+        document.close()
+
+        response = await self.client.post(
+            "/api/pdf/edit-assist",
+            files={"file": ("native.pdf", source, "application/pdf")},
+            data={"operations": "[]"},
+        )
+        self.assertEqual(response.status_code, 200, response.text[:300])
+        self.assertEqual(response.headers["content-type"], "application/pdf")
+        report = json.loads(base64.urlsafe_b64decode(
+            response.headers["x-edit-assist-report"].encode("ascii")
+        ))
+        self.assertEqual(report["workflow"], "single_pdf_native_edit_then_ocr_recovery")
+        self.assertEqual(report["ocr_text_layer"], "not_needed")
+        self.assertEqual(report["ocr_pages"], [])
+        self.assertEqual(report["skipped_pages"][0]["reason"], "native_text_present")
+        self.assertFalse(report["source_modified"])
+        with pymupdf.open(stream=response.content, filetype="pdf") as output:
+            self.assertIn("Native searchable source text", output[0].get_text())
+
+    async def test_edit_assist_reports_failed_native_edit_without_losing_source(self):
+        document = pymupdf.open()
+        page = document.new_page(width=595, height=842)
+        page.insert_text((72, 100), "Keep this original text")
+        source = document.tobytes()
+        document.close()
+
+        response = await self.client.post(
+            "/api/pdf/edit-assist",
+            files={"file": ("native.pdf", source, "application/pdf")},
+            data={"operations": json.dumps([{"action": "replace"}])},
+        )
+        self.assertEqual(response.status_code, 200, response.text[:300])
+        report = json.loads(base64.urlsafe_b64decode(
+            response.headers["x-edit-assist-report"].encode("ascii")
+        ))
+        self.assertEqual(report["native_edits"][0]["status"], "not_applied")
+        self.assertEqual(report["ocr_text_layer"], "not_needed")
+        with pymupdf.open(stream=response.content, filetype="pdf") as output:
+            self.assertIn("Keep this original text", output[0].get_text())
 
     async def test_planner_endpoint_rejects_unknown_operation(self):
         response = await self.client.post(
