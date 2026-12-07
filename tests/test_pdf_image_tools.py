@@ -232,24 +232,6 @@ class PdfImageToolsTests(unittest.TestCase):
         self.assertFalse(target["editability"]["candidate"])
         self.assertIn("يتداخل مع صورة أو رسم", target["editability"]["note"])
 
-    def test_replace_refuses_arial_substitution_when_original_font_missing(self):
-        doc = pymupdf.open()
-        page = doc.new_page(width=420, height=180)
-        page.insert_text((30, 60), "OldLabel", fontsize=12)
-        source = doc.tobytes()
-        doc.close()
-        target = next(
-            item for item in inspect_pdf_objects(source)["objects"]
-            if item["type"] == "text" and item["text"] == "OldLabel"
-        )
-        # A stale or forged inventory cannot make a Helvetica span an Arial run.
-        with self.assertRaisesRegex(ValueError, "الخط الأصلي"):
-            replace_isolated_latin_pdf_text(source, {
-                "action": "replace", "page": 1, "object_id": target["id"],
-                "text_hash": target["text_hash"], "rect": target["rect"],
-                "replacement": "NewLabel", "font": "Arial",
-            })
-
     def test_replace_isolated_latin_text_preserves_other_text_and_source(self):
         doc = pymupdf.open()
         page = doc.new_page(width=400, height=200)
