@@ -3006,31 +3006,52 @@ async def apply_pdf_workflow_image_edits(
         parsed = json.loads(operations)
         if not isinstance(parsed, list) or not parsed or len(parsed) > 100:
             raise ValueError("أرسل قائمة من 1 إلى 100 عملية صور.")
-        output = await _run_cpu(edit_pdf_images, current, parsed)
+        edited = await _run_cpu(edit_pdf_images, current, parsed)
     except json.JSONDecodeError as exc:
         raise HTTPException(400, "بيانات تعديل الصور ليست JSON صالحًا.") from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    recovery = await pdf_edit_assist(
+        request,
+        file=StarletteUploadFile(filename="workflow-image-edited.pdf", file=io.BytesIO(edited)),
+        operations="[]",
+        language="ara+eng",
+        dpi=OCR_DPI,
+    )
+    if recovery.status_code >= 400:
+        return recovery
+    output = recovery.body
     if len(output) > MAX_CONVERTED_MB * 1024 * 1024:
         raise HTTPException(413, "حجم PDF الناتج يتجاوز الحد المسموح.")
+    import base64
+    report = {}
+    encoded_report = recovery.headers.get("X-Edit-Assist-Report", "")
+    if encoded_report:
+        try:
+            report = json.loads(base64.urlsafe_b64decode(encoded_report.encode("ascii")))
+        except (ValueError, UnicodeError, json.JSONDecodeError):
+            report = {"report_decode": "failed"}
+    report["image_operations"] = len(parsed)
     try:
         state = session.commit(
             output,
             expected_revision=expected_revision,
-            operation="embedded_image_edit",
-            report={"operation_count": len(parsed)},
+            operation="embedded_image_edit_then_ocr",
+            report=report,
         )
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+    headers = dict(recovery.headers)
+    headers.update({
+        "X-Workflow-Session-Id": session_id,
+        "X-Workflow-Revision": str(state["revision"]),
+        "X-Workflow-Source-SHA256": session.source_sha256,
+        "X-Workflow-Current-SHA256": state["current_sha256"],
+    })
     return Response(
         content=session.read(expected_revision=state["revision"]),
         media_type="application/pdf",
-        headers={
-            "X-Workflow-Session-Id": session_id,
-            "X-Workflow-Revision": str(state["revision"]),
-            "X-Workflow-Source-SHA256": session.source_sha256,
-            "X-Workflow-Current-SHA256": state["current_sha256"],
-        },
+        headers=headers,
     )
 
 
@@ -3053,29 +3074,49 @@ async def apply_pdf_workflow_redaction(
     if len(regions.encode("utf-8")) > 1024 * 1024:
         raise HTTPException(413, "بيانات مناطق الحجب تتجاوز الحد المسموح.")
     try:
-        output = await _run_cpu(redact_pdf_bytes, current, regions)
+        redacted = await _run_cpu(redact_pdf_bytes, current, regions)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    recovery = await pdf_edit_assist(
+        request,
+        file=StarletteUploadFile(filename="workflow-redacted.pdf", file=io.BytesIO(redacted)),
+        operations="[]",
+        language="ara+eng",
+        dpi=OCR_DPI,
+    )
+    if recovery.status_code >= 400:
+        return recovery
+    output = recovery.body
     if len(output) > MAX_CONVERTED_MB * 1024 * 1024:
         raise HTTPException(413, "حجم PDF الناتج يتجاوز الحد المسموح.")
+    import base64
+    report = {"regions_json_bytes": len(regions.encode("utf-8"))}
+    encoded_report = recovery.headers.get("X-Edit-Assist-Report", "")
+    if encoded_report:
+        try:
+            report["ocr_recovery"] = json.loads(base64.urlsafe_b64decode(encoded_report.encode("ascii")))
+        except (ValueError, UnicodeError, json.JSONDecodeError):
+            report["ocr_recovery"] = {"report_decode": "failed"}
     try:
         state = session.commit(
             output,
             expected_revision=expected_revision,
-            operation="permanent_redaction",
-            report={"regions_json_bytes": len(regions.encode("utf-8"))},
+            operation="permanent_redaction_then_ocr",
+            report=report,
         )
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+    headers = dict(recovery.headers)
+    headers.update({
+        "X-Workflow-Session-Id": session_id,
+        "X-Workflow-Revision": str(state["revision"]),
+        "X-Workflow-Source-SHA256": session.source_sha256,
+        "X-Workflow-Current-SHA256": state["current_sha256"],
+    })
     return Response(
         content=session.read(expected_revision=state["revision"]),
         media_type="application/pdf",
-        headers={
-            "X-Workflow-Session-Id": session_id,
-            "X-Workflow-Revision": str(state["revision"]),
-            "X-Workflow-Source-SHA256": session.source_sha256,
-            "X-Workflow-Current-SHA256": state["current_sha256"],
-        },
+        headers=headers,
     )
 
 
