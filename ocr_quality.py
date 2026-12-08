@@ -126,7 +126,7 @@ def assess_ocr_quality(
         "metrics": {
             "line_count": len(rows),
             "character_count": char_count,
-            "mean_confidence": round(mean_confidence, 1) if confidence_available else None,
+            "mean_confidence": round(mean_confidence, 1) if confidence_available else 0.0,
             "confidence_available": confidence_available,
             "arabic_character_ratio": round(arabic_ratio, 3),
             "bbox_coverage_ratio": round(box_coverage, 4),
