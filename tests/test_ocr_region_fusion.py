@@ -46,6 +46,19 @@ class OcrRegionFusionTests(unittest.TestCase):
         self.assertTrue(fused[0]["ocr_alternatives"])
         self.assertEqual(info["conflicting_regions"], 1)
 
+    def test_positive_corroboration_requires_matching_text_from_distinct_engines(self):
+        _, agreed = fuse_ocr_regions({
+            "tesseract": [row("نص عربي واضح", "tesseract")],
+            "paddleocr": [row("نص عربي واضح", "paddleocr", bbox=(11, 10, 181, 40))],
+        })
+        _, disagreed = fuse_ocr_regions({
+            "tesseract": [row("قراءة أولى", "tesseract")],
+            "paddleocr": [row("قراءة مختلفة تماماً", "paddleocr", bbox=(11, 10, 181, 40))],
+        })
+        self.assertEqual(agreed["corroborated_regions"], 1)
+        self.assertEqual(disagreed["corroborated_regions"], 0)
+        self.assertEqual(disagreed["conflicting_regions"], 1)
+
     def test_different_vertical_lines_are_not_merged(self):
         fused, _ = fuse_ocr_regions({
             "tesseract": [
