@@ -146,7 +146,7 @@ class PyMuPDFAdapterTests(unittest.TestCase):
 
         doc = pymupdf.open()
         page = doc.new_page(width=300, height=400)
-        page.insert_text((130, 150), "Rotated CropBox coordinate check", fontsize=12)
+        page.insert_text((130, 150), "Rotated CropBox", fontsize=12)
         page.draw_rect(pymupdf.Rect(120, 120, 180, 180), color=(1, 0, 0), width=2)
         png = base64.b64decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j"
