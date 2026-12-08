@@ -31,6 +31,24 @@ try {
 }
 
 
+// Validate the optional browser-local PaddleOCR adapter without enabling it by default.
+const paddleOcrPath = path.join(root, "paddleocr-browser.js");
+try {
+  const paddleOcr = fs.readFileSync(paddleOcrPath, "utf8");
+  new vm.Script(paddleOcr, { filename: "paddleocr-browser.js" });
+  for (const feature of ["ppu-paddle-ocr@6.7.1/web/index.js", "V5_ARABIC_MOBILE_MODEL", "V5_EN_MOBILE_MODEL", "V6_TINY_MODEL", "window.GotPdfPaddleOCR"]) {
+    if (!paddleOcr.includes(feature)) failures.push("Browser PaddleOCR adapter is missing: " + feature);
+  }
+  if (!html.includes('src="./paddleocr-browser.js"')) failures.push("Browser PaddleOCR adapter is not loaded.");
+  if (!html.includes('type="importmap"') || !html.includes("onnxruntime-web@1.29.0") || !html.includes("ppu-ocv@4.0.1")) failures.push("Browser PaddleOCR import map is incomplete.");
+  for (const feature of ['id="oce"', 'aria-label="محرك OCR"', 'value="tesseract"', 'value="paddle"', 'PaddleOCR المحلي (تجريبي)']) {
+    if (!html.includes(feature)) failures.push("Optional OCR engine selector is missing: " + feature);
+  }
+  if (!html.includes('requestedEngine==="paddle"') || !html.includes('window.__ALFALQI_LAST_OCR_ENGINE_ERROR')) failures.push("PaddleOCR opt-in/fallback handling is incomplete.");
+} catch (error) {
+  failures.push("Browser PaddleOCR adapter is missing or invalid: " + error.message);
+}
+
 // Confirm that local scripts and stylesheets referenced by the deployed entry point exist.
 const resourcePattern = /<(script|link)\b([^>]*?)>/gi;
 for (const match of html.matchAll(resourcePattern)) {
@@ -55,6 +73,10 @@ const scriptPattern = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 for (const match of html.matchAll(scriptPattern)) {
   const code = match[2].trim();
   if (!code) continue;
+  if (/\\btype\\s*=\\s*["']importmap["']/i.test(match[1])) {
+    try { JSON.parse(code); } catch (error) { failures.push("Invalid browser import map: " + error.message); }
+    continue;
+  }
   inlineScripts += 1;
   try {
     new vm.Script(code, { filename: "index.html:inline-script-" + inlineScripts });
