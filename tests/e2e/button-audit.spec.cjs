@@ -135,6 +135,9 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     }, "open page thumbnails");
     await page.locator("#thumbsClose").click();
     await page.locator("#hybrid-tab-comments").click();
+    await page.locator("#hybrid-tab-comments[aria-selected=\"true\"]").waitFor({ state: "visible" });
+    await page.locator("#hybrid-panel-comments:not([hidden])").waitFor({ state: "visible" });
+    await page.locator("#ann").waitFor({ state: "visible" });
     await clickAndCheck("ann", async () => {
       await page.locator("#anp").waitFor({ state: "visible" });
     }, "open annotation tools");
