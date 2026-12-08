@@ -1,6 +1,9 @@
 import unittest
 
-from ocr_quality import (\n    assess_ocr_quality, has_weak_retry_spatial_corroboration,\n    should_retry_ocr_quality,\n)
+from ocr_quality import (
+    assess_ocr_quality, has_weak_retry_spatial_corroboration,
+    should_retry_ocr_quality,
+)
 
 
 class OcrQualityAssessmentTests(unittest.TestCase):
