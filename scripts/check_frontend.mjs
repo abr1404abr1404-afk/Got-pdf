@@ -441,7 +441,9 @@ for (const feature of [
   "documentPages.length!==pdf.numPages",
   "pages=Array.from({length:pdf.numPages}",
   "if(files&&files.length&&pdfObjectWorkflow)",
-  "جلسة الملف المشتركة النشطة مرتبطة بملف واحد"
+  "جلسة الملف المشتركة النشطة مرتبطة بملف واحد",
+  "const unresolved=ocrPages.filter",
+  "أبقينا صورها كما هي دون اختلاق نص"
 ]) {
   if (!html.includes(feature)) failures.push("Shared PDF workflow integration is incomplete: " + feature);
 }
