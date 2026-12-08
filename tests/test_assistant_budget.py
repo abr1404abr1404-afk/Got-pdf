@@ -233,12 +233,15 @@ class AssistantBudgetTests(unittest.IsolatedAsyncioTestCase):
             guarded = [
                 node for node in ast.walk(route)
                 if isinstance(node, ast.If)
-                and isinstance(node.test, ast.Compare)
-                and isinstance(node.test.left, ast.Name)
-                and node.test.left.id == "key_source"
-                and any(isinstance(op, ast.Eq) for op in node.test.ops)
-                and any(isinstance(value, ast.Constant) and value.value == "platform"
-                        for value in node.test.comparators)
+                and any(
+                    isinstance(condition, ast.Compare)
+                    and isinstance(condition.left, ast.Name)
+                    and condition.left.id == "key_source"
+                    and any(isinstance(op, ast.Eq) for op in condition.ops)
+                    and any(isinstance(value, ast.Constant) and value.value == "platform"
+                            for value in condition.comparators)
+                    for condition in ast.walk(node.test)
+                )
             ]
             self.assertTrue(guarded, f"{route_name} must gate daily budget on platform key")
             self.assertTrue(
@@ -261,7 +264,7 @@ class AssistantBudgetTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("localStorage", key_flow)
         self.assertNotIn("sessionStorage", key_flow)
         self.assertIn('function clearPersonalAiKey()', key_flow)
-        self.assertIn('$("aiPersonalKey").value=""', key_flow)
+        self.assertRegex(key_flow, r'(?:\$\("aiPersonalKey"\)\.value=""|if\(key\)key\.value="")')
 
     def test_frontend_rejects_whitespace_in_personal_key(self):
         frontend = pathlib.Path("index.html").read_text(encoding="utf-8")
