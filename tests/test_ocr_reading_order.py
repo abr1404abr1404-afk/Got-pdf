@@ -328,7 +328,8 @@ class OcrModeTests(unittest.TestCase):
         focus_crop = next(node for node in main_tree.body if isinstance(node, ast.FunctionDef) and node.name == "_document_focus_crop")
         routing_tree = ast.parse(pathlib.Path("ocr_routing.py").read_text(encoding="utf-8"))
         paddle_fallback_helper = next(node for node in routing_tree.body if isinstance(node, ast.FunctionDef) and node.name == "should_try_paddle_fallback")
-        module = ast.Module(body=[paddle_helper, focus_crop, paddle_fallback_helper, hybrid], type_ignores=[])
+        nuqta_route_helper = next(node for node in routing_tree.body if isinstance(node, ast.FunctionDef) and node.name == "should_route_nuqta")
+        module = ast.Module(body=[paddle_helper, focus_crop, paddle_fallback_helper, nuqta_route_helper, hybrid], type_ignores=[])
         ast.fix_missing_locations(module)
         calls = []
         namespace = {
@@ -352,6 +353,9 @@ class OcrModeTests(unittest.TestCase):
             "engine_capability_report": lambda statuses: statuses,
             "run_optional_ocr_worker": lambda *args, **kwargs: ([], "not_configured"),
             "OPTIONAL_OCR_ALL_PAGES": False,
+            "NUQTA_OCR_URL": "",
+            "NUQTA_OCR_API_KEY": "",
+            "NUQTA_OCR_ALL_PAGES": False,
             "OPTIONAL_OCR_WORKER_TIMEOUT": 45,
             "SURYA_OCR_URL": "",
             "SURYA_OCR_API_KEY": "",
