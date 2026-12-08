@@ -71,6 +71,19 @@ test("labels image-only pages as possible scans, not confirmed scans", () => {
   assert.equal(summary.matching.percent, null);
 });
 
+test("uses local operator preflight for smart routing without claiming editability", () => {
+  const snapshot = makeSnapshot();
+  snapshot.objects = [{ page_id: "page-1", kind: "text", source_refs: [{ engine: "pdfjs" }] }];
+  snapshot.pages[0].metadata = { local_analysis: { image_ops: 2, vector_ops: 1 } };
+  snapshot.pages[1].metadata = { local_analysis: { image_ops: 0, vector_ops: 0 } };
+  snapshot.metadata = { analysis_mode: "local_only", reconciliation: { matched_text_objects: 1, unmatched_secondary_objects: 0 } };
+  const summary = report.summarizeInspection(snapshot, 1);
+  assert.equal(summary.pages[0].contentType, "mixed");
+  assert.equal(summary.pages[1].contentType, "no_detected_content");
+  assert.equal(summary.pages[0].counts.image, 2);
+  assert.equal(summary.pages[0].counts.path, 1);
+});
+
 test("handles unrecognized object kinds and malformed optional counts safely", () => {
   const snapshot = makeSnapshot();
   snapshot.objects.push({ page_id: "page-1", kind: "future_object", source_refs: [] });
