@@ -247,11 +247,13 @@ def extract_pdf_vector_artwork(page, scale: float = 1.0, total_bytes: int = 0) -
         "added_bytes": 0,
         "total_bytes": max(0, int(total_bytes or 0)),
         "complete": False,
+        "failure_reason": None,
     }
     try:
         drawings = page.get_drawings()
     except Exception:
         result["skipped_count"] = 1
+        result["failure_reason"] = "drawing_inspection_failed"
         return result
     result["detected_count"] = len(drawings)
     if not drawings:
@@ -259,6 +261,7 @@ def extract_pdf_vector_artwork(page, scale: float = 1.0, total_bytes: int = 0) -
         return result
     if len(drawings) > max_drawings:
         result["skipped_count"] = len(drawings)
+        result["failure_reason"] = "drawing_count_limit"
         return result
     try:
         scale = float(scale)
@@ -273,6 +276,7 @@ def extract_pdf_vector_artwork(page, scale: float = 1.0, total_bytes: int = 0) -
         overlay_page = overlay_document.new_page(width=page_width, height=page_height)
     except Exception:
         result["skipped_count"] = len(drawings)
+        result["failure_reason"] = "overlay_dimensions_limit"
         return result
 
     try:
@@ -332,6 +336,7 @@ def extract_pdf_vector_artwork(page, scale: float = 1.0, total_bytes: int = 0) -
                 result["exported_count"] += 1
             except Exception:
                 result["skipped_count"] += 1
+                result["failure_reason"] = "unsupported_or_invalid_drawing"
                 break
 
         if result["skipped_count"]:
@@ -346,6 +351,7 @@ def extract_pdf_vector_artwork(page, scale: float = 1.0, total_bytes: int = 0) -
                 or result["total_bytes"] + len(image_data) > max_total_bytes):
             result["skipped_count"] = len(drawings)
             result["exported_count"] = 0
+            result["failure_reason"] = "overlay_byte_budget_exceeded"
             return result
         result["data"] = image_data
         result["added_bytes"] = len(image_data)
