@@ -934,7 +934,7 @@ const entry = document.getElementById("editor-entry");
 const editor = document.getElementById("text-editor-app");
 const status = document.getElementById("editor-status");
 const localStatus = document.createElement("div");
-localStatus.id = "workflow-session-status";
+localStatus.id = "editor-local-status";
 localStatus.setAttribute("role", "status");
 localStatus.setAttribute("aria-live", "polite");
 localStatus.textContent = "وضع محلي — لا توجد جلسة خادم ولا يتم رفع المستند.";
@@ -958,7 +958,7 @@ async function openEditorFile(file) {
 picker.addEventListener("change", async () => {
   const file = picker.files && picker.files[0];
   if (!file) return;
-  if (file.type !== "application/pdf" && !/\\.pdf$/i.test(file.name)) {
+  if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) {
     status.textContent = "يرجى اختيار ملف PDF صالح.";
     return;
   }
