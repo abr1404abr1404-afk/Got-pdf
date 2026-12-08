@@ -96,11 +96,19 @@
     if (event.key === "Enter") { customZoom.dispatchEvent(new Event("change")); customZoom.blur(); }
   });
   if ("MutationObserver" in window) {
-    cardsObserver = new MutationObserver(() => {
+    cardsObserver = new MutationObserver(records => {
+      const pageStructureChanged = records.some(record =>
+        [...record.addedNodes, ...record.removedNodes].some(node =>
+          node.nodeType === 1 && (node.matches(".card") || node.querySelector(".card"))
+        )
+      );
+      if (!pageStructureChanged) return;
       activePage = Math.min(activePage, Math.max(1, cards().length));
       watchCards();
     });
-    cardsObserver.observe(main, { childList: true });
+    // PDF page cards can be inserted below a wrapper by the renderer.
+    // Observe descendants so the navigation dock becomes available reliably.
+    cardsObserver.observe(main, { childList: true, subtree: true });
   }
   window.addEventListener("resize", update, { passive: true });
   watchCards();
