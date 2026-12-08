@@ -194,11 +194,12 @@ def inspect_pdf_to_snapshot(pdf_bytes: bytes, *, max_pages: int = 500) -> Docume
                 rect = drawing.get("rect")
                 if rect is None:
                     continue
+                # get_drawings() already reports page-local coordinates
+                # after CropBox application, just like text span bboxes.
+                # Do not subtract the CropBox origin a second time.
                 x0, y0, x1, y1 = (
-                    float(rect.x0) - float(crop.x0),
-                    float(rect.y0) - float(crop.y0),
-                    float(rect.x1) - float(crop.x0),
-                    float(rect.y1) - float(crop.y0),
+                    float(rect.x0), float(rect.y0),
+                    float(rect.x1), float(rect.y1),
                 )
                 if x1 < x0 or y1 < y0:
                     continue
