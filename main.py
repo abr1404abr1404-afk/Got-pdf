@@ -1516,7 +1516,11 @@ def _reading_order(rows: list[dict], _detect_columns: bool = True) -> list[dict]
                         for r in rows
                     )
                     usable.sort(key=lambda c: c["left"], reverse=arabic > latin)
-                    ordered = sorted(top_spanning, key=lambda item: float(item[2]["bbox"][1]))
+                    ordered = [
+                        item[2] for item in sorted(
+                            top_spanning, key=lambda item: float(item[2]["bbox"][1])
+                        )
+                    ]
                     for cluster in usable:
                         ordered.extend(_reading_order(cluster["rows"], _detect_columns=False))
                     ordered.extend(
