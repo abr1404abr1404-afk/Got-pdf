@@ -276,6 +276,50 @@ class ImagePreprocessingSafetyTests(unittest.TestCase):
         self.assertEqual(adaptive_threshold_block_size(1200, 800), 31)
 
 
+class DeskewConservativeGuardTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        deskew_node = next(
+            node for node in TREE.body
+            if isinstance(node, ast.FunctionDef) and node.name == "_deskew"
+        )
+        module = ast.Module(body=[deskew_node], type_ignores=[])
+        ast.fix_missing_locations(module)
+
+        class Cv2Stub:
+            COLOR_BGR2GRAY = 1
+
+            @staticmethod
+            def cvtColor(image, code):
+                return image
+
+            @staticmethod
+            def Canny(image, *args, **kwargs):
+                return image
+
+            @staticmethod
+            def HoughLinesP(*args, **kwargs):
+                return None
+
+        namespace = {"cv2": Cv2Stub()}
+        exec(compile(module, "main.py", "exec"), namespace)
+        cls.deskew = staticmethod(namespace["_deskew"])
+
+    def test_tiny_image_is_returned_unchanged(self):
+        class TinyImage:
+            shape = (40, 200, 3)
+
+        image = TinyImage()
+        self.assertIs(self.deskew(image), image)
+
+    def test_scan_without_detectable_lines_is_returned_unchanged(self):
+        class NormalImage:
+            shape = (200, 400, 3)
+
+        image = NormalImage()
+        self.assertIs(self.deskew(image), image)
+
+
 class OcrModeTests(unittest.TestCase):
     def run_mode(self, mode):
         main_tree = ast.parse(SOURCE)
