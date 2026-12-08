@@ -186,9 +186,10 @@ def analyze_layout(
     # geometry. Such rows cannot participate in geometric ordering, so append
     # them after located rows in stable source order and label them explicitly.
     valid_reading_indices = [prepared[i]["_index"] for i in reading_indices]
+    valid_source_indices = {item["_index"] for item in prepared}
     invalid_indices = [
         index for index, source in enumerate(lines or [])
-        if isinstance(source, dict) and index not in {item["_index"] for item in prepared}
+        if isinstance(source, dict) and index not in valid_source_indices
     ]
     full_reading_order = valid_reading_indices + invalid_indices
     reading_rank = {source_index: rank + 1 for rank, source_index in enumerate(full_reading_order)}
