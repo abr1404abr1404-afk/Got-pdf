@@ -57,7 +57,7 @@ try {
   for (const feature of ["dock-fit", "dock-custom", "fitMode", "customZoom", "AlfalqiViewer"]) {
     if (!viewerScript.includes(feature)) failures.push("Viewer navigation is missing: " + feature);
   }
-  for (const feature of ["window.AlfalqiViewer", "fitPage", "setViewerZoom", "getZoomPercent", "thumb-reorder", "dragstart", "data-pageKey"]) {
+  for (const feature of ["window.AlfalqiViewer", "fitPage", "setViewerZoom", "getZoomPercent", "thumb-reorder", "dragstart", "dataset.pageKey"]) {
     if (!html.includes(feature)) failures.push("Viewer fit/thumbnail reorder support is missing: " + feature);
   }
 } catch (error) {
