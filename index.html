@@ -5578,9 +5578,8 @@ if(engineInspectButton){
         });
         const needsRender=localPages.some(page=>
           Number(page.counts.image)>0 ||
-          Number(page.counts.text)===0 && (
-            Number(page.counts.vector)>0 || !page.localAnalysisAvailable
-          )
+          !page.localAnalysisAvailable ||
+          Number(page.counts.text)===0 && Number(page.counts.vector)>0
         );
         let result;
         let renderUsed=false;
