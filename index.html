@@ -3738,7 +3738,7 @@ $("aiAsk").onclick=async()=>{
     if(response.status===401){clearAiSession();$("aiAuthStatus").textContent="انتهت جلسة الدخول. سجّل الدخول مجددًا.";renderAiAuthState()}
     if(!response.ok)throw new Error(result.detail||"تعذّر الاتصال بخدمة الذكاء الاصطناعي.");
     $("aiAnswer").textContent=result.answer||"لم تصل إجابة قابلة للعرض.";
-    $("aiStatus").textContent="اكتملت الإجابة. راجع أرقام الصفحات في الاستشهادات.";
+    $("aiStatus").textContent=(result.assistant_mode==="personal"?"تم استخدام مفتاحك الشخصي لهذه العملية فقط. ":"تم استخدام خدمة الفلقي الأساسية. ")+"اكتملت الإجابة. راجع أرقام الصفحات في الاستشهادات.";
   }catch(error){$("aiStatus").textContent=error.message||"حدث خطأ أثناء التحليل."}
   finally{clearPersonalAiKey();btn.disabled=false}
 };
@@ -3763,7 +3763,7 @@ $("aiExtract").onclick=async()=>{
     const csv=["النوع,القيمة,رقم الصفحة,الدليل",...rows.map(x=>[labels[x.type]||x.type,x.value,x.page,x.evidence].map(csvCell).join(","))].join("\r\n");
     const blob=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"});
     const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="alfalqi-extracted-data.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-    $("aiStatus").textContent="اكتمل استخراج "+rows.length+" معلومة. تم تنزيل ملف CSV؛ راجع النتائج وأرقام الصفحات قبل اعتمادها.";
+    $("aiStatus").textContent="اكتمل استخراج "+rows.length+" معلومة باستخدام "+(result.assistant_mode==="personal"?"مفتاحك الشخصي":"خدمة الفلقي الأساسية")+". تم تنزيل ملف CSV؛ راجع النتائج وأرقام الصفحات قبل اعتمادها.";
   }catch(error){$("aiStatus").textContent=error.message||"حدث خطأ أثناء استخراج البيانات."}
   finally{clearPersonalAiKey();btn.disabled=false}
 };
