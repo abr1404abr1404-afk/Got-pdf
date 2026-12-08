@@ -1,6 +1,6 @@
 import unittest
 
-from ocr_quality import assess_ocr_quality, should_retry_ocr_quality
+from ocr_quality import (\n    assess_ocr_quality, has_weak_retry_spatial_corroboration,\n    should_retry_ocr_quality,\n)
 
 
 class OcrQualityAssessmentTests(unittest.TestCase):
@@ -74,6 +74,38 @@ class OcrQualityAssessmentTests(unittest.TestCase):
         self.assertTrue(should_retry_ocr_quality(weak))
         self.assertFalse(should_retry_ocr_quality(weak, timed_out=True))
         self.assertFalse(should_retry_ocr_quality(strong))
+
+
+    def test_retry_fusion_guard_rejects_pathological_unmatched_region_explosion(self):
+        # Regression signature from handwritten page 3: 288 detections became
+        # 279 regions, with only 6 conflicting regions. The high heuristic score
+        # did not prevent a materially worse reference CER.
+        self.assertTrue(has_weak_retry_spatial_corroboration({
+            "input_lines": 288,
+            "output_regions": 279,
+            "conflicting_regions": 6,
+        }))
+
+    def test_retry_fusion_guard_keeps_well_aligned_multi_engine_candidates(self):
+        # These match the materially improved handwritten retry pages 2 and 5.
+        self.assertFalse(has_weak_retry_spatial_corroboration({
+            "input_lines": 94,
+            "output_regions": 41,
+            "conflicting_regions": 21,
+        }))
+        self.assertFalse(has_weak_retry_spatial_corroboration({
+            "input_lines": 116,
+            "output_regions": 43,
+            "conflicting_regions": 22,
+        }))
+
+    def test_retry_fusion_guard_does_not_block_small_or_single_engine_results(self):
+        self.assertFalse(has_weak_retry_spatial_corroboration({
+            "input_lines": 40,
+            "output_regions": 39,
+            "conflicting_regions": 0,
+        }))
+        self.assertFalse(has_weak_retry_spatial_corroboration(None))
 
     def test_corrupt_unicode_characters_are_flagged_without_penalizing_valid_arabic(self):
         clean = assess_ocr_quality([{
