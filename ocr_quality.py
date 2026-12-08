@@ -153,8 +153,9 @@ def has_weak_retry_spatial_corroboration(fusion_info: dict[str, Any] | None) -> 
 
     This is a conservative regression guard, not an OCR accuracy estimator. It
     targets pathological page-level fragmentation: nearly every input detection
-    survives as a separate output region, while very few regions contain a
-    cross-engine conflict/alternative that could corroborate the retry.
+    survives as a separate output region, while very few regions have similar
+    text independently returned by distinct OCR engines. Conflicts are not
+    treated as positive corroboration.
     """
     if not isinstance(fusion_info, dict):
         return False
