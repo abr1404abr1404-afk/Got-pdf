@@ -2,6 +2,8 @@
 
 These checks exercise the real PostgREST RPC and PostgreSQL row locking. They are deliberately separate from normal CI unit tests, which mock the HTTP boundary.
 
+The backend accepts an optional `X-User-OpenAI-Key` header for one request only. The browser UI keeps it in memory, sends it only when explicitly enabled, and clears it after the request or when the dialog closes. It is not stored in local/session storage. `ASSISTANT_DAILY_BUDGET_ENABLED` defaults to `false`; do not enable it until the migration and isolated integration phases below have passed. The quota applies only to platform-funded requests, not personal-key requests.
+
 ## Safety requirements
 
 - Use a **dedicated disposable Supabase test project**, never the Got-pdf production project.
