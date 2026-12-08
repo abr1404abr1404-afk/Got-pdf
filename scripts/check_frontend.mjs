@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { execFileSync } from "node:child_process";
 
 const root = process.cwd();
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
@@ -400,6 +401,22 @@ try {
     if (!fs.existsSync(path.join(root, asset))) failures.push("Native PDF editor asset is missing: " + asset);
   }
   const engineBoundary = fs.readFileSync(path.join(root, "pdf-editor-engine.js"), "utf8");
+  try {
+    execFileSync(process.execPath, ["--input-type=module", "--check"], { input: engineBoundary, stdio: ["pipe", "pipe", "pipe"] });
+  } catch (error) {
+    failures.push("Alfalqi PDF editor engine boundary has invalid module syntax: " + (error.stderr?.toString() || error.message));
+  }
+  const moduleScript = nativeEditor.match(/<script type="module">([\\s\\S]*?)<\\/script>/i);
+  if (!moduleScript) {
+    failures.push("Alfalqi PDF editor entry module is missing.");
+  } else {
+    const executableModule = moduleScript[1].replace(/^\\s*import\\s+[^;]+;\\s*$/gm, "");
+    try {
+      new vm.Script(executableModule, { filename: "edit-pdf-text.html:inline-module" });
+    } catch (error) {
+      failures.push("Alfalqi PDF editor entry module has invalid syntax: " + error.message);
+    }
+  }
   for (const feature of [
     'id="pdf-source"', 'id="text-editor-app"', 'id="save"',
     'import { openFile, engineReady, setOnSaved } from "./pdf-editor-engine.js";',
