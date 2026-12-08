@@ -5620,13 +5620,13 @@ if(engineInspectButton){
           let route="review";
           let label="مراجعة يدوية";
           let reason="لم تتوفر أدلة كافية لاختيار مسار آلي آمن.";
-          if(textCount>0&&imageCount===0){
+          if(textCount>0&&imageCount===0&&vectorCount===0){
             route="native_text";label="تحرير النص الأصلي (مرشح)";
             reason="اكتُشفت مقاطع نصية أصلية؛ يلزم التحقق من الخطوط والتداخل قبل التحرير.";
           }else if(textCount===0&&imageCount>0){
             route="ocr";label="OCR ثم مراجعة النص (مرشح)";
             reason="لم يُكتشف نص أصلي مع وجود صورة؛ قد تكون الصفحة ممسوحة ضوئيًا.";
-          }else if(textCount>0&&imageCount>0){
+          }else if(textCount>0&&(imageCount>0||vectorCount>0)){
             route="mixed";label="مسارات متعددة حسب العنصر";
             reason="تحتوي الصفحة نصوصًا وصورًا؛ لا ينبغي تطبيق محرر واحد على الصفحة كلها.";
           }else if(vectorCount>0){
