@@ -3667,11 +3667,14 @@ async function runPdfSearch(){
   $("pdfSearchStatus").textContent=total?"عُثر على "+total+" نتيجة في "+results.children.length+" صفحة من أصل "+checked+" صفحة مفحوصة.":"لم يُعثر على العبارة في النص المتاح. إذا كانت الصفحة صورة، شغّل OCR ثم أعد البحث.";
 }
 $("pdfSearchGo").onclick=runPdfSearch;
-function aiRequestHeaders(accessToken){
+function aiRequestHeaders(accessToken,base){
   const headers={"Content-Type":"application/json","Authorization":"Bearer "+accessToken};
   if($("aiUsePersonalKey").checked){
     const key=$("aiPersonalKey").value.trim();
     if(!key||/\s/.test(key))throw new Error("أدخل مفتاح API صالحًا دون مسافات، أو ألغِ اختيار المفتاح الشخصي.");
+    const endpoint=new URL(base||location.href,location.href);
+    if(endpoint.protocol!=="https:"&&!["localhost","127.0.0.1","::1"].includes(endpoint.hostname))
+      throw new Error("لا يُرسل المفتاح الشخصي إلا عبر HTTPS.");
     headers["X-User-OpenAI-Key"]=key;
   }
   return headers;
@@ -3730,7 +3733,7 @@ $("aiAsk").onclick=async()=>{
     const documentText=await extractLocalDocumentText();
     if(!documentText)throw new Error("لم أجد نصًا قابلًا للاستخراج. إذا كان الملف صورًا ممسوحة، شغّل OCR على صفحاته أولًا.");
     $("aiStatus").textContent="تم استخراج النص محليًا. جارٍ إرسال النص فقط إلى المساعد…";
-    const accessToken=await getAiAccessToken();const response=await fetch(base+"/api/assistant/chat",{method:"POST",headers:aiRequestHeaders(accessToken),body:JSON.stringify({document_text:documentText,question})});
+    const accessToken=await getAiAccessToken();const response=await fetch(base+"/api/assistant/chat",{method:"POST",headers:aiRequestHeaders(accessToken,base),body:JSON.stringify({document_text:documentText,question})});
     const result=await response.json().catch(()=>({}));
     if(response.status===401){clearAiSession();$("aiAuthStatus").textContent="انتهت جلسة الدخول. سجّل الدخول مجددًا.";renderAiAuthState()}
     if(!response.ok)throw new Error(result.detail||"تعذّر الاتصال بخدمة الذكاء الاصطناعي.");
@@ -3748,7 +3751,7 @@ $("aiExtract").onclick=async()=>{
     const documentText=await extractLocalDocumentText();
     if(!documentText)throw new Error("لم أجد نصًا قابلًا للاستخراج. شغّل OCR للصفحات المصوّرة أولًا.");
     $("aiStatus").textContent="جارٍ استخراج الأسماء والتواريخ والمبالغ…";
-    const accessToken=await getAiAccessToken();const response=await fetch(base+"/api/assistant/extract",{method:"POST",headers:aiRequestHeaders(accessToken),body:JSON.stringify({document_text:documentText})});
+    const accessToken=await getAiAccessToken();const response=await fetch(base+"/api/assistant/extract",{method:"POST",headers:aiRequestHeaders(accessToken,base),body:JSON.stringify({document_text:documentText})});
     const result=await response.json().catch(()=>({}));
     if(response.status===401){clearAiSession();$("aiAuthStatus").textContent="انتهت جلسة الدخول. سجّل الدخول مجددًا.";renderAiAuthState()}
     if(!response.ok)throw new Error(result.detail||"تعذّر استخراج البيانات.");
