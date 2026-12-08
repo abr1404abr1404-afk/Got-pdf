@@ -2080,7 +2080,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     )
     nuqta_route = should_route_nuqta(
         language,
-        bool(globals().get("NUQTA_OCR_URL", "")),
+        bool(globals().get("NUQTA_OCR_URL", "")) and bool(globals().get("NUQTA_OCR_API_KEY", "")),
         bool(globals().get("NUQTA_OCR_ALL_PAGES", False)),
         bool(tess_rows),
         tess_mean_confidence,
@@ -2089,7 +2089,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     routing["nuqta_triggered"] = nuqta_route
     routing["optional_engine_candidates"] = [
         name for name, url in (
-            ("nuqta", globals().get("NUQTA_OCR_URL", "") if nuqta_route else ""),
+            ("nuqta", globals().get("NUQTA_OCR_URL", "") if nuqta_route and globals().get("NUQTA_OCR_API_KEY", "") else ""),
             ("surya", globals().get("SURYA_OCR_URL", "")),
             ("easyocr", globals().get("EASYOCR_OCR_URL", "")),
         ) if url
@@ -2481,7 +2481,10 @@ async def health():
             "paddleocr_remote_configured": bool(PADDLEOCR_REMOTE_URL),
             "surya_worker_configured": bool(SURYA_OCR_URL),
             "easyocr_worker_configured": bool(EASYOCR_OCR_URL),
-            "nuqta_worker_configured": bool(NUQTA_OCR_URL),
+            "nuqta_worker_url_configured": bool(NUQTA_OCR_URL),
+            "nuqta_worker_key_configured": bool(NUQTA_OCR_API_KEY),
+            "nuqta_worker_configured": bool(NUQTA_OCR_URL and NUQTA_OCR_API_KEY),
+            "nuqta_worker_status": "configured_unverified" if NUQTA_OCR_URL and NUQTA_OCR_API_KEY else "worker_secret_missing" if NUQTA_OCR_URL else "not_configured",
             "nuqta_worker_all_pages": NUQTA_OCR_ALL_PAGES,
             "optional_ocr_worker_timeout_seconds": OPTIONAL_OCR_WORKER_TIMEOUT,
             "optional_ocr_workers_all_pages": OPTIONAL_OCR_ALL_PAGES,
@@ -2539,7 +2542,7 @@ async def health():
                     "available": "eng" in languages,
                     "arabic_available": "ara" in languages,
                     "engines": {"tesseract": bool(languages), "paddleocr": paddle_enabled,
-                                "surya": bool(SURYA_OCR_URL), "easyocr": bool(EASYOCR_OCR_URL), "nuqta": bool(NUQTA_OCR_URL)},
+                                "surya": bool(SURYA_OCR_URL), "easyocr": bool(EASYOCR_OCR_URL), "nuqta": bool(NUQTA_OCR_URL and NUQTA_OCR_API_KEY)},
                     "languages": languages,
                 },
                 "ocr.pdf": {
