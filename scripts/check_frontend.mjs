@@ -73,7 +73,7 @@ const scriptPattern = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 for (const match of html.matchAll(scriptPattern)) {
   const code = match[2].trim();
   if (!code) continue;
-  if (/\\btype\\s*=\\s*["']importmap["']/i.test(match[1])) {
+  if (/\btype\s*=\s*["']importmap["']/i.test(match[1])) {
     try { JSON.parse(code); } catch (error) { failures.push("Invalid browser import map: " + error.message); }
     continue;
   }
