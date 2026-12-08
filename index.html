@@ -3692,7 +3692,7 @@ $("save").onclick=async()=>{
     if(oneDocument&&confirm("يمكن حفظ هذه التعديلات داخل جلسة PDF المشتركة حتى تتابع محررات النص والصور وOCR على النسخة نفسها. سيؤدي ذلك إلى تثبيت النصوص والصور والعلامات المضافة كجزء من PDF، ويمكن التراجع عن خطوة التثبيت من سجل الملف. هل توافق على إرسال النسخة الناتجة إلى خادم الفلقي؟")){
       try{
         const base=apiBase(),documentIndex=pdfWorkflowDocumentIndex();
-        await commitPdfBytesToWorkflow(base,bytes,"browser_overlay_export",safeName()+".pdf");
+        await commitPdfBytesToWorkflow(base,bytes,"browser_overlay_export",safeName()+".pdf",false);
         pages=pages.map((page,index)=>({...page,d:documentIndex,i:index+1,sel:false,ov:[],img:[],an:[],rot:0}));
         await adoptPdfWorkflowPdfBytes(bytes);
         if(typeof WM==="object"&&WM)WM.t="";
@@ -4110,7 +4110,7 @@ async function adoptPdfWorkflowPdfBytes(bytes){
   render();
   updUR();
 }
-async function commitPdfBytesToWorkflow(base,bytes,operation,fileName){
+async function commitPdfBytesToWorkflow(base,bytes,operation,fileName,adoptOutput=true){
   const documentIndex=pdfWorkflowDocumentIndex();
   await ensurePdfWorkflowSession(base,docs[documentIndex].bytes);
   const form=new FormData();
@@ -4121,7 +4121,7 @@ async function commitPdfBytesToWorkflow(base,bytes,operation,fileName){
   const payload=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(payload.detail||"تعذّر اعتماد التعديل في جلسة الملف المشتركة.");
   pdfObjectWorkflow={...payload,selectionKey:"document:"+documentIndex,documentIndex};
-  await adoptPdfWorkflowPdfBytes(bytes);
+  if(adoptOutput)await adoptPdfWorkflowPdfBytes(bytes);
   await refreshPdfWorkflowState(base);
   return payload;
 }
