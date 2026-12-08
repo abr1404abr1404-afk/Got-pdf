@@ -4180,10 +4180,15 @@ function editAssistStyleNotice(response){
     const bytes=Uint8Array.from(binary,char=>char.charCodeAt(0));
     const report=JSON.parse(new TextDecoder().decode(bytes));
     const summaries=Array.isArray(report.style_analysis)?report.style_analysis:[];
+    const ocrPages=Array.isArray(report.ocr_pages)?report.ocr_pages:[];
     const handwriting=summaries.reduce((sum,item)=>sum+Number(item.handwriting_candidate_count||0),0);
     const decorative=summaries.reduce((sum,item)=>sum+Number(item.decorative_candidate_count||0),0);
-    if(!handwriting&&!decorative)return "";
-    return " تحليل بصري احتمالي: "+handwriting+" مرشح كتابة يدوية و"+decorative+" مرشح خط زخرفي؛ هذه مؤشرات تحتاج مراجعة وليست تحديدًا مؤكدًا للخط.";
+    const unresolved=ocrPages.filter(item=>item.status==="ocr_failed"||item.status==="no_text_recognized"||Number(item.line_count||0)===0);
+    if(!handwriting&&!decorative&&!unresolved.length)return "";
+    let notice="";
+    if(handwriting||decorative)notice+=" تحليل بصري احتمالي: "+handwriting+" مرشح كتابة يدوية و"+decorative+" مرشح خط زخرفي؛ هذه مؤشرات تحتاج مراجعة وليست تحديدًا مؤكدًا للخط.";
+    if(unresolved.length)notice+=" حاول OCR قراءة "+ocrPages.length+" صفحة مصوّرة، لكنه لم يستخرج نصًا من "+unresolved.length+" صفحة؛ أبقينا صورها كما هي دون اختلاق نص. يمكنك مراجعتها أو إعادة المحاولة.";
+    return notice;
   }catch(_){return ""}
 }
 function editAssistSuccessMessage(response,fallback){
