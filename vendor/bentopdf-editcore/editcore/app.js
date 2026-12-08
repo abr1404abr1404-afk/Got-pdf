@@ -2129,7 +2129,9 @@ async function runRepro() {
             const colorSelection = window.getSelection();
             colorSelection.removeAllRanges();
             colorSelection.addRange(colorRange);
-            state.editing.lastSel = editorSelectionRange(ed);
+            state.editing.lastSel = state.editing.locked
+              ? lockedSelRange(ed)
+              : editorSelectionRange(ed);
             const collapsed = document.createRange();
             collapsed.setStart(textNode, 1);
             collapsed.collapse(true);
