@@ -3034,6 +3034,22 @@ function updateUI(){
   $("zv").textContent=Math.round(zoom*100)+"%";
 }
 const zoomTo=z=>{const old=zoom;zoom=Math.min(3,Math.max(.4,z));if(zoom===old)return;const r=zoom/old,m=$("main"),H=m.offsetTop+16,cx=innerWidth/2,cy=innerHeight/2;window.__pend={x:(m.scrollLeft+cx)*r-cx,y:H+(scrollY+cy-H)*r-cy};render()};
+window.AlfalqiViewer={
+  fitWidth:()=>fitW(),
+  fitPage:async()=>{
+    const pg=pages[0];
+    if(!pg){render();return}
+    const page=await docs[pg.d].pdf.getPage(pg.i);
+    const viewport=page.getViewport({scale:1,rotation:(pg.nat+pg.rot)%360});
+    const availableWidth=Math.max(160,innerWidth-28);
+    const availableHeight=Math.max(220,innerHeight-190);
+    zoom=Math.min(1.4,Math.max(.4,Math.min(availableWidth/viewport.width,availableHeight/viewport.height)));
+    render();
+  },
+  actualSize:()=>zoomTo(1),
+  getZoomPercent:()=>Math.round(zoom*100),
+  setZoomPercent:value=>zoomTo(Number(value)/100)
+};
 $("zi").onclick=()=>zoomTo(zoom*1.2);$("zo").onclick=()=>zoomTo(zoom/1.2);$("zv").onclick=()=>fitW();$("zv").title="اضغط لملاءمة عرض الصفحة";
 (function(){const m=$("main");let pz=null;
 const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
