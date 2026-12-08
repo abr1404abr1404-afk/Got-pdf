@@ -101,8 +101,11 @@ for (const match of html.matchAll(scriptPattern)) {
   }
 }
 
-for (const feature of ['id="inspectEngines"', 'id="openNativePdfEditor"', 'id="openOverlayPreview"', 'href="./pdf-overlay-editor.html"', 'id="viewEngineReport"', 'AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib)', 'AlFaqiEngineInspectionReport.summarizeInspection', '/api/pdf/document/reconcile', 'doc.engineInspection=result', 'showEngineInspectionReport(engineInspectionReports())', 'downloadEngineInspectionReport(currentEngineInspectionReports)', 'تنزيل التقرير JSON', 'يتطلب فحص المحركات إرسال نسخة من ملفات PDF المحددة إلى خادم الفلقي']) {
-  if (!html.includes(feature)) failures.push("Explicit cross-engine PDF inspection action is missing or incomplete: " + feature);
+for (const feature of ['id="smartEditPdf"', 'تعديل ذكي', 'AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib)', 'AlFaqiEngineInspectionReport.summarizeInspection', '/api/pdf/document/reconcile', 'doc.engineInspection=result', 'doc.enginePagePlans=', 'المسار المقترح لكل صفحة', 'showEngineInspectionReport(engineInspectionReports())', 'downloadEngineInspectionReport(currentEngineInspectionReports)', 'تنزيل التقرير JSON', 'سيُرسل البرنامج نسخة من المستند إلى خادم الفلقي لتحليل بنيته']) {
+  if (!html.includes(feature)) failures.push("Unified smart PDF edit analysis action is missing: " + feature);
+}
+for (const retiredChoice of ['id="inspectEngines"', 'id="openNativePdfEditor"', 'id="openOverlayPreview"', 'id="viewEngineReport"']) {
+  if (html.includes(retiredChoice)) failures.push("The main toolbar should not expose competing editor choices: " + retiredChoice);
 }
 
 for (const id of ["main", "file", "fn", "info", "toast", "fcam", "camfinish", "camclear", "cammode", "cammodewrap", "viewEngineReport"]) {
