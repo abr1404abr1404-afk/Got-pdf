@@ -152,12 +152,9 @@ def inspect_pdf_to_snapshot(pdf_bytes: bytes, *, max_pages: int = 500) -> Docume
                 bbox = info.get("bbox")
                 if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
                     continue
-                x0, y0, x1, y1 = (
-                    float(bbox[0]) - float(crop.x0),
-                    float(bbox[1]) - float(crop.y0),
-                    float(bbox[2]) - float(crop.x0),
-                    float(bbox[3]) - float(crop.y0),
-                )
+                # Image placement bboxes are returned in page-local
+                # coordinates after CropBox application.
+                x0, y0, x1, y1 = (float(value) for value in bbox)
                 if x1 <= x0 or y1 <= y0:
                     continue
                 image_xref = int(info.get("xref", 0) or 0)
@@ -264,11 +261,11 @@ def inspect_pdf_to_snapshot(pdf_bytes: bytes, *, max_pages: int = 500) -> Docume
                 widget_records = []
             for widget_index, widget in enumerate(widget_records):
                 rect = widget.rect
+                # Widget rectangles are already relative to the visible
+                # page; avoid applying the CropBox translation twice.
                 x0, y0, x1, y1 = (
-                    float(rect.x0) - float(crop.x0),
-                    float(rect.y0) - float(crop.y0),
-                    float(rect.x1) - float(crop.x0),
-                    float(rect.y1) - float(crop.y0),
+                    float(rect.x0), float(rect.y0),
+                    float(rect.x1), float(rect.y1),
                 )
                 widget_payload = {
                     "name": widget.field_name, "type": widget.field_type,
