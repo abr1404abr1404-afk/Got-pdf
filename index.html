@@ -3492,7 +3492,7 @@ $("pdfFillApply").onclick=async()=>{
   for(const item of pdfFillFields){const {field,input,kind}=item;if(kind==="text"){if(input.value.trim())field.setText(input.value)}else if(kind==="check"){input.checked?field.check():field.uncheck()}else if((kind==="select"||kind==="radio")&&input.value){field.select(input.value)}}
   pdfFillDoc.form.updateFieldAppearances();pdfFillDoc.form.flatten();
   const bytes=await pdfFillDoc.pdf.save(),idx=pdfFillDoc.docIndex;
-  const pendingOverlays=hasPendingBrowserOverlayChanges();
+  const pendingOverlays=hasPendingBrowserOverlayChanges(false,idx);
   let shared=false;
   const base=apiBase();
   if(pdfObjectWorkflow){
@@ -4028,20 +4028,27 @@ comparePicker.onchange=async()=>{
 
 const nativeEditorLink=$("openNativePdfEditor");
 if(nativeEditorLink)nativeEditorLink.addEventListener("click",event=>{
-  if(hasPendingBrowserOverlayChanges()){
+  if(!pdfObjectWorkflow)return;
+  try{
+    if(hasPendingBrowserOverlayChanges()){
+      event.preventDefault();
+      toast("لديك إضافات محلية غير محفوظة. اضغط «حفظ» أولًا لضمّها إلى جلسة الملف قبل فتح محرر PDFium.");
+      return;
+    }
+  }catch(error){
     event.preventDefault();
-    toast("لديك إضافات محلية غير محفوظة. اضغط «حفظ» أولًا لضمّها إلى جلسة الملف قبل فتح محرر PDFium.");
+    toast(error.message||"افتح ملف PDF واحدًا قبل متابعة جلسة التحرير.");
     return;
   }
-  if(pdfObjectWorkflow)nativeEditorLink.href="./edit-pdf-text.html?workflow_session="+encodeURIComponent(pdfObjectWorkflow.session_id);
+  nativeEditorLink.href="./edit-pdf-text.html?workflow_session="+encodeURIComponent(pdfObjectWorkflow.session_id);
 });
 function pdfWorkflowDocumentIndex(){
   const documentIndexes=[...new Set(pages.map(p=>p.d))];
   if(documentIndexes.length!==1)throw new Error("جلسة التحرير المشتركة تعمل على ملف PDF واحد في كل مرة. افتح الملف المطلوب وحده ثم أعد المحاولة.");
   return documentIndexes[0];
 }
-function hasPendingBrowserOverlayChanges(ignoreRedactionMarks=false){
-  const documentIndex=pdfWorkflowDocumentIndex();
+function hasPendingBrowserOverlayChanges(ignoreRedactionMarks=false,documentIndex=null){
+  if(documentIndex===null)documentIndex=pdfWorkflowDocumentIndex();
   return pages.some(page=>{
     if(page.d!==documentIndex)return false;
     const hasText=(page.ov||[]).some(item=>String(item.t||"").trim()||item.cover);
