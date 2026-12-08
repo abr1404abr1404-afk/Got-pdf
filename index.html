@@ -5334,7 +5334,8 @@ function engineInspectionReports(){
         summary:reportApi.summarizeInspection(
           doc.engineInspection,doc.engineInspectionBrowserTextCount
         ),
-        workflowPlan:doc.engineWorkflowPlan||null
+        workflowPlan:doc.engineWorkflowPlan||null,
+        pagePlans:Array.isArray(doc.enginePagePlans)?doc.enginePagePlans:[]
       };
     }catch(error){
       console.warn("Alfalqi inspection report could not summarize a document:",error);
@@ -5446,6 +5447,22 @@ function showEngineInspectionReport(reports){
       "تعليقات ونماذج وروابط وعناصر أخرى"
     );
     section.append(stats);
+    if(Array.isArray(report.pagePlans)&&report.pagePlans.length){
+      const pageRoutes=engineReportElement("section","engine-report-workflow");
+      pageRoutes.append(engineReportElement("h4","","المسار المقترح لكل صفحة"));
+      pageRoutes.append(engineReportElement("p","engine-report-note","هذا تصنيف أولي على مستوى الصفحة من عناصر PDF المكتشفة، وليس قرار تحرير نهائيًا. يلزم تحليل الفقرات والعناصر والتحقق من قابلية تعديلها قبل تنفيذ أي تغيير."));
+      const routeList=engineReportElement("ol","engine-report-workflow-steps");
+      for(const plan of report.pagePlans){
+        const item=engineReportElement("li","");
+        item.append(
+          engineReportElement("strong","","صفحة "+String(plan.pageNumber||"—")+" · "+String(plan.label||"مراجعة")),
+          engineReportElement("span","engine-report-meta",String(plan.reason||"")+" · نصوص: "+String(plan.textCount||0)+" · صور: "+String(plan.imageCount||0)+" · رسومات: "+String(plan.vectorCount||0))
+        );
+        routeList.append(item);
+      }
+      pageRoutes.append(routeList);
+      section.append(pageRoutes);
+    }
     if(report.workflowPlan&&Array.isArray(report.workflowPlan.steps)){
       const workflow=engineReportElement("section","engine-report-workflow");
       workflow.append(engineReportElement("h4","","مسار التحرير الموحد"));
