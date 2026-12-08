@@ -129,6 +129,7 @@ OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4.1-mini").strip()
 OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "").strip()
+ASSISTANT_DAILY_BUDGET_ENABLED = os.getenv("ASSISTANT_DAILY_BUDGET_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
 GOTENBERG_URL = os.getenv("GOTENBERG_URL", "").strip().rstrip("/")
 PADDLEOCR_VL_URL = os.getenv("PADDLEOCR_VL_URL", "").strip().rstrip("/")
 PADDLEOCR_VL_API_KEY = os.getenv("PADDLEOCR_VL_API_KEY", "").strip()
@@ -246,6 +247,54 @@ async def _require_ai_user(request: Request) -> str:
         raise HTTPException(503, "تعذّر التحقق من جلسة الدخول حاليًا. حاول مجددًا.") from exc
     except (httpx.HTTPError, ValueError, TypeError) as exc:
         raise HTTPException(503, "خدمة التحقق من حساب الفلقي غير متاحة مؤقتًا.") from exc
+
+
+def _assistant_api_key(request: Request) -> tuple[str, str]:
+    """Accept a per-request key only in a header; never persist or log it."""
+    personal_key = str(request.headers.get("x-user-openai-key", "")).strip()
+    if len(personal_key) > 512 or any(char.isspace() for char in personal_key):
+        raise HTTPException(400, "مفتاح API الشخصي غير صالح.")
+    if personal_key:
+        return personal_key, "personal"
+    if OPENAI_API_KEY:
+        return OPENAI_API_KEY, "platform"
+    raise HTTPException(503, "المساعد غير مهيأ على الخادم. يمكن لمسؤول الخدمة إعداد المفتاح الأساسي أو استخدام مفتاح شخصي اختياري.")
+
+
+async def _guard_assistant_daily_budget(request: Request) -> None:
+    """Reserve a platform-funded daily call through the authenticated Supabase RPC."""
+    if not ASSISTANT_DAILY_BUDGET_ENABLED:
+        return
+    token = _extract_bearer_token(request.headers.get("authorization"))
+    if not SUPABASE_URL or not SUPABASE_ANON_KEY:
+        raise HTTPException(503, "حدود الاستخدام اليومية غير مهيأة؛ أُوقف الطلب لحماية ميزانية الخدمة.")
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=4.0)) as client:
+            response = await client.post(
+                SUPABASE_URL + "/rest/v1/rpc/consume_assistant_daily_budget",
+                headers={"apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer " + token, "Content-Type": "application/json"},
+                json={},
+            )
+        if response.status_code >= 400:
+            try:
+                error = response.json()
+            except ValueError:
+                error = {}
+            message = str(error.get("message", "")) if isinstance(error, dict) else ""
+            if "USER_LIMIT" in message:
+                raise HTTPException(429, "وصلت إلى الحد اليومي للمساعد الممول من الخدمة (10 طلبات).", headers={"Retry-After": "86400"})
+            if "GLOBAL_LIMIT" in message:
+                raise HTTPException(429, "وصل المساعد إلى الحد اليومي العام. ستُتاح الطلبات مجددًا غدًا.", headers={"Retry-After": "86400"})
+            if response.status_code in {401, 403}:
+                raise HTTPException(401, "انتهت جلسة الدخول أو تعذّر التحقق منها.")
+            raise HTTPException(503, "تعذّر التحقق من حصة المساعد اليومية؛ أُوقف الطلب لحماية ميزانية الخدمة.")
+    except HTTPException:
+        raise
+    except httpx.TimeoutException as exc:
+        raise HTTPException(503, "تأخر التحقق من حصة المساعد اليومية؛ أُوقف الطلب لحماية الميزانية.") from exc
+    except httpx.RequestError as exc:
+        raise HTTPException(503, "تعذّر الوصول إلى نظام حدود الاستخدام؛ أُوقف الطلب لحماية الميزانية.") from exc
+
 
 
 def _guard_expensive_request(
@@ -3640,13 +3689,10 @@ async def export_xlsx(payload: ExportRequest, request: Request):
 async def assistant_chat(payload: AssistantRequest, request: Request):
     """Send extracted text only after explicit user consent in the browser."""
     await _require_ai_user(request)
-    if not OPENAI_API_KEY:
-        raise HTTPException(
-            503,
-            "مساعد الذكاء الاصطناعي غير مفعّل على الخادم بعد. يلزم إعداد OPENAI_API_KEY في إعدادات الخادم.",
-        )
-
+    api_key, key_source = _assistant_api_key(request)
     _guard_expensive_request(request, "assistant", client_limit=10, global_limit=40)
+    if key_source == "platform" and ASSISTANT_DAILY_BUDGET_ENABLED:
+        await _guard_assistant_daily_budget(request)
 
     system_prompt = (
         "أنت مساعد مستندات داخل تطبيق الفلقي PDF. أجب باللغة التي يستخدمها السائل. "
@@ -3675,7 +3721,7 @@ async def assistant_chat(payload: AssistantRequest, request: Request):
         async with httpx.AsyncClient(timeout=httpx.Timeout(60.0)) as client:
             response = await client.post(
                 OPENAI_BASE_URL + "/chat/completions",
-                headers={"Authorization": "Bearer " + OPENAI_API_KEY},
+                headers={"Authorization": "Bearer " + api_key},
                 json=request_body,
             )
         response.raise_for_status()
@@ -3683,7 +3729,7 @@ async def assistant_chat(payload: AssistantRequest, request: Request):
         answer = data["choices"][0]["message"]["content"].strip()
         if not answer:
             raise ValueError("empty model response")
-        return {"answer": answer, "model": OPENAI_MODEL}
+        return {"answer": answer, "model": OPENAI_MODEL, "assistant_mode": key_source}
     except httpx.TimeoutException as exc:
         raise HTTPException(504, "انتهت مهلة انتظار المساعد. حاول مجددًا.") from exc
     except httpx.HTTPStatusError as exc:
@@ -3699,9 +3745,10 @@ async def assistant_chat(payload: AssistantRequest, request: Request):
 async def assistant_extract(payload: ExtractRequest, request: Request):
     """Extract structured facts from locally extracted document text after browser consent."""
     await _require_ai_user(request)
-    if not OPENAI_API_KEY:
-        raise HTTPException(503, "مساعد الذكاء الاصطناعي غير مفعّل على الخادم بعد.")
+    api_key, key_source = _assistant_api_key(request)
     _guard_expensive_request(request, "assistant", client_limit=10, global_limit=40)
+    if key_source == "platform" and ASSISTANT_DAILY_BUDGET_ENABLED:
+        await _guard_assistant_daily_budget(request)
 
     system_prompt = (
         "أنت محرك استخراج بيانات للمستندات. أعد JSON صالحًا فقط بالشكل "
@@ -3747,7 +3794,7 @@ async def assistant_extract(payload: ExtractRequest, request: Request):
             if not value or not isinstance(page, int) or page < 1:
                 continue
             clean.append({"type": kind, "value": value, "page": page, "evidence": evidence})
-        return {"entities": clean, "count": len(clean), "model": OPENAI_MODEL}
+        return {"entities": clean, "count": len(clean), "model": OPENAI_MODEL, "assistant_mode": key_source}
     except httpx.TimeoutException as exc:
         raise HTTPException(504, "انتهت مهلة استخراج البيانات. حاول مجددًا.") from exc
     except httpx.HTTPStatusError as exc:
