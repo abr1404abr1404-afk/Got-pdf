@@ -152,9 +152,17 @@ function band(cer) {
   }
 })().catch(error => {
   console.error(error);
-  fs.writeFileSync("paddleocr-browser-real-results.json", JSON.stringify({
-    status: "failed",
-    error: { name: error.name, message: error.message, stack: error.stack }
-  }, null, 2));
+  const reportPath = "paddleocr-browser-real-results.json";
+  let report = null;
+  try { report = JSON.parse(fs.readFileSync(reportPath, "utf8")); } catch {}
+  if (report) {
+    report.error = { name: error.name, message: error.message, stack: error.stack };
+    fs.writeFileSync(reportPath, JSON.stringify(report, null, 2));
+  } else {
+    fs.writeFileSync(reportPath, JSON.stringify({
+      status: "failed",
+      error: { name: error.name, message: error.message, stack: error.stack }
+    }, null, 2));
+  }
   process.exitCode = 1;
 });
