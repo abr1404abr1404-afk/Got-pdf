@@ -61,9 +61,14 @@ def assess_ocr_quality(
             and (confidence := _finite_confidence(row.get("confidence"))) is not None
         ]
     confidence_available = bool(word_confidences)
+    confidence_reported = any(
+        "confidence" in row
+        or any("confidence" in word for word in row.get("words", []))
+        for row in rows
+    )
     mean_confidence = (
         sum(word_confidences) / len(word_confidences)
-        if confidence_available else None
+        if confidence_available else (0.0 if confidence_reported else None)
     )
 
     page_area = float(width * height)
@@ -126,7 +131,7 @@ def assess_ocr_quality(
         "metrics": {
             "line_count": len(rows),
             "character_count": char_count,
-            "mean_confidence": round(mean_confidence, 1) if confidence_available else None,
+            "mean_confidence": round(mean_confidence, 1) if mean_confidence is not None else None,
             "confidence_available": confidence_available,
             "arabic_character_ratio": round(arabic_ratio, 3),
             "bbox_coverage_ratio": round(box_coverage, 4),
