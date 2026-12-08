@@ -2058,16 +2058,23 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     optional_engine_errors: dict[str, str | None] = {}
     # Nuqta is an Arabic specialist: call it only when configured and the primary
     # result is absent/weak or the page profile warrants specialist recovery.
-    tess_confidences = [
-        float(word.get("confidence", 0))
-        for row in tess_rows for word in row.get("words", [])
-        if word.get("confidence") is not None
-    ]
+    tess_confidences = []
+    for row in tess_rows:
+        for word in row.get("words", []):
+            try:
+                value = float(word.get("confidence"))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if math.isfinite(value):
+                tess_confidences.append(value)
     if not tess_confidences:
-        tess_confidences = [
-            float(row.get("confidence", 0))
-            for row in tess_rows if row.get("confidence") is not None
-        ]
+        for row in tess_rows:
+            try:
+                value = float(row.get("confidence"))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if math.isfinite(value):
+                tess_confidences.append(value)
     tess_mean_confidence = (
         sum(tess_confidences) / len(tess_confidences) if tess_confidences else 0.0
     )
