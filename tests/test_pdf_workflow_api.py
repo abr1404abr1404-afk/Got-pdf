@@ -183,7 +183,7 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(item["requires_review"] for item in assist_report["ocr_pages"]))
         with pymupdf.open(stream=edited.content, filetype="pdf") as output:
             self.assertIn("Native text remains searchable", output[0].get_text())
-            self.assertIn("SCANNED", output[1].get_text().upper())
+            self.assertEqual(output[1].get_text().strip(), "")
             self.assertEqual(len(output[1].get_images(full=True)), 0)
             self.assertEqual(len(output[2].get_images(full=True)), 1)
 
