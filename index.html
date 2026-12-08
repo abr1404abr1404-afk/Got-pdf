@@ -426,6 +426,11 @@ label.btn{position:relative}
 </section>
 <section id="aiWorkspace" hidden>
 <div class="ai-accountbar"><span id="aiAccountLabel"></span><button id="aiSignOut" type="button">تسجيل الخروج</button></div>
+<div class="ai-personal-key" style="margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:10px">
+<label><input id="aiUsePersonalKey" type="checkbox"> استخدام مفتاح API شخصي لهذا الطلب فقط (اختياري)</label>
+<input id="aiPersonalKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="512" placeholder="أدخل المفتاح عند الحاجة" disabled style="width:100%;margin-top:8px">
+<p class="ai-note">يُرسل المفتاح في ترويسة الطلب فقط ولا يُحفظ في التخزين المحلي أو الجلسة، ويُمسح بعد الطلب أو إغلاق النافذة. استخدام مزود خارجي قد يترتب عليه رسوم منفصلة؛ لا تُدخل مفتاحًا أو تفعّل فوترة إلا بموافقة وإشراف ولي الأمر.</p>
+</div>
 <textarea id="aiQuestion" rows="3" placeholder="مثال: لخّص المستند، ما أهم النتائج؟ أو استخرج التواريخ والأسماء..." aria-label="سؤالك عن المستند"></textarea>
 <label class="ai-consent"><input id="aiConsent" type="checkbox"> أوافق على إرسال النص المستخرج من المستند إلى OpenAI للإجابة عن سؤالي أو استخراج بياناته وتصديرها.</label>
 <div id="aiStatus" role="status" aria-live="polite">لن يُرسل أي نص قبل تحديد الموافقة.</div>
@@ -3464,11 +3469,11 @@ $("aiAuthClose").onclick=closeAi;
 $("aiSignOut").onclick=async()=>{
  const token=aiAuthState.accessToken;
  try{if(token)await aiAuthRequest("logout",{},token)}catch(e){}
- clearAiSession();$("aiAuthStatus").textContent="تم تسجيل الخروج من حساب الفلقي.";
+ clearPersonalAiKey();clearAiSession();$("aiAuthStatus").textContent="تم تسجيل الخروج من حساب الفلقي.";
 };
 restoreAiSession();renderAiAuthState();
 function openAi(){if(!pages.length)return toast("افتح ملف PDF أولًا.");aiModal.classList.add("on");aiModal.setAttribute("aria-hidden","false");renderAiAuthState();if(aiAuthState.accessToken)$("aiQuestion").focus();else $("aiAuthEmail").focus()}
-function closeAi(){aiModal.classList.remove("on");aiModal.setAttribute("aria-hidden","true")}
+function closeAi(){clearPersonalAiKey();aiModal.classList.remove("on");aiModal.setAttribute("aria-hidden","true")}
 function openCompress(){if(!pages.length)return toast("افتح ملف PDF أولًا.");compressModal.classList.add("on");compressModal.setAttribute("aria-hidden","false");$("cpStatus").textContent=apiBase()?"يمكنك اختيار الضغط على الخادم أو تركه فارغًا للمعالجة المحلية." :"لا يوجد خادم ضغط متصل؛ ستتم محاولة التحسين المحلي دون فقد جودة. خيارات تقليل جودة الصور تحتاج ربط الخادم."}
 function closeCompress(){compressModal.classList.remove("on");compressModal.setAttribute("aria-hidden","true")}
 $("ai").onclick=openAi;$("aiClose").onclick=closeAi;$("compress").onclick=openCompress;$("cpClose").onclick=closeCompress;
@@ -3596,6 +3601,27 @@ async function runPdfSearch(){
   $("pdfSearchStatus").textContent=total?"عُثر على "+total+" نتيجة في "+results.children.length+" صفحة من أصل "+checked+" صفحة مفحوصة.":"لم يُعثر على العبارة في النص المتاح. إذا كانت الصفحة صورة، شغّل OCR ثم أعد البحث.";
 }
 $("pdfSearchGo").onclick=runPdfSearch;
+function aiRequestHeaders(accessToken){
+  const headers={"Content-Type":"application/json","Authorization":"Bearer "+accessToken};
+  if($("aiUsePersonalKey").checked){
+    const key=$("aiPersonalKey").value.trim();
+    if(!key||/\s/.test(key))throw new Error("أدخل مفتاح API صالحًا دون مسافات، أو ألغِ اختيار المفتاح الشخصي.");
+    headers["X-User-OpenAI-Key"]=key;
+  }
+  return headers;
+}
+function clearPersonalAiKey(){
+  const key=$("aiPersonalKey"),enabled=$("aiUsePersonalKey");
+  if(key)key.value="";
+  if(enabled)enabled.checked=false;
+  if(key)key.disabled=true;
+}
+$("aiUsePersonalKey").onchange=()=>{
+  const enabled=$("aiUsePersonalKey").checked;
+  $("aiPersonalKey").disabled=!enabled;
+  if(enabled)$("aiPersonalKey").focus();
+  else clearPersonalAiKey();
+};
 async function extractLocalDocumentText(){
   const chosen=pages.some(p=>p.sel)?pages.map((p,i)=>p.sel?i:-1).filter(i=>i>=0):pages.map((p,i)=>i);
   const chunks=[];let total=0;
@@ -3638,14 +3664,14 @@ $("aiAsk").onclick=async()=>{
     const documentText=await extractLocalDocumentText();
     if(!documentText)throw new Error("لم أجد نصًا قابلًا للاستخراج. إذا كان الملف صورًا ممسوحة، شغّل OCR على صفحاته أولًا.");
     $("aiStatus").textContent="تم استخراج النص محليًا. جارٍ إرسال النص فقط إلى المساعد…";
-    const accessToken=await getAiAccessToken();const response=await fetch(base+"/api/assistant/chat",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+accessToken},body:JSON.stringify({document_text:documentText,question})});
+    const accessToken=await getAiAccessToken();const response=await fetch(base+"/api/assistant/chat",{method:"POST",headers:aiRequestHeaders(accessToken),body:JSON.stringify({document_text:documentText,question})});
     const result=await response.json().catch(()=>({}));
     if(response.status===401){clearAiSession();$("aiAuthStatus").textContent="انتهت جلسة الدخول. سجّل الدخول مجددًا.";renderAiAuthState()}
     if(!response.ok)throw new Error(result.detail||"تعذّر الاتصال بخدمة الذكاء الاصطناعي.");
     $("aiAnswer").textContent=result.answer||"لم تصل إجابة قابلة للعرض.";
     $("aiStatus").textContent="اكتملت الإجابة. راجع أرقام الصفحات في الاستشهادات.";
   }catch(error){$("aiStatus").textContent=error.message||"حدث خطأ أثناء التحليل."}
-  finally{btn.disabled=false}
+  finally{clearPersonalAiKey();btn.disabled=false}
 };
 $("aiExtract").onclick=async()=>{
   const btn=$("aiExtract"),base=apiBase();
@@ -3656,7 +3682,7 @@ $("aiExtract").onclick=async()=>{
     const documentText=await extractLocalDocumentText();
     if(!documentText)throw new Error("لم أجد نصًا قابلًا للاستخراج. شغّل OCR للصفحات المصوّرة أولًا.");
     $("aiStatus").textContent="جارٍ استخراج الأسماء والتواريخ والمبالغ…";
-    const accessToken=await getAiAccessToken();const response=await fetch(base+"/api/assistant/extract",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+accessToken},body:JSON.stringify({document_text:documentText})});
+    const accessToken=await getAiAccessToken();const response=await fetch(base+"/api/assistant/extract",{method:"POST",headers:aiRequestHeaders(accessToken),body:JSON.stringify({document_text:documentText})});
     const result=await response.json().catch(()=>({}));
     if(response.status===401){clearAiSession();$("aiAuthStatus").textContent="انتهت جلسة الدخول. سجّل الدخول مجددًا.";renderAiAuthState()}
     if(!response.ok)throw new Error(result.detail||"تعذّر استخراج البيانات.");
