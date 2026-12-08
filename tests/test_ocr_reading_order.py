@@ -348,3 +348,42 @@ class BrowserArabicOcrRegressionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DocumentLayoutPreservationTests(unittest.TestCase):
+    def test_text_without_geometry_is_preserved_and_marked_unclassified(self):
+        from document_layout import analyze_layout
+
+        lines = [
+            {"text": "نص OCR بلا إحداثيات", "confidence": 91},
+            {"text": "سطر محدد هندسياً", "bbox": [10, 40, 240, 70]},
+        ]
+        result = analyze_layout(lines, 300, 400)
+        self.assertEqual(len(result["lines"]), 2)
+        self.assertEqual(
+            [item["text"] for item in result["lines"]],
+            ["نص OCR بلا إحداثيات", "سطر محدد هندسياً"],
+        )
+        self.assertEqual(result["reading_order"], [1, 0])
+        self.assertEqual(result["lines"][0]["region"], "unclassified")
+        self.assertEqual(result["lines"][0]["reading_order"], 2)
+        self.assertEqual(result["lines"][1]["reading_order"], 1)
+        self.assertEqual(result["regions"]["unclassified"], 1)
+
+    def test_invalid_geometry_does_not_drop_text_or_break_reading_order(self):
+        from document_layout import analyze_layout
+
+        lines = [
+            {"text": "الأول", "bbox": [10, 10, 100, 30]},
+            {"text": "صندوق معكوس", "bbox": [90, 60, 20, 40]},
+            {"text": "الثاني", "bbox": [10, 80, 100, 100]},
+        ]
+        result = analyze_layout(lines, 300, 400)
+        self.assertEqual(len(result["lines"]), 3)
+        self.assertEqual(
+            [item["text"] for item in result["lines"]],
+            ["الأول", "صندوق معكوس", "الثاني"],
+        )
+        self.assertCountEqual(result["reading_order"], [0, 1, 2])
+        self.assertEqual(result["lines"][1]["region"], "unclassified")
+        self.assertEqual(result["regions"]["unclassified"], 1)
