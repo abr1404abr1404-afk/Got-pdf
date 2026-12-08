@@ -84,12 +84,19 @@ def assess_ocr_quality(
     line_signal = min(100.0, len(rows) / 8.0 * 100.0)
     geometry_signal = min(100.0, box_coverage / 0.25 * 100.0)
     corruption_penalty = min(20.0, suspicious_ratio * 200.0)
+    # A fused line can look confident even when independent OCR engines disagree.
+    # Treat unresolved alternatives as an explicit review signal, not as ground-truth
+    # error or as evidence that one engine is correct.
+    disagreement_count = sum(bool(row.get("ocr_review_required")) for row in rows)
+    disagreement_ratio = disagreement_count / max(1, len(rows))
+    disagreement_penalty = min(15.0, disagreement_ratio * 30.0)
     score = round(max(0.0,
         confidence_signal * 0.50
         + text_signal * 0.20
         + line_signal * 0.15
         + geometry_signal * 0.15
         - corruption_penalty
+        - disagreement_penalty
     ), 1)
 
     warnings: list[str] = []
@@ -105,6 +112,8 @@ def assess_ocr_quality(
         warnings.append("very_low_page_coverage")
     if suspicious_count >= 2 and suspicious_ratio >= 0.01:
         warnings.append("suspicious_characters_detected")
+    if disagreement_count:
+        warnings.append("cross_engine_disagreement")
 
     return {
         "score": score,
@@ -119,6 +128,9 @@ def assess_ocr_quality(
             "bbox_coverage_ratio": round(box_coverage, 4),
             "suspicious_character_count": suspicious_count,
             "suspicious_character_ratio": round(suspicious_ratio, 4),
+            "cross_engine_disagreement_count": disagreement_count,
+            "cross_engine_disagreement_ratio": round(disagreement_ratio, 4),
+            "cross_engine_disagreement_penalty": round(disagreement_penalty, 1),
         },
     }
 
