@@ -13,6 +13,8 @@ from typing import Any
 
 
 def _confidence(row: dict[str, Any]) -> float:
+    if row.get("confidence_available") is False:
+        return 70.0  # neutral ranking signal; this worker does not expose calibrated confidence
     try:
         value = float(row.get("confidence", 0) or 0)
     except (TypeError, ValueError, OverflowError):
