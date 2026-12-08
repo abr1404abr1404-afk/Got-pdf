@@ -4028,19 +4028,12 @@ comparePicker.onchange=async()=>{
 
 const nativeEditorLink=$("openNativePdfEditor");
 if(nativeEditorLink)nativeEditorLink.addEventListener("click",event=>{
-  if(!pdfObjectWorkflow)return;
-  try{
-    if(hasPendingBrowserOverlayChanges()){
-      event.preventDefault();
-      toast("لديك إضافات محلية غير محفوظة. اضغط «حفظ» أولًا لضمّها إلى جلسة الملف قبل فتح محرر PDFium.");
-      return;
-    }
-  }catch(error){
+  if(hasPendingBrowserOverlayChanges()){
     event.preventDefault();
-    toast(error.message||"افتح ملف PDF واحدًا قبل متابعة جلسة التحرير.");
+    toast("لديك إضافات محلية غير محفوظة. اضغط «حفظ» أولًا لضمّها إلى الملف قبل فتح محرر PDFium.");
     return;
   }
-  nativeEditorLink.href="./edit-pdf-text.html?workflow_session="+encodeURIComponent(pdfObjectWorkflow.session_id);
+  if(pdfObjectWorkflow)nativeEditorLink.href="./edit-pdf-text.html?workflow_session="+encodeURIComponent(pdfObjectWorkflow.session_id);
 });
 function pdfWorkflowDocumentIndex(){
   const documentIndexes=[...new Set(pages.map(p=>p.d))];
@@ -4048,9 +4041,8 @@ function pdfWorkflowDocumentIndex(){
   return documentIndexes[0];
 }
 function hasPendingBrowserOverlayChanges(ignoreRedactionMarks=false,documentIndex=null){
-  if(documentIndex===null)documentIndex=pdfWorkflowDocumentIndex();
   return pages.some(page=>{
-    if(page.d!==documentIndex)return false;
+    if(documentIndex!==null&&page.d!==documentIndex)return false;
     const hasText=(page.ov||[]).some(item=>String(item.t||"").trim()||item.cover);
     const hasImages=(page.img||[]).length>0;
     const hasMarks=(page.an||[]).some(item=>!(ignoreRedactionMarks&&item.t==="bk"));
