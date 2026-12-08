@@ -49,6 +49,21 @@ try {
   failures.push("Browser PaddleOCR adapter is missing or invalid: " + error.message);
 }
 
+// Validate viewer navigation and thumbnail reordering contracts.
+try {
+  const viewerPath = path.join(root, "viewer-upgrade.js");
+  const viewerScript = fs.readFileSync(viewerPath, "utf8");
+  new vm.Script(viewerScript, { filename: "viewer-upgrade.js" });
+  for (const feature of ["dock-fit", "dock-custom", "fitMode", "customZoom", "AlfalqiViewer"]) {
+    if (!viewerScript.includes(feature)) failures.push("Viewer navigation is missing: " + feature);
+  }
+  for (const feature of ["window.AlfalqiViewer", "fitPage", "setViewerZoom", "getZoomPercent", "thumb-reorder", "dragstart", "data-pageKey"]) {
+    if (!html.includes(feature)) failures.push("Viewer fit/thumbnail reorder support is missing: " + feature);
+  }
+} catch (error) {
+  failures.push("Viewer navigation script is missing or invalid: " + error.message);
+}
+
 // Confirm that local scripts and stylesheets referenced by the deployed entry point exist.
 const resourcePattern = /<(script|link)\b([^>]*?)>/gi;
 for (const match of html.matchAll(resourcePattern)) {
