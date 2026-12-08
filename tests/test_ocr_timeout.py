@@ -6,6 +6,22 @@ import main
 
 
 class BoundedOcrTests(unittest.TestCase):
+    def test_timeout_failure_is_distinguishable_and_retryable(self):
+        detail = main._ocr_failure_detail({
+            "tesseract": {"available": False, "error": "Tesseract process timeout"},
+            "paddleocr": {"available": False, "error": "disabled"},
+        })
+        self.assertEqual(detail["reason"], "engine_timeout")
+        self.assertEqual(detail["timed_out_engines"], ["tesseract"])
+        self.assertIn("انتهت مهلة", detail["message"])
+
+    def test_no_text_failure_is_not_mislabeled_as_timeout(self):
+        detail = main._ocr_failure_detail({
+            "tesseract": {"available": True, "error": "no text detected"},
+        })
+        self.assertEqual(detail["reason"], "no_text")
+        self.assertNotIn("timed_out_engines", detail)
+
     @patch.object(main.pytesseract, "image_to_data", return_value={
         "text": ["المجلس"], "page_num": [1], "block_num": [1],
         "par_num": [1], "line_num": [1], "conf": ["88"],
