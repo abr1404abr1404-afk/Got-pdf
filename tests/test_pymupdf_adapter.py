@@ -85,6 +85,41 @@ class PyMuPDFAdapterTests(unittest.TestCase):
             (20.0, 150.0, 160.0, 175.0),
         )
 
+    def test_cropbox_offsets_are_normalized_for_page_objects(self):
+        doc = pymupdf.open()
+        page = doc.new_page(width=300, height=400)
+        page.insert_text((130, 150), "CropBox coordinate check", fontsize=12)
+        page.draw_rect(pymupdf.Rect(120, 120, 180, 180), color=(1, 0, 0), width=2)
+        page.add_text_annot((150, 250), "Crop annotation")
+        page.insert_link({
+            "kind": pymupdf.LINK_URI,
+            "from": pymupdf.Rect(120, 260, 180, 280),
+            "uri": "https://example.com/crop",
+        })
+        page.set_cropbox(pymupdf.Rect(100, 100, 250, 350))
+        source = doc.tobytes()
+        doc.close()
+
+        snapshot = inspect_pdf_to_snapshot(source)
+        self.assertEqual((snapshot.pages[0].width, snapshot.pages[0].height), (150, 250))
+        text = next(item for item in snapshot.objects if item.kind == "text")
+        self.assertAlmostEqual(text.bounds.x0, 30.0, delta=0.5)
+        self.assertGreater(text.bounds.y0, 25.0)
+        self.assertLess(text.bounds.y0, 50.0)
+        path = next(item for item in snapshot.objects if item.kind == "path")
+        self.assertEqual(
+            (path.bounds.x0, path.bounds.y0, path.bounds.x1, path.bounds.y1),
+            (20.0, 20.0, 80.0, 80.0),
+        )
+        annotation = next(item for item in snapshot.objects if item.kind == "annotation")
+        self.assertGreaterEqual(annotation.bounds.x0, 0.0)
+        self.assertLessEqual(annotation.bounds.x1, 150.0)
+        link = next(item for item in snapshot.objects if item.kind == "link")
+        self.assertEqual(
+            (link.bounds.x0, link.bounds.y0, link.bounds.x1, link.bounds.y1),
+            (20.0, 160.0, 80.0, 180.0),
+        )
+
     def test_rejects_non_pdf_empty_and_invalid_page_limits(self):
         for payload in (b"", b"not a PDF"):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
