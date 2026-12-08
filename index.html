@@ -4114,6 +4114,14 @@ async function adoptPdfWorkflowPdfBytes(bytes){
   const pdf=await pdfjsLib.getDocument({data:output.slice()}).promise;
   docs[documentIndex].bytes=output;
   docs[documentIndex].pdf=pdf;
+  const documentPages=pages.filter(page=>page.d===documentIndex);
+  if(documentPages.length!==pdf.numPages||documentPages.some((page,index)=>page.i!==index+1)){
+    // Page deletion/reordering is a valid browser-overlay operation. Rebuild
+    // the visible page model when shared undo/redo restores a different count.
+    pages=Array.from({length:pdf.numPages},(_,index)=>({
+      d:documentIndex,i:index+1,rot:0,nat:0,sel:false,ov:[],img:[],an:[]
+    }));
+  }
   for(const page of pages)if(page.d===documentIndex){
     const sourcePage=await pdf.getPage(page.i);
     page.nat=sourcePage.rotate||0;
