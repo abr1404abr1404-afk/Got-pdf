@@ -197,6 +197,27 @@ class PdfImageTransferTests(unittest.TestCase):
         self.assertEqual(quality["output_image_count"], 2)
         source.close()
 
+    def test_vector_overlay_reports_unsupported_drawing_without_exporting_partial_artwork(self):
+        from types import SimpleNamespace
+
+        page = SimpleNamespace(
+            rect=pymupdf.Rect(0, 0, 100, 100),
+            get_drawings=lambda: [{
+                "items": [("unsupported-path-operator",)],
+                "color": (0, 0, 0),
+                "fill": None,
+            }],
+        )
+
+        report = extract_pdf_vector_artwork(page, scale=1.0)
+
+        self.assertFalse(report["complete"])
+        self.assertIsNone(report["data"])
+        self.assertEqual(report["exported_count"], 0)
+        self.assertEqual(report["skipped_count"], 1)
+        self.assertEqual(report["failure_reason"], "unsupported_or_invalid_drawing")
+
+
     def test_vector_drawing_artwork_is_transparent_and_positioned_behind_text(self):
         source = pymupdf.open()
         page = source.new_page(width=400, height=500)
