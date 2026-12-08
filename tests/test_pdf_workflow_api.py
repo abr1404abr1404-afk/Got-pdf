@@ -2,6 +2,7 @@
 import io
 import json
 import unittest
+from unittest.mock import patch
 
 import httpx
 import pymupdf
@@ -23,7 +24,10 @@ def make_pdf():
 class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         main._pdf_workflow_sessions = PDFWorkflowSessionStore()
-        main._request_limiter = main.SlidingWindowRateLimiter(max_keys=4096)
+        # Rate limiting has dedicated unit coverage in test_request_limits.py.
+        # Isolate workflow API behavior tests from shared per-IP request budgets.
+        self._rate_guard = patch.object(main, "_guard_expensive_request", lambda *args, **kwargs: None)
+        self._rate_guard.start()
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=main.app),
             base_url="http://testserver",
@@ -31,6 +35,7 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         await self.client.aclose()
+        self._rate_guard.stop()
 
     async def open_session(self):
         response = await self.client.post(
