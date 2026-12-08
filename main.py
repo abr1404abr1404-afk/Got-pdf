@@ -3027,15 +3027,26 @@ async def commit_client_pdf_workflow_revision(
         ) as after:
             if before.needs_pass or after.needs_pass:
                 raise ValueError("لا يمكن اعتماد نسخة PDF محمية ضمن جلسة التحرير.")
-            if before.page_count != after.page_count:
-                raise ValueError("يجب أن يحافظ محرر PDF على عدد الصفحات الأصلي.")
             page_count = after.page_count
-            for index in range(before.page_count):
-                old_page, new_page = before.load_page(index), after.load_page(index)
-                if int(old_page.rotation) % 360 != int(new_page.rotation) % 360:
-                    raise ValueError("تغيّر اتجاه إحدى الصفحات؛ لم يتم اعتماد النسخة.")
-                if any(abs(a - b) > 1.5 for a, b in zip(old_page.rect, new_page.rect)):
-                    raise ValueError("تغيّرت أبعاد إحدى الصفحات؛ لم يتم اعتماد النسخة.")
+            if not 1 <= page_count <= MAX_PDF_PAGES:
+                raise ValueError(f"عدد صفحات PDF الناتج يجب أن يكون بين 1 و{MAX_PDF_PAGES}.")
+            if operation != "browser_overlay_export":
+                if before.page_count != after.page_count:
+                    raise ValueError("يجب أن يحافظ محرر PDF على عدد الصفحات الأصلي.")
+                for index in range(before.page_count):
+                    old_page, new_page = before.load_page(index), after.load_page(index)
+                    if int(old_page.rotation) % 360 != int(new_page.rotation) % 360:
+                        raise ValueError("تغيّر اتجاه إحدى الصفحات؛ لم يتم اعتماد النسخة.")
+                    if any(abs(a - b) > 1.5 for a, b in zip(old_page.rect, new_page.rect)):
+                        raise ValueError("تغيّرت أبعاد إحدى الصفحات؛ لم يتم اعتماد النسخة.")
+            else:
+                # The browser overlay editor can intentionally delete/reorder/rotate
+                # pages. Validate every resulting page's bounds instead of requiring
+                # a one-to-one geometry match with the previous revision.
+                for new_page in after:
+                    rect = new_page.rect
+                    if not (1 <= rect.width <= 14400 and 1 <= rect.height <= 14400):
+                        raise ValueError("أبعاد إحدى الصفحات الناتجة غير صالحة.")
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     except Exception as exc:
