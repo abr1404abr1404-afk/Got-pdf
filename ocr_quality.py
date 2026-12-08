@@ -50,17 +50,20 @@ def assess_ocr_quality(
         confidence
         for row in rows
         for word in row.get("words", [])
-        if (confidence := _finite_confidence(word.get("confidence"))) is not None
+        if word.get("confidence_available", row.get("confidence_available", True)) is not False
+        and (confidence := _finite_confidence(word.get("confidence"))) is not None
     ]
     if not word_confidences:
         word_confidences = [
             confidence
             for row in rows
-            if (confidence := _finite_confidence(row.get("confidence"))) is not None
+            if row.get("confidence_available", True) is not False
+            and (confidence := _finite_confidence(row.get("confidence"))) is not None
         ]
+    confidence_available = bool(word_confidences)
     mean_confidence = (
         sum(word_confidences) / len(word_confidences)
-        if word_confidences else 0.0
+        if confidence_available else 0.0
     )
 
     page_area = float(width * height)
@@ -79,7 +82,7 @@ def assess_ocr_quality(
     box_coverage = min(1.0, box_area / page_area)
 
     # Weighted heuristic: it is intentionally not a calibrated probability.
-    confidence_signal = mean_confidence
+    confidence_signal = mean_confidence if confidence_available else (70.0 if compact else 0.0)
     text_signal = min(100.0, char_count / 160.0 * 100.0)
     line_signal = min(100.0, len(rows) / 8.0 * 100.0)
     geometry_signal = min(100.0, box_coverage / 0.25 * 100.0)
@@ -102,7 +105,7 @@ def assess_ocr_quality(
     warnings: list[str] = []
     if not compact:
         warnings.append("no_text_detected")
-    if mean_confidence < 55.0:
+    if confidence_available and mean_confidence < 55.0:
         warnings.append("low_recognition_confidence")
     if char_count < 12:
         warnings.append("very_little_text")
@@ -123,7 +126,8 @@ def assess_ocr_quality(
         "metrics": {
             "line_count": len(rows),
             "character_count": char_count,
-            "mean_confidence": round(mean_confidence, 1),
+            "mean_confidence": round(mean_confidence, 1) if confidence_available else None,
+            "confidence_available": confidence_available,
             "arabic_character_ratio": round(arabic_ratio, 3),
             "bbox_coverage_ratio": round(box_coverage, 4),
             "suspicious_character_count": suspicious_count,
