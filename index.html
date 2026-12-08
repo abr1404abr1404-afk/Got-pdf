@@ -3492,13 +3492,15 @@ $("pdfFillApply").onclick=async()=>{
   for(const item of pdfFillFields){const {field,input,kind}=item;if(kind==="text"){if(input.value.trim())field.setText(input.value)}else if(kind==="check"){input.checked?field.check():field.uncheck()}else if((kind==="select"||kind==="radio")&&input.value){field.select(input.value)}}
   pdfFillDoc.form.updateFieldAppearances();pdfFillDoc.form.flatten();
   const bytes=await pdfFillDoc.pdf.save(),idx=pdfFillDoc.docIndex;
+  const pendingOverlays=hasPendingBrowserOverlayChanges();
   let shared=false;
   const base=apiBase();
   if(pdfObjectWorkflow){
+    if(pendingOverlays)throw new Error("احفظ إضافات محرر الصفحات أولًا قبل اعتماد تعبئة النموذج في الجلسة المشتركة.");
     if(pdfObjectWorkflow.documentIndex!==idx)throw new Error("جلسة التحرير المفتوحة تخص ملفًا آخر.");
     await commitPdfBytesToWorkflow(base,bytes,"pdf_form_fill",safeName()+".pdf");
     shared=true;
-  }else if(base&&new Set(pages.map(page=>page.d)).size===1&&confirm("هل تريد إضافة تعبئة النموذج إلى جلسة PDF المشتركة؟ سيُرسل الملف الناتج إلى خادم الفلقي لتتمكن بقية المحررات من متابعة العمل عليه.")){
+  }else if(!pendingOverlays&&base&&new Set(pages.map(page=>page.d)).size===1&&confirm("هل تريد إضافة تعبئة النموذج إلى جلسة PDF المشتركة؟ سيُرسل الملف الناتج إلى خادم الفلقي لتتمكن بقية المحررات من متابعة العمل عليه.")){
     await commitPdfBytesToWorkflow(base,bytes,"pdf_form_fill",safeName()+".pdf");
     shared=true;
   }
@@ -3718,6 +3720,7 @@ $("searchablePdf").onclick=async()=>{
   const base=apiBase();
   if(!pages.length)return toast("افتح ملف PDF أولًا.");
   if(!base)return toast("خادم الفلقي غير متصل. اضبط عنوان API في config.js ثم أعد نشر الخادم.");
+  try{assertBrowserOverlayCheckpoint()}catch(error){return toast(error.message)}
   if($("ocrReview").classList.contains("on")&&!ocrReviewSaveCurrent())return;
   const selected=pages.some(p=>p.sel)?pages.filter(p=>p.sel):pages.slice();
   const entries=[];
@@ -3755,6 +3758,7 @@ $("secureRedactPdf").onclick=async()=>{
   const base=apiBase();
   if(!pages.length)return toast("افتح ملف PDF أولًا.");
   if(!base)return toast("خادم الفلقي غير متصل. لا يمكن تطبيق الحجب النهائي دون الخادم.");
+  try{assertBrowserOverlayCheckpoint(true)}catch(error){return toast(error.message)}
   const selected=pages.some(p=>p.sel)?pages.filter(p=>p.sel):pages.slice();
   const regions=[];
   selected.forEach((pg,index)=>{
@@ -4023,13 +4027,33 @@ comparePicker.onchange=async()=>{
 };
 
 const nativeEditorLink=$("openNativePdfEditor");
-if(nativeEditorLink)nativeEditorLink.addEventListener("click",()=>{
+if(nativeEditorLink)nativeEditorLink.addEventListener("click",event=>{
+  if(hasPendingBrowserOverlayChanges()){
+    event.preventDefault();
+    toast("لديك إضافات محلية غير محفوظة. اضغط «حفظ» أولًا لضمّها إلى جلسة الملف قبل فتح محرر PDFium.");
+    return;
+  }
   if(pdfObjectWorkflow)nativeEditorLink.href="./edit-pdf-text.html?workflow_session="+encodeURIComponent(pdfObjectWorkflow.session_id);
 });
 function pdfWorkflowDocumentIndex(){
   const documentIndexes=[...new Set(pages.map(p=>p.d))];
   if(documentIndexes.length!==1)throw new Error("جلسة التحرير المشتركة تعمل على ملف PDF واحد في كل مرة. افتح الملف المطلوب وحده ثم أعد المحاولة.");
   return documentIndexes[0];
+}
+function hasPendingBrowserOverlayChanges(ignoreRedactionMarks=false){
+  const documentIndex=pdfWorkflowDocumentIndex();
+  return pages.some(page=>{
+    if(page.d!==documentIndex)return false;
+    const hasText=(page.ov||[]).some(item=>String(item.t||"").trim()||item.cover);
+    const hasImages=(page.img||[]).length>0;
+    const hasMarks=(page.an||[]).some(item=>!(ignoreRedactionMarks&&item.t==="bk"));
+    return Number(page.rot||0)!==0||hasText||hasImages||hasMarks;
+  });
+}
+function assertBrowserOverlayCheckpoint(ignoreRedactionMarks=false){
+  if(hasPendingBrowserOverlayChanges(ignoreRedactionMarks)){
+    throw new Error("لديك تعديلات محلية غير محفوظة (نصوص أو صور أو علامات). اضغط «حفظ» أولًا لضمّها إلى جلسة الملف، ثم أعد العملية.");
+  }
 }
 function pdfWorkflowSelectionKey(){
   return "document:"+pdfWorkflowDocumentIndex();
@@ -4497,6 +4521,7 @@ $("pdfImageApply").onclick=async()=>{
   if(!confirm("سيتم تطبيق التغييرات على نسخة PDF جديدة. هل تريد المتابعة؟"))return;
   const button=$("pdfImageApply");button.disabled=true;
   try{
+    assertBrowserOverlayCheckpoint();
     if(!pdfObjectWorkflow)throw new Error("ابدأ تحليل صور الملف لفتح جلسة التحرير المشتركة.");
     const form=new FormData();
     form.append("expected_revision",String(pdfObjectWorkflow.revision));
