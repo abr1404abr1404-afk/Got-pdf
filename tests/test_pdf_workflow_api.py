@@ -130,7 +130,8 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
         document = pymupdf.open()
         native_page = document.new_page(width=400, height=500)
         native_page.insert_text((30, 60), "Native text remains searchable")
-        native_page.insert_image(
+        stamp_page = document.new_page(width=400, height=500)
+        stamp_page.insert_image(
             pymupdf.Rect(340, 430, 372, 462), stream=stamp_buffer.getvalue()
         )
         scanned_page = document.new_page(width=400, height=500)
@@ -156,7 +157,7 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
             key=lambda item: (item["rect"][2] - item["rect"][0])
             * (item["rect"][3] - item["rect"][1]),
         )
-        self.assertEqual(stamp["page"], 1)
+        self.assertEqual(stamp["page"], 2)
 
         edited = await self.client.post(
             f"/api/pdf/workflow/session/{session_id}/images",
@@ -176,8 +177,8 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
         with pymupdf.open(stream=edited.content, filetype="pdf") as output:
             self.assertIn("Native text remains searchable", output[0].get_text())
             self.assertIn("SCANNED", output[1].get_text().upper())
-            self.assertEqual(len(output[0].get_images(full=True)), 0)
-            self.assertEqual(len(output[1].get_images(full=True)), 1)
+            self.assertEqual(len(output[1].get_images(full=True)), 0)
+            self.assertEqual(len(output[2].get_images(full=True)), 1)
 
         undone = await self.client.post(
             f"/api/pdf/workflow/session/{session_id}/undo",
@@ -185,8 +186,8 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(undone.status_code, 200, undone.text[:300])
         with pymupdf.open(stream=undone.content, filetype="pdf") as restored:
-            self.assertEqual(len(restored[0].get_images(full=True)), 1)
             self.assertEqual(len(restored[1].get_images(full=True)), 1)
+            self.assertEqual(len(restored[2].get_images(full=True)), 1)
 
     async def test_pdfium_export_can_commit_to_same_session_without_changing_page_geometry(self):
         source_doc = pymupdf.open()
