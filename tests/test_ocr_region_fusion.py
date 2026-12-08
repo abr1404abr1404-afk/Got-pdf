@@ -101,3 +101,13 @@ class OcrRegionFusionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_retry_of_same_engine_is_not_positive_cross_engine_corroboration(self):
+        _, info = fuse_ocr_regions({
+            "tesseract": [row("نص عربي متطابق", "tesseract")],
+            "tesseract_retry": [
+                row("نص عربي متطابق", "tesseract_retry", bbox=(11, 10, 181, 40))
+            ],
+        })
+        self.assertEqual(info["corroborated_regions"], 0)
