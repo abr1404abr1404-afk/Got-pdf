@@ -2370,6 +2370,10 @@ async function openPdfDocument(bytes){
   }
 }
 async function load(files,recordHistory=true){
+  if(files&&files.length&&pdfObjectWorkflow){
+    toast("جلسة الملف المشتركة النشطة مرتبطة بملف واحد. أكمل حفظه أو افتح الملف الآخر في تبويب مستقل قبل إضافة ملفات جديدة.");
+    return;
+  }
   if(files&&files.length){
     pdfObjectWorkflow=null;
     if(typeof updUR==="function")updUR();
