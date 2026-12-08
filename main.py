@@ -49,7 +49,10 @@ from text_style import analyze_text_style
 from image_cleanup import preview_text_removal
 from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
 from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, should_try_paddle_fallback
-from ocr_quality import (\n    assess_ocr_quality, has_weak_retry_spatial_corroboration,\n    should_retry_ocr_quality,\n)
+from ocr_quality import (
+    assess_ocr_quality, has_weak_retry_spatial_corroboration,
+    should_retry_ocr_quality,
+)
 from ocr_engine_selection import select_ocr_candidate, engine_capability_report
 from optional_ocr_workers import run_optional_ocr_worker
 from ocr_region_fusion import fuse_ocr_regions
