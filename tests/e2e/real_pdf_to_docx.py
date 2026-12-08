@@ -391,6 +391,7 @@ full_reference = "\n".join(page.get_text("text") or "" for page in source)
 full_page_gate_diagnostics = []
 full_hybrid_diagnostics = []
 full_hybrid_vector_total_bytes = 0
+full_hybrid_image_total_bytes = 0
 native_scale = main.OCR_DPI / 72.0
 for page_index in range(source.page_count):
     page = source.load_page(page_index)
@@ -433,6 +434,20 @@ for page_index in range(source.page_count):
                 reason for reason in hybrid_reasons
                 if reason not in {"detected_tables", "embedded_images"}
             )
+    image_report = {"images": [], "exported_count": 0, "skipped_count": 0, "total_bytes": full_hybrid_image_total_bytes}
+    image_placements = None
+    if hybrid_reason is None:
+        image_placements = main.count_pdf_image_placements(page)
+        if image_placements is None:
+            hybrid_reason = "embedded_image_placement_inspection_failed"
+        else:
+            image_report = main.extract_pdf_image_regions(
+                page, native_scale, full_hybrid_image_total_bytes
+            )
+            if image_report["skipped_count"] or image_report["exported_count"] != image_placements:
+                hybrid_reason = "embedded_image_extraction_incomplete"
+            else:
+                full_hybrid_image_total_bytes = image_report["total_bytes"]
     if hybrid_reason is None and "detected_tables" in rejection_reasons:
         try:
             native_tables = main._native_pdf_extract_tables(page, native_scale)
@@ -469,6 +484,9 @@ for page_index in range(source.page_count):
         "vector_drawings_exported": vector_report["exported_count"],
         "vector_drawings_skipped": vector_report["skipped_count"],
         "vector_overlay_failure_reason": vector_report.get("failure_reason"),
+        "image_placements_detected": image_placements,
+        "image_regions_exported": image_report["exported_count"],
+        "image_regions_skipped": image_report["skipped_count"],
     })
 with patch.dict(os.environ, {"PDF_DOCX_HYBRID_NATIVE_PAGES": "true", "PDF_DOCX_NATIVE_SIMPLE_PAGES": "false"}):
     with TestClient(main.app) as client:
