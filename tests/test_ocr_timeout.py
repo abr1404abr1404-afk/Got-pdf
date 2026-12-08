@@ -30,15 +30,10 @@ class BoundedOcrTests(unittest.TestCase):
         self.assertLess(result.shape[0] * result.shape[1], image.shape[0] * image.shape[1])
 
     @patch.object(main.pytesseract, "image_to_data")
-    def test_low_confidence_fallback_keeps_original_pixel_coordinates(self, image_to_data):
+    def test_primary_timeout_retry_restores_original_pixel_coordinates(self, image_to_data):
         image = np.full((1800, 1200, 3), 255, dtype=np.uint8)
         image_to_data.side_effect = [
             RuntimeError("Tesseract process timeout"),
-            {
-                "text": ["المجلس"], "page_num": [1], "block_num": [1],
-                "par_num": [1], "line_num": [1], "conf": ["80"],
-                "left": [10], "top": [10], "width": [100], "height": [25],
-            },
             {
                 "text": ["المجلس"], "page_num": [1], "block_num": [1],
                 "par_num": [1], "line_num": [1], "conf": ["80"],
@@ -50,13 +45,14 @@ class BoundedOcrTests(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["text"], "المجلس")
-        # The binarized fallback uses the original dimensions, so its boxes
-        # must remain in the original image coordinate system.
-        self.assertEqual(rows[0]["bbox"], [10, 10, 110, 35])
-        self.assertEqual(rows[0]["words"][0]["bbox"], [10, 10, 110, 35])
-        self.assertEqual(image_to_data.call_count, 3)
-        self.assertEqual(image_to_data.call_args.kwargs["timeout"], 10)
-        self.assertEqual(max(image_to_data.call_args.args[0].shape[:2]), 1800)
+        # The timeout path must use the reduced image, then map both line and
+        # word boxes back into the original 1800px coordinate system.
+        self.assertEqual(rows[0]["bbox"], [20, 20, 220, 70])
+        self.assertEqual(rows[0]["words"][0]["bbox"], [20, 20, 220, 70])
+        self.assertEqual(image_to_data.call_count, 2)
+        self.assertEqual(image_to_data.call_args.kwargs["timeout"], 12)
+        self.assertEqual(max(image_to_data.call_args.args[0].shape[:2]), 900)
+        self.assertEqual(max(image_to_data.call_args_list[0].args[0].shape[:2]), 1800)
 
     @patch.object(main.pytesseract, "image_to_data", side_effect=RuntimeError("Tesseract process timeout"))
     def test_retry_timeout_is_bounded_and_reported(self, image_to_data):
@@ -65,12 +61,14 @@ class BoundedOcrTests(unittest.TestCase):
             rows, error = main._tesseract(image, "ara")
         self.assertEqual(rows, [])
         self.assertIn("reduced-resolution retry failed", error)
-        # Primary + two bounded preprocessing variants + one reduced-size retry.
-        self.assertEqual(image_to_data.call_count, 4)
+        # A primary timeout must skip both expensive full-size variants and
+        # perform exactly one bounded reduced-size retry.
+        self.assertEqual(image_to_data.call_count, 2)
         timeouts = [call.kwargs["timeout"] for call in image_to_data.call_args_list]
+        self.assertEqual(timeouts, [main.TESSERACT_TIMEOUT_SECONDS, 12])
         self.assertTrue(all(0 < value <= main.TESSERACT_TIMEOUT_SECONDS for value in timeouts))
-        self.assertEqual(timeouts[-1], 12)
-        self.assertEqual(max(image_to_data.call_args.args[0].shape[:2]), 900)
+        self.assertEqual(max(image_to_data.call_args_list[0].args[0].shape[:2]), 1800)
+        self.assertEqual(max(image_to_data.call_args_list[1].args[0].shape[:2]), 900)
 
 
 if __name__ == "__main__":
