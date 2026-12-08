@@ -77,6 +77,7 @@ jobs:
             sleep 1
           done
           node tests/e2e/paddleocr-browser.spec.cjs
+          node tests/e2e/viewer-zoom-modes.spec.cjs
       - name: Run responsive UI emulation and real PDF editing tests
         run: |
           mkdir -p artifacts
