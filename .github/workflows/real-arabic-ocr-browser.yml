@@ -71,6 +71,11 @@ jobs:
           done
           cat /tmp/got-pdf-http.log
           exit 1
+      - name: Test optional PaddleOCR browser adapter with deterministic mock
+        run: node tests/e2e/paddleocr-browser.spec.cjs
+      - name: Benchmark real browser PaddleOCR model (experimental, report-only)
+        continue-on-error: true
+        run: node tests/e2e/paddleocr-browser-real.spec.cjs
       - name: Audit every visible enabled button and exercise core actions
         run: node tests/e2e/button-audit.spec.cjs
       - name: Test cross-engine PDF inspection report and JSON download
@@ -100,6 +105,8 @@ jobs:
           name: real-arabic-ocr-browser-results
           path: |
             browser-ocr-e2e-results.json
+            paddleocr-browser-e2e-results.json
+            paddleocr-browser-real-results.json
             browser-ocr-failure.png
             infographic-ocr-e2e-results.json
             tests/e2e/artifacts/infographic-before-edit.png
