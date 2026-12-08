@@ -301,7 +301,7 @@ class DeskewConservativeGuardTests(unittest.TestCase):
             def HoughLinesP(*args, **kwargs):
                 return None
 
-        namespace = {"cv2": Cv2Stub()}
+        namespace = {"np": type("NumpyStub", (), {"ndarray": object}), "cv2": Cv2Stub()}
         exec(compile(module, "main.py", "exec"), namespace)
         cls.deskew = staticmethod(namespace["_deskew"])
 
