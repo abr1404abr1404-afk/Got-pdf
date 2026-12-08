@@ -95,14 +95,12 @@ def inspect_pdf_to_snapshot(pdf_bytes: bytes, *, max_pages: int = 500) -> Docume
                         bbox = span.get("bbox")
                         if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
                             continue
-                        # PyMuPDF reports unrotated page coordinates; shift the
-                        # CropBox origin so all engines share the same page-local space.
-                        x0, y0, x1, y1 = (
-                            float(bbox[0]) - float(crop.x0),
-                            float(bbox[1]) - float(crop.y0),
-                            float(bbox[2]) - float(crop.x0),
-                            float(bbox[3]) - float(crop.y0),
-                        )
+                        # Text span bboxes from get_text("dict") are already
+                        # expressed in the visible page's CropBox-local coordinate
+                        # space. Unlike drawing/image/annotation geometry below,
+                        # subtracting crop.x0/crop.y0 here would apply the crop
+                        # translation twice and move text outside the page.
+                        x0, y0, x1, y1 = (float(value) for value in bbox)
                         if x1 < x0 or y1 < y0:
                             continue
                         bounds = Rect(x0, y0, x1, y1)
