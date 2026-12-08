@@ -182,15 +182,22 @@ def analyze_layout(
                     -prepared[i]["_box"][0] if page_direction == "rtl" else prepared[i]["_box"][0],
                 ),
             ))
-    # Map prepared indices to positions in the original returned line array.
-    original_indices = [item["_index"] for item in prepared]
-    output_position = {original_index: pos for pos, original_index in enumerate(original_indices)}
-    reading_order = [output_position[prepared[i]["_index"]] for i in reading_indices]
+    # Keep the original line array intact, including text rows without usable
+    # geometry. Such rows cannot participate in geometric ordering, so append
+    # them after located rows in stable source order and label them explicitly.
+    valid_reading_indices = [prepared[i]["_index"] for i in reading_indices]
+    invalid_indices = [
+        index for index, source in enumerate(lines or [])
+        if isinstance(source, dict) and index not in {item["_index"] for item in prepared}
+    ]
+    full_reading_order = valid_reading_indices + invalid_indices
+    reading_rank = {source_index: rank + 1 for rank, source_index in enumerate(full_reading_order)}
 
     heights = [item["_box"][3] - item["_box"][1] for item in prepared]
     typical_height = median(heights) if heights else 1.0
     table_boxes = [table.get("bbox") for table in (tables or []) if isinstance(table, dict)]
-    enriched, regions = [], []
+    enriched_by_index: dict[int, dict[str, Any]] = {}
+    regions = []
     for item in prepared:
         x0, y0, x1, y1 = item["_box"]
         line_height = y1 - y0
@@ -218,20 +225,37 @@ def analyze_layout(
             "region": region,
             "region_confidence": round(float(confidence), 3),
             "column": 0 if item["_index"] in spanning else column_ids.get(item["_index"], 1),
-            "reading_order": reading_order.index(output_position[item["_index"]]) + 1,
+            "reading_order": reading_rank[item["_index"]],
         })
-        enriched.append((item["_index"], clean))
+        enriched_by_index[item["_index"]] = clean
         regions.append(region)
 
-    enriched.sort(key=lambda pair: pair[0])
+    for index in invalid_indices:
+        source = lines[index]
+        clean = dict(source)
+        direction, confidence = _direction(str(clean.get("text", "")))
+        clean.update({
+            "direction": direction,
+            "direction_confidence": round(confidence, 3),
+            "region": "unclassified",
+            "region_confidence": 0.0,
+            "column": 0,
+            "reading_order": reading_rank[index],
+        })
+        enriched_by_index[index] = clean
+        regions.append("unclassified")
+
+    # Preserve source-array order for API compatibility. Consumers use the
+    # explicit reading_order permutation to reconstruct the actual sequence.
+    enriched = [enriched_by_index[index] for index in sorted(enriched_by_index)]
     return {
         "direction": page_direction,
         "direction_confidence": round(direction_confidence, 3),
         "column_count": len(columns),
         "interstitial_spanning": interstitial_spanning,
         "regions": dict(Counter(regions)),
-        "reading_order": reading_order,
-        "lines": [item for _, item in enriched],
+        "reading_order": full_reading_order,
+        "lines": enriched,
         "analysis": "heuristic",
     }
 
