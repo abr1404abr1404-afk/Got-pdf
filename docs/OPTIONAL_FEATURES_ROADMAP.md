@@ -15,7 +15,7 @@
 | المصدر | الميزة الاختيارية | ما يلزم قبل النقل أو التفعيل |
 |---|---|---|
 | PR #34 / `feature/assistant-basic-and-pro` | وضع مفتاح API شخصي اختياري، حصص يومية ذرّية للمساعد، migrations Supabase | مراجعة backend وواجهة الموافقة وعدم تخزين المفتاح، اختبارات وحدات وتكامل على مشروع Supabase تجريبي منفصل؛ لا تطبيق migration على الإنتاج |
-| PR #34 / `feature/assistant-basic-and-pro` | Nuqta OCR worker العربي | يبقى worker منفصلًا اختياريًا؛ مراجعة ترخيص النموذج واحتياجات الذاكرة/المعالجة وقياس CER/WER قبل إضافته إلى أي مسار افتراضي |
+| PR #34 / `feature/assistant-basic-and-pro` | Nuqta OCR worker العربي | أضيف worker منفصل ومتطلبات واختبارات وتوجيه عربي اختياري؛ لا يعمل إلا عند إعداد `NUQTA_OCR_URL` ومفتاحه. لم يُنشر ولم يُفعّل في Render، ويحتاج benchmark حقيقي قبل أي توسيع |
 | `feature/advanced-arabic-engines` | محركات OCR عربية إضافية وتوجيه/دمج النتائج | الأساس الحالي موجود؛ نقل التغييرات الفريدة فقط بعد benchmark مستقل وعدم تدهور القراءة المختلطة ara+eng |
 | `feature/bentopdf-editor-engine-plan` | تجارب محركات تحرير PDF إضافية | لا استبدال EditCore/PDFium؛ أي محرك تجريبي يجب أن ينجح في save/reopen/search وRTL والتوافق والترخيص |
 | `improve/request-body-guard` | حماية streaming لطلبات الرفع | مقارنة الحارس الفريد مع `request_limits.py` واختبارات الرفع المتدرج قبل النقل |
