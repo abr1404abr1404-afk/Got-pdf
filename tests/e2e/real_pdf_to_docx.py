@@ -390,6 +390,7 @@ full_source_bytes = source.tobytes()
 full_reference = "\n".join(page.get_text("text") or "" for page in source)
 full_page_gate_diagnostics = []
 full_hybrid_diagnostics = []
+full_hybrid_vector_total_bytes = 0
 native_scale = main.OCR_DPI / 72.0
 for page_index in range(source.page_count):
     page = source.load_page(page_index)
@@ -409,19 +410,30 @@ for page_index in range(source.page_count):
         ),
     })
 
-    # Mirror the hybrid converter's table recovery gate and record the exact
-    # page-level reason it accepts or rejects a document.
+    # Mirror the hybrid converter's vector and table gates and record the
+    # precise reason an otherwise searchable page is rejected.
+    vector_report = main.extract_pdf_vector_artwork(
+        page, native_scale, full_hybrid_vector_total_bytes
+    )
+    full_hybrid_vector_total_bytes = vector_report["total_bytes"]
     hybrid_reason = None
     detected_table_count = 0
     table_detection_error = None
     table_detection_source = None
     if page_result is None:
         hybrid_reason = "native_text_unavailable"
-    elif any(reason != "detected_tables" for reason in rejection_reasons):
-        hybrid_reason = "unsupported_page_structure:" + ",".join(
-            reason for reason in rejection_reasons if reason != "detected_tables"
+    elif not vector_report["complete"] or vector_report["skipped_count"]:
+        hybrid_reason = "vector_overlay:" + (
+            vector_report.get("failure_reason") or "incomplete"
         )
-    elif "detected_tables" in rejection_reasons:
+    else:
+        hybrid_reasons = [reason for reason in rejection_reasons if reason != "vector_drawings"]
+        if any(reason not in {"detected_tables", "embedded_images"} for reason in hybrid_reasons):
+            hybrid_reason = "unsupported_page_structure:" + ",".join(
+                reason for reason in hybrid_reasons
+                if reason not in {"detected_tables", "embedded_images"}
+            )
+    if hybrid_reason is None and "detected_tables" in rejection_reasons:
         try:
             native_tables = main._native_pdf_extract_tables(page, native_scale)
             detected_table_count = len(native_tables or [])
@@ -453,6 +465,10 @@ for page_index in range(source.page_count):
         "detected_table_count": detected_table_count,
         "table_detection_source": table_detection_source,
         "table_detection_error": table_detection_error,
+        "vector_drawings_detected": vector_report["detected_count"],
+        "vector_drawings_exported": vector_report["exported_count"],
+        "vector_drawings_skipped": vector_report["skipped_count"],
+        "vector_overlay_failure_reason": vector_report.get("failure_reason"),
     })
 with patch.dict(os.environ, {"PDF_DOCX_HYBRID_NATIVE_PAGES": "true", "PDF_DOCX_NATIVE_SIMPLE_PAGES": "false"}):
     with TestClient(main.app) as client:
