@@ -71,6 +71,38 @@ class OcrQualityAssessmentTests(unittest.TestCase):
         self.assertTrue(result["review_recommended"])
         self.assertEqual(result["metrics"]["bbox_coverage_ratio"], 0.0)
 
+    def test_unresolved_engine_disagreement_requires_review(self):
+        rows = [
+            {
+                "text": "هذا نص عربي متفق عليه",
+                "confidence": 94,
+                "bbox": [10, 10, 450, 60],
+            },
+            {
+                "text": "قراءة مرشحة غير محسومة",
+                "confidence": 96,
+                "bbox": [10, 80, 450, 130],
+                "ocr_review_required": True,
+                "ocr_alternatives": [
+                    {"text": "قراءة مرشحة غير محسومة", "engine": "tesseract"},
+                    {"text": "قراءة بديلة مختلفة", "engine": "paddleocr"},
+                ],
+            },
+        ]
+        result = assess_ocr_quality(rows, 600, 800)
+        self.assertTrue(result["review_recommended"])
+        self.assertIn("cross_engine_disagreement", result["warnings"])
+        self.assertEqual(result["metrics"]["cross_engine_disagreement_count"], 1)
+        self.assertEqual(result["metrics"]["cross_engine_disagreement_ratio"], 0.5)
+        self.assertGreater(result["metrics"]["cross_engine_disagreement_penalty"], 0)
+
+    def test_engine_disagreement_does_not_trigger_unvalidated_auto_retry(self):
+        assessment = {
+            "warnings": ["cross_engine_disagreement"],
+            "review_recommended": True,
+        }
+        self.assertFalse(should_retry_ocr_quality(assessment))
+
     def test_quality_retry_is_bounded_to_weak_non_timeout_results(self):
         weak = {"warnings": ["low_recognition_confidence"], "review_recommended": True}
         strong = {"warnings": [], "review_recommended": False}
