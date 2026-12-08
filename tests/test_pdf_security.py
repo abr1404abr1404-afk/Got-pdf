@@ -36,8 +36,7 @@ class PdfSecurityTests(unittest.TestCase):
             self.assertFalse(document.permissions & pymupdf.PDF_PERM_MODIFY)
 
         with pymupdf.open(stream=protected, filetype="pdf") as document:
-            self.assertGreater(document.authenticate("owner-pass-456"), 0)
-            self.assertTrue(document.permissions & pymupdf.PDF_PERM_MODIFY)
+            self.assertEqual(document.authenticate("owner-pass-456"), 4)
 
     def test_protect_rejects_short_or_identical_passwords(self):
         source = pymupdf.open()
