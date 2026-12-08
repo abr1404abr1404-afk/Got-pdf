@@ -119,6 +119,7 @@ class OcrQualityAssessmentTests(unittest.TestCase):
             "input_lines": 288,
             "output_regions": 279,
             "conflicting_regions": 6,
+            "corroborated_regions": 0,
         }))
 
     def test_retry_fusion_guard_keeps_well_aligned_multi_engine_candidates(self):
@@ -127,11 +128,13 @@ class OcrQualityAssessmentTests(unittest.TestCase):
             "input_lines": 94,
             "output_regions": 41,
             "conflicting_regions": 21,
+            "corroborated_regions": 20,
         }))
         self.assertFalse(has_weak_retry_spatial_corroboration({
             "input_lines": 116,
             "output_regions": 43,
             "conflicting_regions": 22,
+            "corroborated_regions": 22,
         }))
 
     def test_retry_fusion_guard_does_not_block_small_or_single_engine_results(self):
@@ -139,9 +142,26 @@ class OcrQualityAssessmentTests(unittest.TestCase):
             "input_lines": 40,
             "output_regions": 39,
             "conflicting_regions": 0,
+            "corroborated_regions": 0,
         }))
         self.assertFalse(has_weak_retry_spatial_corroboration(None))
 
+
+    def test_retry_fusion_guard_does_not_treat_conflicts_as_corroboration(self):
+        self.assertTrue(has_weak_retry_spatial_corroboration({
+            "input_lines": 288,
+            "output_regions": 279,
+            "conflicting_regions": 25,
+            "corroborated_regions": 0,
+        }))
+
+    def test_retry_fusion_guard_requires_explicit_positive_agreement_metric(self):
+        # Legacy diagnostics with conflicts only cannot establish agreement.
+        self.assertFalse(has_weak_retry_spatial_corroboration({
+            "input_lines": 288,
+            "output_regions": 279,
+            "conflicting_regions": 0,
+        }))
 
     def test_retry_fusion_guard_ignores_malformed_diagnostics(self):
         self.assertFalse(has_weak_retry_spatial_corroboration({
