@@ -1453,13 +1453,30 @@ def _reading_order(rows: list[dict], _detect_columns: bool = True) -> list[dict]
         return rows
 
     if _detect_columns:
-        heights = sorted(max(1, r["bbox"][3] - r["bbox"][1]) for r in rows)
-        median_height = heights[len(heights) // 2]
-        merge_gap = max(20.0, median_height * 2.5)
-        intervals = sorted(
-            ((float(r["bbox"][0]), float(r["bbox"][2]), r) for r in rows),
-            key=lambda item: item[0],
+        # A page title or section heading can span the gutter and bridge both
+        # columns into one horizontal cluster. Exclude clearly wider rows while
+        # detecting the column bands, then reinsert them only when they are safely
+        # above or below the column content. Interstitial spanning headings remain
+        # on the conservative line-by-line path because their scope is ambiguous.
+        widths = sorted(
+            max(1.0, float(r["bbox"][2]) - float(r["bbox"][0]))
+            for r in rows
         )
+        median_width = widths[len(widths) // 2]
+        median_height = sorted(
+            max(1.0, float(r["bbox"][3]) - float(r["bbox"][1]))
+            for r in rows
+        )[len(rows) // 2]
+        merge_gap = max(20.0, median_height * 2.5)
+        spanning_candidates = []
+        intervals = []
+        for row in rows:
+            left, right = float(row["bbox"][0]), float(row["bbox"][2])
+            if right - left > median_width * 1.8:
+                spanning_candidates.append((left, right, row))
+            else:
+                intervals.append((left, right, row))
+        intervals.sort(key=lambda item: item[0])
         clusters: list[dict] = []
         for left, right, row in intervals:
             if not clusters or left - clusters[-1]["right"] > merge_gap:
@@ -1468,21 +1485,46 @@ def _reading_order(rows: list[dict], _detect_columns: bool = True) -> list[dict]
                 clusters[-1]["right"] = max(clusters[-1]["right"], right)
                 clusters[-1]["rows"].append(row)
         usable = [cluster for cluster in clusters if len(cluster["rows"]) >= 2]
-        if len(usable) >= 2 and sum(len(c["rows"]) for c in usable) == len(rows):
-            arabic = sum(
-                sum(unicodedata.bidirectional(ch) in {"R", "AL"} for ch in str(r.get("text", "")))
-                for r in rows
-            )
-            latin = sum(
-                sum(unicodedata.bidirectional(ch) == "L" and ch.isalpha() for ch in str(r.get("text", "")))
-                for r in rows
-            )
-            usable.sort(key=lambda c: c["left"], reverse=arabic > latin)
-            return [
-                item
-                for cluster in usable
-                for item in _reading_order(cluster["rows"], _detect_columns=False)
+        if (
+            len(usable) >= 2
+            and len(usable) == len(clusters)
+            and sum(len(c["rows"]) for c in usable) == len(intervals)
+        ):
+            leftmost = min(cluster["left"] for cluster in usable)
+            rightmost = max(cluster["right"] for cluster in usable)
+            spanning = [
+                item for item in spanning_candidates
+                if item[0] <= leftmost and item[1] >= rightmost
             ]
+            if len(spanning) == len(spanning_candidates):
+                column_rows = [row for cluster in usable for row in cluster["rows"]]
+                first_column_y = min(float(row["bbox"][1]) for row in column_rows)
+                last_column_y = max(float(row["bbox"][3]) for row in column_rows)
+                top_spanning = [
+                    item for item in spanning if float(item[2]["bbox"][3]) <= first_column_y
+                ]
+                bottom_spanning = [
+                    item for item in spanning if float(item[2]["bbox"][1]) >= last_column_y
+                ]
+                if len(top_spanning) + len(bottom_spanning) == len(spanning):
+                    arabic = sum(
+                        sum(unicodedata.bidirectional(ch) in {"R", "AL"} for ch in str(r.get("text", "")))
+                        for r in rows
+                    )
+                    latin = sum(
+                        sum(unicodedata.bidirectional(ch) == "L" and ch.isalpha() for ch in str(r.get("text", "")))
+                        for r in rows
+                    )
+                    usable.sort(key=lambda c: c["left"], reverse=arabic > latin)
+                    ordered = sorted(top_spanning, key=lambda item: float(item[2]["bbox"][1]))
+                    for cluster in usable:
+                        ordered.extend(_reading_order(cluster["rows"], _detect_columns=False))
+                    ordered.extend(
+                        item[2] for item in sorted(
+                            bottom_spanning, key=lambda item: float(item[2]["bbox"][1])
+                        )
+                    )
+                    return ordered
 
     ordered = sorted(rows, key=lambda r: (r["bbox"][1] + r["bbox"][3]) / 2)
     heights = sorted(max(1, r["bbox"][3] - r["bbox"][1]) for r in ordered)
