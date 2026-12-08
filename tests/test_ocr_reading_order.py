@@ -346,10 +346,6 @@ class BrowserArabicOcrRegressionTests(unittest.TestCase):
         self.assertNotIn(r'[\\u0600-\\u06ff', source)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class DocumentLayoutPreservationTests(unittest.TestCase):
     def test_text_without_geometry_is_preserved_and_marked_unclassified(self):
         from document_layout import analyze_layout
@@ -387,3 +383,6 @@ class DocumentLayoutPreservationTests(unittest.TestCase):
         self.assertCountEqual(result["reading_order"], [0, 1, 2])
         self.assertEqual(result["lines"][1]["region"], "unclassified")
         self.assertEqual(result["regions"]["unclassified"], 1)
+
+if __name__ == "__main__":
+    unittest.main()
