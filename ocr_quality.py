@@ -161,11 +161,15 @@ def has_weak_retry_spatial_corroboration(fusion_info: dict[str, Any] | None) -> 
     try:
         input_lines = int(fusion_info.get("input_lines", 0))
         output_regions = int(fusion_info.get("output_regions", 0))
-        conflicts = int(fusion_info.get("conflicting_regions", 0))
+        corroborated = int(fusion_info.get("corroborated_regions", 0))
     except (TypeError, ValueError, OverflowError):
+        return False
+    # Older diagnostic payloads do not expose positive agreement. Do not infer
+    # corroboration from conflicting_regions: disagreement is not support.
+    if "corroborated_regions" not in fusion_info:
         return False
     if input_lines < 100 or output_regions < 100 or input_lines <= 0:
         return False
     output_ratio = output_regions / input_lines
-    conflict_ratio = conflicts / max(1, output_regions)
-    return output_ratio >= 0.90 and conflict_ratio <= 0.03
+    corroboration_ratio = corroborated / max(1, output_regions)
+    return output_ratio >= 0.90 and corroboration_ratio <= 0.03
