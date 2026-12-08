@@ -48,7 +48,7 @@ from document_layout import analyze_layout, attach_table_regions
 from text_style import analyze_text_style
 from image_cleanup import preview_text_removal
 from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
-from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, should_try_paddle_fallback
+from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, should_try_paddle_fallback, should_route_nuqta
 from ocr_quality import (
     assess_ocr_quality, has_weak_retry_spatial_corroboration,
     should_retry_ocr_quality,
@@ -114,6 +114,9 @@ EASYOCR_OCR_URL = os.getenv("EASYOCR_OCR_URL", "").strip().rstrip("/")
 EASYOCR_OCR_API_KEY = os.getenv("EASYOCR_OCR_API_KEY", "").strip()
 MUHARAF_OCR_URL = os.getenv("MUHARAF_OCR_URL", "").strip().rstrip("/")
 MUHARAF_OCR_API_KEY = os.getenv("MUHARAF_OCR_API_KEY", "").strip()
+NUQTA_OCR_URL = os.getenv("NUQTA_OCR_URL", "").strip().rstrip("/")
+NUQTA_OCR_API_KEY = os.getenv("NUQTA_OCR_API_KEY", "").strip()
+NUQTA_OCR_ALL_PAGES = os.getenv("NUQTA_OCR_ALL_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
 OPTIONAL_OCR_WORKER_TIMEOUT = min(90, max(8, int(os.getenv("OPTIONAL_OCR_WORKER_TIMEOUT", "45"))))
 OPTIONAL_OCR_ALL_PAGES = os.getenv("OPTIONAL_OCR_ALL_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
 PADDLE_OCR_OPT_IN = os.getenv("ENABLE_PADDLE_OCR", "false").strip().lower() in {"1", "true", "yes", "on"}
@@ -2006,9 +2009,45 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
 
     optional_engine_rows: dict[str, list[dict]] = {}
     optional_engine_errors: dict[str, str | None] = {}
-    # Run specialist workers only for difficult page profiles; failures are isolated.
-    if mode in {"hybrid", "tesseract"} and (optional_route or muharaf_route):
+    # Nuqta is an Arabic specialist: call it only when configured and the primary
+    # result is absent/weak or the page profile warrants specialist recovery.
+    tess_confidences = [
+        float(word.get("confidence", 0))
+        for row in tess_rows for word in row.get("words", [])
+        if word.get("confidence") is not None
+    ]
+    if not tess_confidences:
+        tess_confidences = [
+            float(row.get("confidence", 0))
+            for row in tess_rows if row.get("confidence") is not None
+        ]
+    tess_mean_confidence = (
+        sum(tess_confidences) / len(tess_confidences) if tess_confidences else 0.0
+    )
+    nuqta_route = should_route_nuqta(
+        language,
+        bool(globals().get("NUQTA_OCR_URL", "")),
+        bool(globals().get("NUQTA_OCR_ALL_PAGES", False)),
+        bool(tess_rows),
+        tess_mean_confidence,
+        difficult_layout=optional_route,
+    )
+    routing["nuqta_triggered"] = nuqta_route
+    routing["optional_engine_candidates"] = [
+        name for name, url in (
+            ("nuqta", globals().get("NUQTA_OCR_URL", "") if nuqta_route else ""),
+            ("surya", globals().get("SURYA_OCR_URL", "")),
+            ("easyocr", globals().get("EASYOCR_OCR_URL", "")),
+        ) if url
+    ]
+    # Run specialist workers only for difficult pages; each failure is isolated.
+    if mode in {"hybrid", "tesseract"} and (optional_route or muharaf_route or nuqta_route):
         specialist_workers = []
+        if nuqta_route:
+            specialist_workers.append((
+                "nuqta", globals().get("NUQTA_OCR_URL", ""),
+                globals().get("NUQTA_OCR_API_KEY", ""),
+            ))
         if optional_route:
             specialist_workers.extend([
                 ("surya", globals().get("SURYA_OCR_URL", ""), globals().get("SURYA_OCR_API_KEY", "")),
