@@ -439,7 +439,9 @@ for (const feature of [
   "hasPendingBrowserOverlayChanges(false,idx)",
   "اضغط «حفظ» أولًا",
   "documentPages.length!==pdf.numPages",
-  "pages=Array.from({length:pdf.numPages}"
+  "pages=Array.from({length:pdf.numPages}",
+  "if(files&&files.length&&pdfObjectWorkflow)",
+  "جلسة الملف المشتركة النشطة مرتبطة بملف واحد"
 ]) {
   if (!html.includes(feature)) failures.push("Shared PDF workflow integration is incomplete: " + feature);
 }
