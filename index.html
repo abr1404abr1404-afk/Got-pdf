@@ -720,6 +720,7 @@ window.imgOcr=async function(pg,lang,auto,engine){
         raw=(result.lines||[]).map(l=>({t:(l.text||"").trim().replace(/\s+/g," "),c:Number(l.confidence)||0,x0:ox+l.bbox[0]*mx,x1:ox+l.bbox[2]*mx,y0:oy+l.bbox[1]*my,y1:oy+l.bbox[3]*my,engine:l.engine,style:l.visual_style||null}));
         pg.tables=(result.tables||[]).map(table=>({rows:table.rows||[],row_count:table.row_count||0,column_count:table.column_count||0,direction:table.direction||"ltr"}));
         backendUsed=true;
+        window.__ALFALQI_LAST_OCR_ENGINE="خادم الفلقي ("+(result.engine||"OCR")+")";
         backendQuality=result.quality_assessment||null;
         toast("اكتمل التحليل باستخدام "+(result.engine||"محرك الخادم")+"…");
       }catch(serverError){
