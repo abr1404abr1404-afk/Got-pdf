@@ -149,7 +149,7 @@ def should_retry_ocr_quality(assessment: dict[str, Any], timed_out: bool = False
 
 
 def has_weak_retry_spatial_corroboration(fusion_info: dict[str, Any] | None) -> bool:
-    """Reject retry fusion dominated by isolated regions with almost no cross-engine overlap.
+    """Reject retry fusion dominated by isolated regions with almost no positive cross-engine text agreement.
 
     This is a conservative regression guard, not an OCR accuracy estimator. It
     targets pathological page-level fragmentation: nearly every input detection
