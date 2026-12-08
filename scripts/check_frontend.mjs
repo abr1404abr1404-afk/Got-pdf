@@ -425,4 +425,16 @@ if (failures.length) {
   process.exit(1);
 }
 
+for (const feature of [
+  "var pdfObjectWorkflow=null;",
+  "async function commitPdfBytesToWorkflow(base,bytes,operation,fileName,adoptOutput=true)",
+  'commitPdfBytesToWorkflow(base,bytes,"browser_overlay_export",safeName()+".pdf",false)',
+  "page.ov=[];", "page.img=[];", "page.an=[];",
+  "HU.length=0;", "HR.length=0;",
+  "applyPdfWorkflowHistory(action)",
+  "workflow_session="
+]) {
+  if (!html.includes(feature)) failures.push("Shared PDF workflow integration is incomplete: " + feature);
+}
+
 console.log("Frontend checks passed: " + inlineScripts + " inline scripts parsed; local assets resolved.");
