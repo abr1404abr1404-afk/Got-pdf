@@ -88,8 +88,21 @@ class PyMuPDFAdapterTests(unittest.TestCase):
     def test_cropbox_offsets_are_normalized_for_page_objects(self):
         doc = pymupdf.open()
         page = doc.new_page(width=300, height=400)
+        import base64
+
         page.insert_text((130, 150), "CropBox coordinate check", fontsize=12)
         page.draw_rect(pymupdf.Rect(120, 120, 180, 180), color=(1, 0, 0), width=2)
+        png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j"
+            "2ioAAAAASUVORK5CYII="
+        )
+        page.insert_image(pymupdf.Rect(120, 120, 160, 160), stream=png)
+        widget = pymupdf.Widget()
+        widget.field_name = "crop_customer_name"
+        widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+        widget.rect = pymupdf.Rect(130, 200, 200, 220)
+        widget.field_value = ""
+        page.add_widget(widget)
         page.add_text_annot((150, 250), "Crop annotation")
         page.insert_link({
             "kind": pymupdf.LINK_URI,
@@ -111,9 +124,17 @@ class PyMuPDFAdapterTests(unittest.TestCase):
             (path.bounds.x0, path.bounds.y0, path.bounds.x1, path.bounds.y1),
             (20.0, 20.0, 80.0, 80.0),
         )
+        image = next(item for item in snapshot.objects if item.kind == "image")
+        self.assertEqual(
+            (image.bounds.x0, image.bounds.y0, image.bounds.x1, image.bounds.y1),
+            (20.0, 20.0, 60.0, 60.0),
+        )
         annotation = next(item for item in snapshot.objects if item.kind == "annotation")
         self.assertGreaterEqual(annotation.bounds.x0, 0.0)
         self.assertLessEqual(annotation.bounds.x1, 150.0)
+        widget_object = next(item for item in snapshot.objects if item.kind == "form_field")
+        self.assertGreaterEqual(widget_object.bounds.x0, 0.0)
+        self.assertLessEqual(widget_object.bounds.x1, 150.0)
         link = next(item for item in snapshot.objects if item.kind == "link")
         self.assertEqual(
             (link.bounds.x0, link.bounds.y0, link.bounds.x1, link.bounds.y1),
