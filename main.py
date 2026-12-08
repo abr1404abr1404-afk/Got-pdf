@@ -38,7 +38,7 @@ from pdf_compare import compare_pdf_bytes
 from searchable_pdf import add_searchable_text_layer
 from redaction import redact_pdf_bytes
 from document_export import create_docx, create_xlsx
-from pdf_security import unlock_pdf_bytes
+from pdf_security import protect_pdf_bytes, unlock_pdf_bytes
 from pdf_to_docx import convert_pdf_to_docx, analyze_pdf_docx_quality, create_ocr_docx, extract_pdf_image_regions, extract_pdf_vector_artwork, count_pdf_image_placements, count_pdf_image_resources
 from pdf_image_tools import list_pdf_images, edit_pdf_images, inspect_pdf_objects, edit_pdf_vector_objects, delete_isolated_pdf_text, replace_isolated_latin_pdf_text, replace_isolated_arabic_pdf_text, recolor_isolated_pdf_vector, scale_isolated_pdf_vector, restyle_isolated_pdf_vector, move_isolated_pdf_vector
 from request_limits import SlidingWindowRateLimiter, validate_pixel_dimensions, RequestBodyLimitMiddleware
@@ -2566,6 +2566,33 @@ async def searchable_pdf(request: Request, file: UploadFile = File(...), ocr_dat
         headers={
             "Content-Disposition": 'attachment; filename="alfalqi-searchable.pdf"',
             "X-OCR-Text-Layer": "invisible",
+        },
+    )
+
+
+@app.post("/api/pdf/protect")
+async def protect_pdf(
+    request: Request,
+    file: UploadFile = File(...),
+    user_password: str = Form(...),
+    owner_password: str = Form(...),
+):
+    """Encrypt a PDF with AES-256 after explicit user consent in the client."""
+    _guard_expensive_request(request, "pdf-protect", client_limit=3, global_limit=10)
+    data = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
+    _check_size(data)
+    try:
+        output = await _run_cpu(protect_pdf_bytes, data, user_password, owner_password)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if len(output) > MAX_CONVERTED_MB * 1024 * 1024:
+        raise HTTPException(413, "حجم PDF الناتج يتجاوز الحد المسموح.")
+    return Response(
+        content=output,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": 'attachment; filename="alfalqi-protected.pdf"',
+            "X-PDF-Encryption": "AES-256",
         },
     )
 
