@@ -68,6 +68,19 @@ class OcrRegionFusionTests(unittest.TestCase):
         })
         self.assertEqual(len(fused), 2)
 
+    def test_confidence_free_nuqta_rows_get_neutral_fusion_weight(self):
+        fused, _ = fuse_ocr_regions({
+            "nuqta": [{
+                "text": "قراءة عربية من محرك متخصص",
+                "engine": "nuqta",
+                "confidence_available": False,
+                "bbox": [10, 10, 250, 45],
+            }],
+        })
+        self.assertEqual(len(fused), 1)
+        self.assertEqual(fused[0]["confidence"], 70.0)
+        self.assertEqual(fused[0]["engine"], "nuqta")
+
     def test_candidates_without_geometry_are_preserved(self):
         fused, info = fuse_ocr_regions({
             "tesseract": [{"text": "نص بلا إحداثيات", "confidence": 80}],
