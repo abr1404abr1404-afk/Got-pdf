@@ -1,4 +1,5 @@
 """API tests for one-file PDF workflow sessions."""
+import base64
 import io
 import json
 import unittest
@@ -174,6 +175,12 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(edited.status_code, 200, edited.text[:300])
         self.assertEqual(edited.headers["x-workflow-revision"], "1")
+        self.assertEqual(edited.headers["x-edit-assist-ocr-pages"], "1")
+        assist_report = json.loads(
+            base64.urlsafe_b64decode(edited.headers["x-edit-assist-report"])
+        )
+        self.assertEqual(assist_report["ocr_pages"][0]["page"], 3)
+        self.assertTrue(assist_report["ocr_pages"][0]["requires_review"])
         with pymupdf.open(stream=edited.content, filetype="pdf") as output:
             self.assertIn("Native text remains searchable", output[0].get_text())
             self.assertIn("SCANNED", output[1].get_text().upper())
@@ -392,7 +399,11 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(committed.status_code, 200, committed.text[:300])
         self.assertEqual(committed.json()["revision"], 1)
-        with pymupdf.open(stream=committed.content, filetype="pdf") as result:
+        downloaded = await self.client.get(
+            f"/api/pdf/workflow/session/{session_id}/download"
+        )
+        self.assertEqual(downloaded.status_code, 200)
+        with pymupdf.open(stream=downloaded.content, filetype="pdf") as result:
             self.assertEqual(result.page_count, 1)
             self.assertIn("Keep first page", result[0].get_text())
 
