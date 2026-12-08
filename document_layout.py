@@ -109,7 +109,14 @@ def analyze_layout(
         item["direction"], item["direction_confidence"] = _direction(str(item.get("text", "")))
         prepared.append(item)
 
-    directions = [item["direction"] for item in prepared if item["direction"] != "unknown"]
+    # Page direction describes the extracted text as a whole, not only
+    # geometrically located spans. OCR rows without boxes still contribute.
+    text_directions = [
+        _direction(str(source.get("text", "")))[0]
+        for source in (lines or [])
+        if isinstance(source, dict)
+    ]
+    directions = [direction for direction in text_directions if direction != "unknown"]
     rtl_count, ltr_count = directions.count("rtl"), directions.count("ltr")
     page_direction = "rtl" if rtl_count >= ltr_count and rtl_count else ("ltr" if ltr_count else "unknown")
     direction_confidence = max(rtl_count, ltr_count) / len(directions) if directions else 0.0
