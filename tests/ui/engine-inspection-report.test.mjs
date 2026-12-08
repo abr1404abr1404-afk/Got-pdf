@@ -82,6 +82,8 @@ test("uses local operator preflight for smart routing without claiming editabili
   assert.equal(summary.pages[1].contentType, "no_detected_content");
   assert.equal(summary.pages[0].counts.image, 2);
   assert.equal(summary.pages[0].counts.path, 1);
+  assert.equal(summary.matching.percent, null);
+  assert.equal(summary.matching.unmatchedBrowserTextObjects, 1);
 });
 
 test("handles unrecognized object kinds and malformed optional counts safely", () => {
