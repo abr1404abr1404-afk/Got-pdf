@@ -235,11 +235,11 @@ def inspect_pdf_to_snapshot(pdf_bytes: bytes, *, max_pages: int = 500) -> Docume
                 annotation_records = []
             for annotation_index, annotation in enumerate(annotation_records):
                 rect = annotation.rect
+                # Annotation rectangles follow the page's current
+                # CropBox-local coordinate system; retain them as returned.
                 x0, y0, x1, y1 = (
-                    float(rect.x0) - float(crop.x0),
-                    float(rect.y0) - float(crop.y0),
-                    float(rect.x1) - float(crop.x0),
-                    float(rect.y1) - float(crop.y0),
+                    float(rect.x0), float(rect.y0),
+                    float(rect.x1), float(rect.y1),
                 )
                 annotation_info = dict(annotation.info or {})
                 annotation_payload = {
