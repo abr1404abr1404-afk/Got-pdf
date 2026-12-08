@@ -151,6 +151,20 @@ class ReadingOrderTests(unittest.TestCase):
             row("يمين أسفل", 250, 70, 340, 90),
         ]
         result = reading_order(rows)
+        self.assertEqual(
+            [item["text"] for item in result],
+            ["عنوان الصفحة", "يمين أعلى", "يمين أسفل", "يسار أعلى", "يسار أسفل"],
+        )
+
+    def test_interstitial_spanning_heading_uses_conservative_line_order(self):
+        rows = [
+            row("يمين أعلى", 250, 10, 340, 30),
+            row("يسار أعلى", 10, 10, 100, 30),
+            row("عنوان فاصل", 10, 45, 340, 63),
+            row("يسار أسفل", 10, 80, 100, 100),
+            row("يمين أسفل", 250, 80, 340, 100),
+        ]
+        result = reading_order(rows)
         self.assertEqual(len(result), len(rows))
         self.assertCountEqual([item["text"] for item in result], [item["text"] for item in rows])
 
