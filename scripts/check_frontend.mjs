@@ -108,7 +108,7 @@ for (const retiredChoice of ['id="inspectEngines"', 'id="openNativePdfEditor"', 
   if (html.includes(retiredChoice)) failures.push("The main toolbar should not expose competing editor choices: " + retiredChoice);
 }
 
-for (const id of ["main", "file", "fn", "info", "toast", "fcam", "camfinish", "camclear", "cammode", "cammodewrap", "viewEngineReport"]) {
+for (const id of ["main", "file", "fn", "info", "toast", "fcam", "camfinish", "camclear", "cammode", "cammodewrap", "smartEditPdf"]) {
   if (!html.includes('id="' + id + '"') && !html.includes("id='" + id + "'")) {
     failures.push("Required application element is missing: #" + id);
   }
@@ -435,8 +435,8 @@ try {
   if (/workflow-consent|openWorkflowSession|syncWorkflowExport|\/commit-client/.test(nativeEditor)) {
     failures.push("The standalone native editor must not upload PDFs or create backend workflow sessions.");
   }
-  if (!html.includes('id="openNativePdfEditor"') || !html.includes('href="./edit-pdf-text.html"')) {
-    failures.push("The main toolbar must link to the real native PDF text editor.");
+  if (!html.includes('id="smartEditPdf"') || html.includes('href="./edit-pdf-text.html"')) {
+    failures.push("The main toolbar must route editing through the unified smart editor action, not expose a separate engine.");
   }
 } catch (error) {
   failures.push("Native PDF text editor entry is missing or invalid: " + error.stack);
