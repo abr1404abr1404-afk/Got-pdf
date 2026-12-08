@@ -98,7 +98,7 @@ OCR_QUEUE_WAIT_SECONDS = min(120, max(1, int(os.getenv("OCR_QUEUE_WAIT_SECONDS",
 CPU_QUEUE_WAIT_SECONDS = min(180, max(1, int(os.getenv("CPU_QUEUE_WAIT_SECONDS", "90"))))
 OCR_DENOISE = os.getenv("OCR_DENOISE", "false").strip().lower() in {"1", "true", "yes", "on"}
 TESSERACT_TIMEOUT_SECONDS = min(60, max(8, int(os.getenv("TESSERACT_TIMEOUT_SECONDS", "25"))))
-TESSERACT_RETRY_TIMEOUT_SECONDS = min(20, max(4, int(os.getenv("TESSERACT_RETRY_TIMEOUT_SECONDS", "12"))))
+TESSERACT_RETRY_TIMEOUT_SECONDS = min(20, max(4, int(os.getenv("TESSERACT_RETRY_TIMEOUT_SECONDS", "20"))))
 TESSERACT_RETRY_MAX_EDGE = min(1200, max(700, int(os.getenv("TESSERACT_RETRY_MAX_EDGE", "800"))))
 OCR_MAX_IMAGE_EDGE = min(2400, max(900, int(os.getenv("OCR_MAX_IMAGE_EDGE", "1400"))))
 PDF_NATIVE_TEXT_MIN_CHARS = max(10, int(os.getenv("PDF_NATIVE_TEXT_MIN_CHARS", "30")))
@@ -1154,10 +1154,14 @@ def _tesseract(image: np.ndarray, language: str, page_segmentation: int = 6, tim
         rows = []
         first_error = exc
 
+    # A timed-out full-resolution OCR process is a CPU saturation signal.
+    # Do not spend two more full-resolution passes on thresholded variants:
+    # skip directly to the bounded reduced-resolution retry below. This is
+    # especially important on low-memory/free CPU hosts serving real documents.
+    primary_timed_out = "timeout" in str(first_error).lower()
     # Binarization can erase Arabic dots and thin calligraphic strokes. Keep
-    # sparse/decorative and low-quality pages on the original grayscale path;
-    # dense printed pages retain the bounded Otsu/adaptive recovery below.
-    if preserve_strokes:
+    # sparse/decorative, low-quality, and timed-out pages on the original path.
+    if preserve_strokes or primary_timed_out:
         if rows:
             return rows, None
     else:
