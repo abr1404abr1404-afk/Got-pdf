@@ -25,6 +25,7 @@ class OptionalIntegrationReadinessTests(unittest.IsolatedAsyncioTestCase):
             patch.object(main, "GOTENBERG_URL", ""),
             patch.object(main, "PADDLEOCR_VL_URL", ""),
             patch.object(main, "NUQTA_OCR_URL", ""),
+            patch.object(main, "NUQTA_OCR_API_KEY", ""),
         ):
             response = await self.client.get("/api/health")
         self.assertEqual(response.status_code, 200)
@@ -49,6 +50,7 @@ class OptionalIntegrationReadinessTests(unittest.IsolatedAsyncioTestCase):
             patch.object(main, "GOTENBERG_URL", "http://gotenberg.invalid"),
             patch.object(main, "PADDLEOCR_VL_URL", "http://paddle-vl.invalid"),
             patch.object(main, "NUQTA_OCR_URL", "https://nuqta-worker.example"),
+            patch.object(main, "NUQTA_OCR_API_KEY", "test-only-worker-key"),
         ):
             response = await self.client.get("/api/health")
         self.assertEqual(response.status_code, 200)
