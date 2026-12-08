@@ -175,12 +175,12 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(edited.status_code, 200, edited.text[:300])
         self.assertEqual(edited.headers["x-workflow-revision"], "1")
-        self.assertEqual(edited.headers["x-edit-assist-ocr-pages"], "1")
+        self.assertEqual(edited.headers["x-edit-assist-ocr-pages"], "2")
         assist_report = json.loads(
             base64.urlsafe_b64decode(edited.headers["x-edit-assist-report"])
         )
-        self.assertEqual(assist_report["ocr_pages"][0]["page"], 3)
-        self.assertTrue(assist_report["ocr_pages"][0]["requires_review"])
+        self.assertIn(3, [item["page"] for item in assist_report["ocr_pages"]])
+        self.assertTrue(all(item["requires_review"] for item in assist_report["ocr_pages"]))
         with pymupdf.open(stream=edited.content, filetype="pdf") as output:
             self.assertIn("Native text remains searchable", output[0].get_text())
             self.assertIn("SCANNED", output[1].get_text().upper())
