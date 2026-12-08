@@ -326,6 +326,27 @@ async def _run_ocr(function, *args):
     finally:
         _ocr_semaphore.release()
 
+def _ocr_failure_detail(engines: dict) -> dict:
+    """Distinguish engine timeouts from ordinary no-text results for API clients."""
+    timed_out = sorted(
+        name for name, status in (engines or {}).items()
+        if isinstance(status, dict)
+        and "timeout" in str(status.get("error") or "").lower()
+    )
+    if timed_out:
+        return {
+            "message": "انتهت مهلة معالجة الصورة في محرك OCR. أعد المحاولة لاحقًا أو استخدم ملف PDF الأصلي إذا كان يحتوي على طبقة نصية.",
+            "reason": "engine_timeout",
+            "timed_out_engines": timed_out,
+            "engines": engines,
+        }
+    return {
+        "message": "لم يتمكن أي محرك من استخراج نص. تحقق من تثبيت نماذج العربية والإنجليزية.",
+        "reason": "no_text",
+        "engines": engines,
+    }
+
+
 
 def _convert_pdf_to_docx_adaptive(data: bytes, password: str = "", include_quality_text: bool = False):
     """Use layout-preserving PDF conversion for text PDFs and OCR reconstruction for scans."""
@@ -3909,8 +3930,9 @@ async def ocr_image(request: Request, file: UploadFile = File(...), language: st
     result["tables"] = await _run_ocr(_detect_tables, image, result["lines"])
     result = attach_table_regions(result, result["tables"])
     if not result["lines"]:
-        errors = result["engines"]
-        raise HTTPException(503, {"message": "لم يتمكن أي محرك من استخراج نص. تحقق من تثبيت نماذج العربية والإنجليزية.", "engines": errors})
+        detail = _ocr_failure_detail(result.get("engines") or {})
+        headers = {"Retry-After": "10"} if detail["reason"] == "engine_timeout" else None
+        raise HTTPException(503, detail, headers=headers)
     return result
 
 
