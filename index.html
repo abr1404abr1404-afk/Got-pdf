@@ -5331,6 +5331,8 @@ function engineInspectionReports(){
       return {
         fileName:doc.name||("PDF "+(index+1)),
         inspectedAt:doc.engineInspectionTimestamp||"",
+        usedRender:Boolean(doc.engineInspectionUsedRender),
+        analysisMode:doc.engineInspection.metadata?.analysis_mode||"unknown",
         summary:reportApi.summarizeInspection(
           doc.engineInspection,doc.engineInspectionBrowserTextCount
         ),
@@ -5430,14 +5432,15 @@ function showEngineInspectionReport(reports){
     const metaParts=[
       (summary.pageCount||0)+" صفحة",
       (summary.totalObjects||0)+" عنصرًا",
+      report.usedRender?"مطابقة خادمية عبر Render":"تحليل محلي دون رفع",
       report.inspectedAt?"وقت الفحص: "+report.inspectedAt:""
     ].filter(Boolean);
     section.append(engineReportElement("div","engine-report-meta",metaParts.join(" · ")));
     const stats=engineReportElement("div","engine-report-stats");
     appendMetric(stats,summary.pageCount,"عدد الصفحات");
     appendMetric(stats,summary.totalObjects,"العناصر المكتشفة");
-    appendMetric(stats,summary.counts.text,"مقاطع نص PyMuPDF");
-    appendMetric(stats,summary.matching.percent===null?"—":summary.matching.percent+"%","نسبة مطابقة نص PDF.js");
+    appendMetric(stats,summary.counts.text,"مقاطع النص المكتشفة");
+    appendMetric(stats,summary.matching.percent===null?"غير متاحة":summary.matching.percent+"%",report.usedRender?"نسبة مطابقة النص بين المحركات":"مطابقة المحركات (لم يُستخدم Render)");
     appendMetric(stats,summary.matching.matchedTextObjects+"/"+summary.matching.browserTextObjects,"المقاطع المتطابقة / المقاطع في المتصفح");
     appendMetric(stats,summary.matching.unmatchedBrowserTextObjects,"مقاطع متصفح غير مؤكدة");
     appendMetric(stats,summary.counts.image,"الصور");
@@ -5587,7 +5590,7 @@ if(engineInspectButton){
             "اكتشف الفلقي أن الملف يحتاج إلى تحليل خادمي إضافي عبر Render ("+reasons.join("، ")+").\n\nسيُرسل الملف المحدد إلى خادم الفلقي لفحصه، وقد تُستخدم محركات OCR عند الحاجة. لن تُطبّق أي تعديلات على الأصل الآن. هل تسمح برفع هذا الملف لهذه العملية؟"
           );
           if(!approved){
-            result={...browserSnapshot,pages:localPages,metadata:{...browserSnapshot.metadata,reconciliation:{matched_text_objects:browserTextObjects,unmatched_secondary_objects:0},analysis_mode:"local_only_upload_declined"}};
+            result={...browserSnapshot,pages:localPages,metadata:{...browserSnapshot.metadata,reconciliation:{matched_text_objects:0,unmatched_secondary_objects:browserTextObjects},analysis_mode:"local_only_upload_declined"}};
           }else{
             const form=new FormData();
             form.append("file",new Blob([doc.bytes],{type:"application/pdf"}),doc.name||"document.pdf");
@@ -5600,7 +5603,7 @@ if(engineInspectButton){
             result.metadata={...(result.metadata||{}),analysis_mode:"render_reconciliation"};
           }
         }else{
-          result={...browserSnapshot,pages:localPages,metadata:{...browserSnapshot.metadata,reconciliation:{matched_text_objects:browserTextObjects,unmatched_secondary_objects:0},analysis_mode:"local_only"}};
+          result={...browserSnapshot,pages:localPages,metadata:{...browserSnapshot.metadata,reconciliation:{matched_text_objects:0,unmatched_secondary_objects:browserTextObjects},analysis_mode:"local_only"}};
         }
         doc.engineInspection=result;
         doc.engineInspectionUsedRender=renderUsed;
