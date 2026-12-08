@@ -437,7 +437,9 @@ for (const feature of [
   "assertBrowserOverlayCheckpoint()",
   "assertBrowserOverlayCheckpoint(true)",
   "hasPendingBrowserOverlayChanges(false,idx)",
-  "اضغط «حفظ» أولًا"
+  "اضغط «حفظ» أولًا",
+  "documentPages.length!==pdf.numPages",
+  "pages=Array.from({length:pdf.numPages}"
 ]) {
   if (!html.includes(feature)) failures.push("Shared PDF workflow integration is incomplete: " + feature);
 }
