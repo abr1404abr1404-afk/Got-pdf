@@ -21,7 +21,9 @@
       modal.setAttribute("aria-labelledby", "renderToolsTitle");
       const card = el("div", undefined, "render-tools-card");
       const header = el("div", undefined, "render-tools-header");
-      header.append(el("h2", "خادم Render وأدوات تحرير PDF", ""));
+      const title = el("h2", "خادم Render وأدوات تحرير PDF", "");
+      title.id = "renderToolsTitle";
+      header.append(title);
       const close = el("button", "إغلاق", "render-tools-close");
       close.type = "button";
       close.addEventListener("click", () => modal.classList.remove("on"));
@@ -119,6 +121,30 @@
   }
 
   function init() {
+    if (!$("renderToolsStyles")) {
+      const style = el("style");
+      style.id = "renderToolsStyles";
+      style.textContent = `
+        .render-tools-launch{margin:6px;padding:10px 14px;border-radius:10px;background:var(--acc,#0f766e);color:#fff}
+        .render-tools-modal{position:fixed;inset:0;z-index:1000;display:none;align-items:center;justify-content:center;padding:16px;background:#07111dcc}
+        .render-tools-modal.on{display:flex}
+        .render-tools-card{width:min(100%,560px);max-height:88vh;overflow:auto;padding:18px;border:1px solid var(--line,#cbd5e1);border-radius:18px;background:var(--panel,#fff);color:var(--ink,#172033);box-shadow:0 20px 60px #0005}
+        .render-tools-header,.render-tools-actions,.render-tools-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+        .render-tools-header h2{margin:0;font-size:1.15rem}
+        .render-tools-close,.render-tools-actions button,.render-tools-link{border:1px solid var(--line,#cbd5e1);border-radius:9px;padding:9px 12px;background:var(--bg,#eef2f7);color:var(--ink,#172033);font:inherit;text-decoration:none;cursor:pointer}
+        .render-tools-actions .primary{background:var(--acc,#0f766e);color:#fff;border-color:var(--acc,#0f766e)}
+        .render-tools-actions button:disabled{opacity:.55}
+        .render-tools-intro,.render-tools-note{line-height:1.8;color:var(--mut,#667085);font-size:.9rem}
+        .render-tools-status{padding:12px;border-radius:10px;background:var(--bg,#eef2f7);line-height:1.7}
+        .render-tools-status[data-state="success"]{border-inline-start:4px solid #16a34a}
+        .render-tools-status[data-state="error"],.render-tools-status[data-state="warning"]{border-inline-start:4px solid #d97706}
+        .render-tools-details{display:grid;gap:7px;margin-top:12px}
+        .render-tools-row{padding:9px 10px;border:1px solid var(--line,#cbd5e1);border-radius:9px;font-size:.9rem}
+        .render-tools-row span{color:var(--mut,#667085)}
+        @media(max-width:560px){.render-tools-actions>*{width:100%;text-align:center}}
+      `;
+      document.head.append(style);
+    }
     if ($("renderToolsButton")) return;
     const panel = document.getElementById("hybrid-panel-smart");
     if (!panel) return;
