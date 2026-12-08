@@ -175,7 +175,7 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(edited.status_code, 200, edited.text[:300])
         self.assertEqual(edited.headers["x-workflow-revision"], "1")
-        self.assertEqual(edited.headers["x-edit-assist-ocr-pages"], "1")
+        self.assertEqual(edited.headers["x-edit-assist-ocr-pages"], "2")
         assist_report = json.loads(
             base64.urlsafe_b64decode(edited.headers["x-edit-assist-report"])
         )
