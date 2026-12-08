@@ -5354,8 +5354,11 @@ function downloadEngineInspectionReport(reports){
     documents:reports.map(report=>({
       file_name:report.fileName||"PDF",
       inspected_at:report.inspectedAt||null,
+      analysis_mode:report.analysisMode||"unknown",
+      render_used:Boolean(report.usedRender),
       summary:report.summary,
-      workflow_plan:report.workflowPlan
+      workflow_plan:report.workflowPlan,
+      page_routes:report.pagePlans
     }))
   };
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json;charset=utf-8"});
