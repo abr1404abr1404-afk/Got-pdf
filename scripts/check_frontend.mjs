@@ -406,11 +406,11 @@ try {
   } catch (error) {
     failures.push("Alfalqi PDF editor engine boundary has invalid module syntax: " + (error.stderr?.toString() || error.message));
   }
-  const moduleScript = nativeEditor.match(/<script type="module">([\\s\\S]*?)<\\/script>/i);
+  const moduleScript = nativeEditor.match(/<script type="module">([\s\S]*?)<\/script>/i);
   if (!moduleScript) {
     failures.push("Alfalqi PDF editor entry module is missing.");
   } else {
-    const executableModule = moduleScript[1].replace(/^\\s*import\\s+[^;]+;\\s*$/gm, "");
+    const executableModule = moduleScript[1].replace(/^\s*import\s+[^;]+;\s*$/gm, "");
     try {
       new vm.Script(executableModule, { filename: "edit-pdf-text.html:inline-module" });
     } catch (error) {
