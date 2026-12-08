@@ -5537,7 +5537,6 @@ if(engineInspectButton){
     if(!documentIndexes.length)return toast("افتح ملف PDF أولًا قبل بدء التعديل الذكي.");
     if(!window.AlFaqiPdfJsAdapter||typeof window.AlFaqiPdfJsAdapter.inspect!=="function")return toast("محلل بنية PDF غير متاح؛ أعد تحميل الصفحة.");
     if(!window.AlFaqiEngineInspectionReport||typeof window.AlFaqiEngineInspectionReport.summarizeInspection!=="function")return toast("وحدة تحليل المستند غير متاحة؛ أعد تحميل الصفحة.");
-    if(!confirm("سيُرسل البرنامج نسخة من المستند إلى خادم الفلقي لتحليل بنيته ومقارنة النصوص واختيار مسارات المعالجة المناسبة. لن تُطبّق أي تعديلات على الملف في هذه المرحلة. هل توافق على التحليل؟"))return;
     for(const index of documentIndexes){
       const doc=docs[index];
       if(doc){
@@ -5560,13 +5559,51 @@ if(engineInspectButton){
         const browserSnapshot=await window.AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib);
         const browserTextObjects=browserSnapshot.objects.filter(item=>item.kind==="text").length;
         totalText+=browserTextObjects;
-        const form=new FormData();
-        form.append("file",new Blob([doc.bytes],{type:"application/pdf"}),doc.name||"document.pdf");
-        form.append("browser_snapshot",JSON.stringify(browserSnapshot));
-        const response=await fetch(base+"/api/pdf/document/reconcile",{method:"POST",body:form});
-        const result=await response.json().catch(()=>({}));
-        if(!response.ok)throw new Error(result.detail||("تعذّر تحليل "+(doc.name||"PDF")+" ("+response.status+")."));
+        const localPages=browserSnapshot.pages.map(page=>{
+          const local=page.metadata?.local_analysis||{};
+          const textCount=Number(local.text_items)||0;
+          const imageCount=Number(local.image_ops)||0;
+          const vectorCount=Number(local.vector_ops)||0;
+          const operatorKnown=Boolean(local.operator_analysis_available);
+          const contentType=textCount>0&&(imageCount>0||vectorCount>0)?"mixed":
+            textCount>0?"native_text":imageCount>0?"possible_scan":
+            vectorCount>0?"graphics_only":"no_detected_content";
+          return {...page,page_number:page.index+1,counts:{text:textCount,image:imageCount,vector:vectorCount},content_type:contentType,localAnalysisAvailable:operatorKnown};
+        });
+        const needsRender=localPages.some(page=>
+          Number(page.counts.image)>0 ||
+          Number(page.counts.text)===0 && (
+            Number(page.counts.vector)>0 || !page.localAnalysisAvailable
+          )
+        );
+        let result;
+        let renderUsed=false;
+        if(needsRender){
+          const reasons=[];
+          if(localPages.some(page=>Number(page.counts.image)>0))reasons.push("صور أو صفحات ممسوحة تحتاج فحص OCR");
+          if(localPages.some(page=>Number(page.counts.text)===0))reasons.push("صفحات لا تحتوي طبقة نصية قابلة للاستخراج");
+          if(localPages.some(page=>!page.localAnalysisAvailable))reasons.push("فحص محلي غير مكتمل لعناصر الصفحة");
+          const approved=confirm(
+            "اكتشف الفلقي أن الملف يحتاج إلى تحليل خادمي إضافي عبر Render ("+reasons.join("، ")+").\n\nسيُرسل الملف المحدد إلى خادم الفلقي لفحصه، وقد تُستخدم محركات OCR عند الحاجة. لن تُطبّق أي تعديلات على الأصل الآن. هل تسمح برفع هذا الملف لهذه العملية؟"
+          );
+          if(!approved){
+            result={...browserSnapshot,pages:localPages,metadata:{...browserSnapshot.metadata,reconciliation:{matched_text_objects:browserTextObjects,unmatched_secondary_objects:0},analysis_mode:"local_only_upload_declined"}};
+          }else{
+            const form=new FormData();
+            form.append("file",new Blob([doc.bytes],{type:"application/pdf"}),doc.name||"document.pdf");
+            form.append("browser_snapshot",JSON.stringify(browserSnapshot));
+            const response=await fetch(base+"/api/pdf/document/reconcile",{method:"POST",body:form});
+            const payload=await response.json().catch(()=>({}));
+            if(!response.ok)throw new Error(payload.detail||("تعذّر تحليل "+(doc.name||"PDF")+" ("+response.status+")."));
+            result=payload;
+            renderUsed=true;
+            result.metadata={...(result.metadata||{}),analysis_mode:"render_reconciliation"};
+          }
+        }else{
+          result={...browserSnapshot,pages:localPages,metadata:{...browserSnapshot.metadata,reconciliation:{matched_text_objects:browserTextObjects,unmatched_secondary_objects:0},analysis_mode:"local_only"}};
+        }
         doc.engineInspection=result;
+        doc.engineInspectionUsedRender=renderUsed;
         doc.engineInspectionBrowserTextCount=browserTextObjects;
         doc.engineInspectionTimestamp=new Date().toLocaleString("ar-SA");
         const nativeTextPages=(result.pages||[]).filter(page=>Number(page.counts?.text)>0).length;
