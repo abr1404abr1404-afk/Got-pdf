@@ -52,6 +52,35 @@ class RequestBodyLimitMiddlewareTests(unittest.IsolatedAsyncioTestCase):
         async def send(message): messages.append(message)
         await RequestBodyLimitMiddleware(app,5)({"type":"http","headers":[(b"content-length",b"6")]},receive,send)
         self.assertFalse(called); self.assertEqual(messages[0]["status"],413)
+    async def test_accepts_body_exactly_at_limit(self):
+        messages=[]
+        async def receive():
+            return {"type":"http.request","body":b"12345","more_body":False}
+        async def send(message):
+            messages.append(message)
+        async def app(scope,inner_receive,inner_send):
+            await inner_receive()
+            await inner_send({"type":"http.response.start","status":200,"headers":[]})
+            await inner_send({"type":"http.response.body","body":b"ok"})
+        await RequestBodyLimitMiddleware(app,5)(
+            {"type":"http","headers":[]},receive,send
+        )
+        self.assertEqual(messages[0]["status"],200)
+
+    async def test_non_http_scope_passes_through_unchanged(self):
+        messages=[]
+        async def receive():
+            return {"type":"lifespan.startup"}
+        async def send(message):
+            messages.append(message)
+        async def app(scope,inner_receive,inner_send):
+            await inner_receive()
+            await inner_send({"type":"lifespan.startup.complete"})
+        await RequestBodyLimitMiddleware(app,5)(
+            {"type":"lifespan","headers":[]},receive,send
+        )
+        self.assertEqual(messages,[{"type":"lifespan.startup.complete"}])
+
     async def test_chunked_body_rejected(self):
         chunks=iter([b"123",b"456"]); messages=[]
         async def receive(): return {"type":"http.request","body":next(chunks),"more_body":True}
