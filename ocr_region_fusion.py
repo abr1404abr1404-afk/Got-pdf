@@ -128,6 +128,7 @@ def fuse_ocr_regions(
     fused: list[dict[str, Any]] = []
     conflict_count = 0
     duplicate_count = 0
+    corroborated_count = 0
     for cluster in clusters:
         # Repeated detections from the same engine can occur after tiled retries;
         # collapse only near-identical text in the same region.
@@ -145,6 +146,17 @@ def fuse_ocr_regions(
                 duplicate_count += 1
         winner = max(compact, key=_quality)
         result = dict(winner)
+        # Count positive corroboration only when different engines return
+        # substantially similar text for the same spatial region. A disagreement
+        # is useful review metadata, but it is not evidence of agreement.
+        corroborated = any(
+            str(left.get("engine", "unknown")) != str(right.get("engine", "unknown"))
+            and _similarity(left.get("text"), right.get("text")) >= 0.82
+            for index, left in enumerate(compact)
+            for right in compact[index + 1:]
+        )
+        if corroborated:
+            corroborated_count += 1
         engines = sorted({str(item.get("engine", "unknown")) for item in compact})
         result["ocr_engines"] = engines
         distinct = []
@@ -179,6 +191,7 @@ def fuse_ocr_regions(
         "unlocated_candidates_preserved": len(unlocated),
         "duplicate_candidates_removed": duplicate_count,
         "conflicting_regions": conflict_count,
+        "corroborated_regions": corroborated_count,
         "unique_lines_preserved": sum(1 for row in fused if len(row.get("ocr_engines", [])) == 1),
         "score_type": "geometry_and_heuristic_review_signal",
     }
