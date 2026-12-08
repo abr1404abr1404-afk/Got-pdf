@@ -384,5 +384,19 @@ class DocumentLayoutPreservationTests(unittest.TestCase):
         self.assertEqual(result["lines"][1]["region"], "unclassified")
         self.assertEqual(result["regions"]["unclassified"], 1)
 
+    def test_page_direction_includes_unlocated_arabic_ocr_text(self):
+        from document_layout import analyze_layout
+
+        lines = [
+            {"text": "هذا نص عربي محفوظ دون صندوق"},
+            {"text": "وهذا سطر عربي إضافي بلا إحداثيات"},
+            {"text": "English located line", "bbox": [10, 40, 240, 70]},
+        ]
+        result = analyze_layout(lines, 300, 400)
+        self.assertEqual(result["direction"], "rtl")
+        self.assertEqual(result["lines"][0]["region"], "unclassified")
+        self.assertEqual(result["lines"][1]["region"], "unclassified")
+        self.assertEqual(result["lines"][2]["region"], "body")
+
 if __name__ == "__main__":
     unittest.main()
