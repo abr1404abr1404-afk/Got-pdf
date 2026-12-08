@@ -3696,7 +3696,7 @@ $("aiExtract").onclick=async()=>{
     const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="alfalqi-extracted-data.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
     $("aiStatus").textContent="اكتمل استخراج "+rows.length+" معلومة. تم تنزيل ملف CSV؛ راجع النتائج وأرقام الصفحات قبل اعتمادها.";
   }catch(error){$("aiStatus").textContent=error.message||"حدث خطأ أثناء استخراج البيانات."}
-  finally{btn.disabled=false}
+  finally{clearPersonalAiKey();btn.disabled=false}
 };
 async function optimizePdfLocally(bytes){
   const document=await PDFLib.PDFDocument.load(bytes,{updateMetadata:false});
