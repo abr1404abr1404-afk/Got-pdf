@@ -118,12 +118,23 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(restored[0].get_drawings()), 1)
 
     async def test_image_edit_runs_ocr_fallback_and_shares_undo_history(self):
-        image_buffer = io.BytesIO()
-        Image.new("RGB", (32, 32), (180, 40, 40)).save(image_buffer, format="PNG")
+        stamp_buffer = io.BytesIO()
+        Image.new("RGB", (32, 32), (180, 40, 40)).save(stamp_buffer, format="PNG")
+
+        scan_source = pymupdf.open()
+        scan_page = scan_source.new_page(width=400, height=500)
+        scan_page.insert_text((35, 180), "SCANNED SOURCE 12345", fontsize=28)
+        scan_png = scan_page.get_pixmap(matrix=pymupdf.Matrix(3, 3), alpha=False).tobytes("png")
+        scan_source.close()
+
         document = pymupdf.open()
-        page = document.new_page(width=400, height=500)
-        page.insert_text((30, 60), "Native text remains searchable")
-        page.insert_image(pymupdf.Rect(180, 180, 280, 280), stream=image_buffer.getvalue())
+        native_page = document.new_page(width=400, height=500)
+        native_page.insert_text((30, 60), "Native text remains searchable")
+        scanned_page = document.new_page(width=400, height=500)
+        scanned_page.insert_image(scanned_page.rect, stream=scan_png)
+        scanned_page.insert_image(
+            pymupdf.Rect(340, 430, 372, 462), stream=stamp_buffer.getvalue()
+        )
         source = document.tobytes()
         document.close()
 
@@ -139,17 +150,23 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
             files={"file": ("source.pdf", source, "application/pdf")},
         )
         self.assertEqual(inventory.status_code, 200, inventory.text[:300])
-        image = inventory.json()["images"][0]
+        images = inventory.json()["images"]
+        stamp = min(
+            images,
+            key=lambda item: (item["rect"][2] - item["rect"][0])
+            * (item["rect"][3] - item["rect"][1]),
+        )
+        self.assertEqual(stamp["page"], 2)
 
         edited = await self.client.post(
             f"/api/pdf/workflow/session/{session_id}/images",
             data={
                 "expected_revision": "0",
                 "operations": json.dumps([{
-                    "page": image["page"],
-                    "xref": image["xref"],
-                    "occurrence": image["occurrence"],
-                    "rect": image["rect"],
+                    "page": stamp["page"],
+                    "xref": stamp["xref"],
+                    "occurrence": stamp["occurrence"],
+                    "rect": stamp["rect"],
                     "action": "delete",
                 }]),
             },
@@ -158,7 +175,8 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(edited.headers["x-workflow-revision"], "1")
         with pymupdf.open(stream=edited.content, filetype="pdf") as output:
             self.assertIn("Native text remains searchable", output[0].get_text())
-            self.assertEqual(len(output[0].get_images(full=True)), 0)
+            self.assertIn("SCANNED", output[1].get_text().upper())
+            self.assertEqual(len(output[1].get_images(full=True)), 1)
 
         undone = await self.client.post(
             f"/api/pdf/workflow/session/{session_id}/undo",
@@ -166,7 +184,7 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(undone.status_code, 200, undone.text[:300])
         with pymupdf.open(stream=undone.content, filetype="pdf") as restored:
-            self.assertEqual(len(restored[0].get_images(full=True)), 1)
+            self.assertEqual(len(restored[1].get_images(full=True)), 2)
 
     async def test_pdfium_export_can_commit_to_same_session_without_changing_page_geometry(self):
         source_doc = pymupdf.open()
