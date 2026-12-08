@@ -49,7 +49,7 @@ from text_style import analyze_text_style
 from image_cleanup import preview_text_removal
 from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
 from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, should_try_paddle_fallback
-from ocr_quality import assess_ocr_quality, should_retry_ocr_quality
+from ocr_quality import (\n    assess_ocr_quality, has_weak_retry_spatial_corroboration,\n    should_retry_ocr_quality,\n)
 from ocr_engine_selection import select_ocr_candidate, engine_capability_report
 from optional_ocr_workers import run_optional_ocr_worker
 from ocr_region_fusion import fuse_ocr_regions
@@ -2071,7 +2071,17 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
                 retry_quality = assess_ocr_quality(
                     retry_merged, w, h, expected_arabic=expected_arabic
                 )
-                if retry_quality["score"] > quality_assessment["score"]:
+                weak_spatial_corroboration = (
+                    has_weak_retry_spatial_corroboration(retry_fusion_info)
+                    if len(retry_candidates) > 1 else False
+                )
+                if weak_spatial_corroboration:
+                    # A high heuristic score must not override a pathological
+                    # lack of spatial corroboration across OCR engines. Keep the
+                    # original multi-engine result and surface the retry for review.
+                    quality_retry["reason"] = "weak_cross_engine_spatial_corroboration"
+                    quality_retry["review_recommended"] = True
+                elif retry_quality["score"] > quality_assessment["score"]:
                     merged = retry_merged
                     quality_assessment = retry_quality
                     used = "hybrid+quality-retry" if len(retry_candidates) > 1 else "tesseract+quality-retry"
