@@ -117,15 +117,39 @@
         const viewport = page.getViewport({ scale: 1, rotation: 0 });
         const pageId = await uuid5("alfqi:" + documentId + ":page:" + index);
         const view = Array.isArray(page.view) ? page.view : [0, 0, viewport.width, viewport.height];
+        const content = await page.getTextContent({ includeMarkedContent: false, disableNormalization: false });
+        let textIndex = 0;
+        let imageOps = 0;
+        let vectorOps = 0;
+        if (typeof page.getOperatorList === "function" && pdfjs.OPS) {
+          try {
+            const operatorList = await page.getOperatorList();
+            const imageNames = ["paintImageXObject", "paintInlineImageXObject", "paintImageMaskXObject", "paintImageXObjectRepeat", "paintImageMaskXObjectGroup"];
+            const vectorNames = ["constructPath", "stroke", "closeStroke", "fill", "eoFill", "fillStroke", "eoFillStroke", "closeFillStroke", "closeEOFillStroke"];
+            const imageCodes = new Set(imageNames.map(name => pdfjs.OPS[name]).filter(Number.isFinite));
+            const vectorCodes = new Set(vectorNames.map(name => pdfjs.OPS[name]).filter(Number.isFinite));
+            for (const code of operatorList.fnArray || []) {
+              if (imageCodes.has(code)) imageOps++;
+              else if (vectorCodes.has(code)) vectorOps++;
+            }
+          } catch (error) {
+            // A failed optional operator inspection must not invalidate text extraction.
+          }
+        }
         pages.push({
           page_id: pageId, index: index,
           width: Number(viewport.width), height: Number(viewport.height),
           rotation: ((Number(page.rotate) % 360) + 360) % 360,
           crop_box: { x0: 0, y0: 0, x1: Number(viewport.width), y1: Number(viewport.height) },
-          metadata: { source_engine: "pdfjs", view_box: view.slice(), user_unit: Number(page.userUnit) || 1 }
+          metadata: {
+            source_engine: "pdfjs", view_box: view.slice(), user_unit: Number(page.userUnit) || 1,
+            local_analysis: {
+              text_items: content.items.filter(item => item && typeof item.str === "string" && item.str.length > 0).length,
+              image_ops: imageOps, vector_ops: vectorOps,
+              operator_analysis_available: Boolean(pdfjs.OPS && typeof page.getOperatorList === "function")
+            }
+          }
         });
-        const content = await page.getTextContent({ includeMarkedContent: false, disableNormalization: false });
-        let textIndex = 0;
         for (let itemIndex = 0; itemIndex < content.items.length; itemIndex++) {
           const item = content.items[itemIndex];
           if (!item || typeof item.str !== "string" || !item.str.length) continue;
