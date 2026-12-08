@@ -91,14 +91,31 @@
       status.textContent = "متصل — " + String(data.service || "خادم الفلقي") + " · وضع التشغيل: " + String(data.mode || "غير محدد");
       status.dataset.state = "success";
       status.dataset.checked = "1";
+      const imageOcr = data.capabilities?.["ocr.image"] || {};
+      const imageEngines = imageOcr.engines || {};
+      const languages = Array.isArray(data.tesseract_languages)
+        ? data.tesseract_languages
+        : Array.isArray(imageOcr.languages) ? imageOcr.languages : [];
+      const tesseractAvailable = imageEngines.tesseract === true || languages.length > 0;
+      const paddleStatus = data.paddleocr_verified === true
+        ? "اجتاز التحقق المعلن"
+        : data.paddleocr_enabled
+          ? "مفعّل لكن الجودة غير معتمدة"
+          : data.paddleocr_configured
+            ? "مهيأ ولم يُتحقق منه"
+            : "غير مفعّل";
       const fields = [
-        ["محرك OCR الأساسي", data.engines?.tesseract?.available ? "Tesseract متاح" : "Tesseract غير متاح"],
-        ["PaddleOCR", data.engines?.paddleocr?.available ? "متاح" : "غير مفعّل حاليًا"],
-        ["اللغة العربية", data.arabic_ocr_ready ? "جاهزة حسب فحص التشغيل" : "غير مؤكدة"],
-        ["تحويل PDF إلى Word", data.pdf_to_docx_available ? "متاح" : "غير متاح"],
+        ["محرك OCR الأساسي", tesseractAvailable ? "Tesseract متاح" : "غير متاح حسب فحص الخادم"],
+        ["لغات OCR", languages.length ? languages.join("، ") : "لم يعلن الخادم اللغات"],
+        ["PaddleOCR", paddleStatus],
+        ["OCR عربي", data.arabic_ocr_ready ? "متاح حسب قائمة اللغات" : "غير متاح حسب قائمة اللغات"],
+        ["تحويل PDF إلى Word", data.pdf_to_docx_available ? "متاح حسب التثبيت" : "غير متاح"],
+        ["PDF قابل للبحث", data.searchable_pdf_available ? "متاح" : "غير معلن"],
+        ["الحجب الآمن", data.secure_redaction_available ? "متاح" : "غير معلن"],
+        ["تعديل صور PDF", data.pdf_image_edit_available ? "متاح" : "غير معلن"],
         ["الحد الأقصى للرفع", Number.isFinite(data.max_upload_mb) ? data.max_upload_mb + " MB" : "غير محدد"],
         ["الحد الأقصى لصفحات PDF", Number.isFinite(data.max_pdf_pages) ? String(data.max_pdf_pages) : "غير محدد"],
-        ["حالة تحويل Office إلى PDF", data.office_conversion_available ? "متاح" : "غير مهيأ"]
+        ["تحويل Office إلى PDF", data.office_conversion_available ? "مهيأ؛ الاتصال الفعلي غير مؤكد" : "غير مهيأ"]
       ];
       fields.forEach(([label, value]) => {
         const row = el("div", undefined, "render-tools-row");
