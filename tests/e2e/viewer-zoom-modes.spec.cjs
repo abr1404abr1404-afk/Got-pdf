@@ -14,6 +14,10 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await page.locator("#hybrid-tab-view").click();
     await page.locator("#file").setInputFiles(path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"));
     await page.locator("#main .card").first().waitFor({ state: "visible", timeout: 90000 });
+    await page.waitForFunction(() => {
+      const dock = document.querySelector(".pdf-viewer-dock");
+      return Boolean(window.AlfalqiViewer && dock?.classList.contains("has-document"));
+    }, { timeout: 90000 });
 
     const mode = page.locator(".pdf-viewer-dock .dock-fit");
     await mode.waitFor({ state: "visible" });
