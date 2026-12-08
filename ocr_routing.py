@@ -132,3 +132,25 @@ def choose_available_engines(
         "ensemble": len(selected) > 1,
         "selection_basis": "availability_and_page_profile",
     }
+
+
+def should_route_nuqta(
+    language: str,
+    configured: bool,
+    all_pages: bool,
+    has_primary_text: bool,
+    primary_confidence: float,
+    difficult_layout: bool = False,
+) -> bool:
+    """Use the Arabic specialist only when configured and recovery is warranted."""
+    value = str(language or "ara").strip().lower()
+    is_arabic = value in {"ar", "ara", "arabic"} or "ara" in value
+    if not configured or not is_arabic:
+        return False
+    if all_pages:
+        return True
+    try:
+        confidence = float(primary_confidence)
+    except (TypeError, ValueError, OverflowError):
+        confidence = 0.0
+    return bool(not has_primary_text or confidence < 72.0 or difficult_layout)
