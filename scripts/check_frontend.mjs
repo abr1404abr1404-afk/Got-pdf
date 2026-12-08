@@ -390,6 +390,7 @@ const nativeEditorPath = path.join(root, "edit-pdf-text.html");
 try {
   const nativeEditor = fs.readFileSync(nativeEditorPath, "utf8");
   const editorAssets = [
+    "pdf-editor-engine.js",
     "vendor/bentopdf-editcore/editcore/app.js",
     "vendor/bentopdf-editcore/editcore/core.js",
     "vendor/bentopdf-editcore/editcore/engine-loader.js",
@@ -398,14 +399,21 @@ try {
   for (const asset of editorAssets) {
     if (!fs.existsSync(path.join(root, asset))) failures.push("Native PDF editor asset is missing: " + asset);
   }
+  const engineBoundary = fs.readFileSync(path.join(root, "pdf-editor-engine.js"), "utf8");
   for (const feature of [
     'id="pdf-source"', 'id="text-editor-app"', 'id="save"',
-    'import { openFile, engineReady, setOnSaved } from "./vendor/bentopdf-editcore/editcore/app.js";',
-    'await engineReady', 'await openFile(file, null, knownBytes)', '/commit-client',
-    'workflow-consent', 'يحرر PDFium النصوص الأصلية محلياً',
-    'دعم العربية وRTL قيد التحقق'
+    'import { openFile, engineReady, setOnSaved } from "./pdf-editor-engine.js";',
+    'await engineReady', 'await openFile(file)', 'editor-local-status',
+    'لا يتم رفع المستند', 'محرك التحرير ومصادره',
+    'دعم العربية واتجاه RTL'
   ]) {
     if (!nativeEditor.includes(feature)) failures.push("Native PDF text editor entry is incomplete: " + feature);
+  }
+  if (!engineBoundary.includes('from "./vendor/bentopdf-editcore/editcore/app.js"')) {
+    failures.push("The Alfalqi editor engine boundary must expose the current isolated engine implementation.");
+  }
+  if (/workflow-consent|openWorkflowSession|syncWorkflowExport|\/commit-client/.test(nativeEditor)) {
+    failures.push("The standalone native editor must not upload PDFs or create backend workflow sessions.");
   }
   if (!html.includes('id="openNativePdfEditor"') || !html.includes('href="./edit-pdf-text.html"')) {
     failures.push("The main toolbar must link to the real native PDF text editor.");
