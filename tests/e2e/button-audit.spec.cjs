@@ -129,7 +129,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
       await check();
       interactions.push({ id, description, status: "passed" });
     };
-    await page.locator("#hybrid-tab-pages").click();
+    await page.locator("#hybrid-tab-view").click();
     await clickAndCheck("thumbs", async () => {
       await page.locator("#thumbsPanel").waitFor({ state: "visible" });
     }, "open page thumbnails");
