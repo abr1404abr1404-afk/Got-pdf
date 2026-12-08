@@ -14,9 +14,10 @@
 
 | المصدر | الميزة الاختيارية | ما يلزم قبل النقل أو التفعيل |
 |---|---|---|
-| PR #34 / `feature/assistant-basic-and-pro` | وضع مفتاح API شخصي اختياري، حصص يومية ذرّية للمساعد، migrations Supabase | مراجعة backend وواجهة الموافقة وعدم تخزين المفتاح، اختبارات وحدات وتكامل على مشروع Supabase تجريبي منفصل؛ لا تطبيق migration على الإنتاج |
+| PR #34 / `feature/assistant-basic-and-pro` | مفتاح AI شخصي لكل طلب + حصص يومية للمساعد الممول من المنصة | أضيف backend وواجهة header-only لا تحفظ المفتاح، واختبارات وmigration؛ الحصص اليومية معطلة افتراضيًا (`ASSISTANT_DAILY_BUDGET_ENABLED=false`) حتى نجاح اختبار Supabase تجريبي؛ لا تطبيق migration أو إعداد secrets على الإنتاج |
 | PR #34 / `feature/assistant-basic-and-pro` | Nuqta OCR worker العربي | أضيف worker منفصل ومتطلبات واختبارات وتوجيه عربي اختياري؛ لا يعمل إلا عند إعداد `NUQTA_OCR_URL` ومفتاحه. لم يُنشر ولم يُفعّل في Render، ويحتاج benchmark حقيقي قبل أي توسيع |
 | `feature/advanced-arabic-engines` | محركات OCR عربية إضافية وتوجيه/دمج النتائج | الأساس الحالي موجود؛ نقل التغييرات الفريدة فقط بعد benchmark مستقل وعدم تدهور القراءة المختلطة ara+eng |
+| PR #34 / `tools/exactdoc_candidate_benchmark.py` | محول ExactDoc التجريبي من PDF إلى DOCX | أضيف كأداة benchmark فقط مع اختبارات CER؛ لا يدخل مسار التحويل الإنتاجي، ويُرفض افتراضيًا لملفات RTL/المسح حتى اجتياز قياس مستقل |
 | `feature/bentopdf-editor-engine-plan` | تجارب محركات تحرير PDF إضافية | لا استبدال EditCore/PDFium؛ أي محرك تجريبي يجب أن ينجح في save/reopen/search وRTL والتوافق والترخيص |
 | `improve/request-body-guard` | حماية streaming لطلبات الرفع | مقارنة الحارس الفريد مع `request_limits.py` واختبارات الرفع المتدرج قبل النقل |
 | `feat/office-conversion-gotenberg` | تحويل DOCX/XLSX/PPTX عبر خدمة خارجية | اختبار endpoint الفعلي، حدود الحجم والمهلة، سلامة الملفات، ورسائل الفشل دون إضافة اعتماد Render غير مطلوب |
