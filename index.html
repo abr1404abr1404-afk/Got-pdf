@@ -4094,8 +4094,21 @@ async function adoptPdfWorkflowPdfBytes(bytes){
   for(const page of pages)if(page.d===documentIndex){
     const sourcePage=await pdf.getPage(page.i);
     page.nat=sourcePage.rotate||0;
+    page.rot=0;
+    // The committed PDF now contains these objects; clear their transient
+    // browser representations to prevent duplicate rendering/export.
+    page.ov=[];
+    page.img=[];
+    page.an=[];
   }
+  // A committed revision becomes the new undo baseline. Subsequent undo/redo
+  // must travel through the shared byte-level journal, not stale local overlays.
+  HU.length=0;
+  HR.length=0;
+  hLast=null;
+  hP=null;
   render();
+  updUR();
 }
 async function commitPdfBytesToWorkflow(base,bytes,operation,fileName){
   const documentIndex=pdfWorkflowDocumentIndex();
