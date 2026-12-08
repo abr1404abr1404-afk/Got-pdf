@@ -110,6 +110,14 @@ class OcrQualityAssessmentTests(unittest.TestCase):
         }))
         self.assertFalse(has_weak_retry_spatial_corroboration(None))
 
+
+    def test_retry_fusion_guard_ignores_malformed_diagnostics(self):
+        self.assertFalse(has_weak_retry_spatial_corroboration({
+            "input_lines": "unknown",
+            "output_regions": None,
+            "conflicting_regions": [],
+        }))
+
     def test_corrupt_unicode_characters_are_flagged_without_penalizing_valid_arabic(self):
         clean = assess_ocr_quality([{
             "text": "هذا نص عربي سليم للاختبار والتأكد من القراءة",
