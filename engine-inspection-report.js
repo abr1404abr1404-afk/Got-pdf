@@ -91,7 +91,9 @@
     // Never let inconsistent server counts produce a misleading percentage
     // above 100%. Preserve the raw count and flag the discrepancy for audit.
     const matched = Math.min(reportedMatched, browserCount);
-    const matchPercent = browserCount > 0
+    const localOnly = metadata.analysis_mode === "local_only" ||
+      metadata.analysis_mode === "local_only_upload_declined";
+    const matchPercent = !localOnly && browserCount > 0
       ? Math.round((matched / browserCount) * 1000) / 10
       : null;
 
