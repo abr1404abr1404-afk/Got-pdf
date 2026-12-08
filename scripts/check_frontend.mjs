@@ -41,7 +41,7 @@ try {
   }
   if (!html.includes('src="./paddleocr-browser.js"')) failures.push("Browser PaddleOCR adapter is not loaded.");
   if (!html.includes('type="importmap"') || !html.includes("onnxruntime-web@1.29.0") || !html.includes("ppu-ocv@4.0.1")) failures.push("Browser PaddleOCR import map is incomplete.");
-  for (const feature of ['id="oce"', 'aria-label="محرك OCR"', 'value="tesseract"', 'value="paddle"', 'PaddleOCR المحلي (تجريبي)']) {
+  for (const feature of ['id="oce"', 'aria-label="محرك OCR"', 'value="auto"', 'value="tesseract"', 'value="paddle"', 'PaddleOCR المحلي (تجريبي)']) {
     if (!html.includes(feature)) failures.push("Optional OCR engine selector is missing: " + feature);
   }
   if (!html.includes('requestedEngine==="paddle"') || !html.includes('window.__ALFALQI_LAST_OCR_ENGINE_ERROR')) failures.push("PaddleOCR opt-in/fallback handling is incomplete.");
