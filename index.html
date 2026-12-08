@@ -5588,22 +5588,16 @@ if(engineInspectButton){
           if(localPages.some(page=>Number(page.counts.image)>0))reasons.push("صور أو صفحات ممسوحة تحتاج فحص OCR");
           if(localPages.some(page=>Number(page.counts.text)===0))reasons.push("صفحات لا تحتوي طبقة نصية قابلة للاستخراج");
           if(localPages.some(page=>!page.localAnalysisAvailable))reasons.push("فحص محلي غير مكتمل لعناصر الصفحة");
-          const approved=confirm(
-            "اكتشف الفلقي أن الملف يحتاج إلى تحليل خادمي إضافي عبر Render ("+reasons.join("، ")+").\n\nسيُرسل الملف المحدد إلى خادم الفلقي لفحصه، وقد تُستخدم محركات OCR عند الحاجة. لن تُطبّق أي تعديلات على الأصل الآن. هل تسمح برفع هذا الملف لهذه العملية؟"
-          );
-          if(!approved){
-            result={...browserSnapshot,pages:localPages,metadata:{...browserSnapshot.metadata,reconciliation:{matched_text_objects:0,unmatched_secondary_objects:browserTextObjects},analysis_mode:"local_only_upload_declined"}};
-          }else{
-            const form=new FormData();
-            form.append("file",new Blob([doc.bytes],{type:"application/pdf"}),doc.name||"document.pdf");
-            form.append("browser_snapshot",JSON.stringify(browserSnapshot));
-            const response=await fetch(base+"/api/pdf/document/reconcile",{method:"POST",body:form});
-            const payload=await response.json().catch(()=>({}));
-            if(!response.ok)throw new Error(payload.detail||("تعذّر تحليل "+(doc.name||"PDF")+" ("+response.status+")."));
-            result=payload;
-            renderUsed=true;
-            result.metadata={...(result.metadata||{}),analysis_mode:"render_reconciliation"};
-          }
+          toast("يحتاج هذا الملف إلى Render بسبب: "+reasons.join("، ")+" — جارٍ إرسال نسخة التحليل إلى خادم الفلقي.");
+          const form=new FormData();
+          form.append("file",new Blob([doc.bytes],{type:"application/pdf"}),doc.name||"document.pdf");
+          form.append("browser_snapshot",JSON.stringify(browserSnapshot));
+          const response=await fetch(base+"/api/pdf/document/reconcile",{method:"POST",body:form});
+          const payload=await response.json().catch(()=>({}));
+          if(!response.ok)throw new Error(payload.detail||("تعذّر تحليل "+(doc.name||"PDF")+" ("+response.status+")."));
+          result=payload;
+          renderUsed=true;
+          result.metadata={...(result.metadata||{}),analysis_mode:"render_reconciliation"};
         }else{
           result={...browserSnapshot,pages:localPages,metadata:{...browserSnapshot.metadata,reconciliation:{matched_text_objects:0,unmatched_secondary_objects:browserTextObjects},analysis_mode:"local_only"}};
         }
