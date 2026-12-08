@@ -362,6 +362,48 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Overlay export committed", result[0].get_text())
             self.assertNotIn("Form values committed", result[0].get_text())
 
+    async def test_browser_overlay_export_can_delete_pages_and_shared_undo_restores_them(self):
+        source_doc = pymupdf.open()
+        source_doc.new_page(width=320, height=420).insert_text((25, 55), "Keep first page")
+        source_doc.new_page(width=320, height=420).insert_text((25, 55), "Delete second page")
+        source = source_doc.tobytes()
+        source_doc.close()
+
+        output_doc = pymupdf.open()
+        output_doc.new_page(width=320, height=420).insert_text((25, 55), "Keep first page")
+        output = output_doc.tobytes()
+        output_doc.close()
+
+        opened = await self.client.post(
+            "/api/pdf/workflow/session/open",
+            files={"file": ("two-pages.pdf", source, "application/pdf")},
+        )
+        self.assertEqual(opened.status_code, 200, opened.text[:300])
+        session_id = opened.json()["session_id"]
+
+        committed = await self.client.post(
+            f"/api/pdf/workflow/session/{session_id}/commit-client",
+            data={
+                "expected_revision": "0",
+                "operation": "browser_overlay_export",
+            },
+            files={"file": ("one-page.pdf", output, "application/pdf")},
+        )
+        self.assertEqual(committed.status_code, 200, committed.text[:300])
+        self.assertEqual(committed.json()["revision"], 1)
+        with pymupdf.open(stream=committed.content, filetype="pdf") as result:
+            self.assertEqual(result.page_count, 1)
+            self.assertIn("Keep first page", result[0].get_text())
+
+        undone = await self.client.post(
+            f"/api/pdf/workflow/session/{session_id}/undo",
+            data={"expected_revision": "1"},
+        )
+        self.assertEqual(undone.status_code, 200, undone.text[:300])
+        with pymupdf.open(stream=undone.content, filetype="pdf") as restored:
+            self.assertEqual(restored.page_count, 2)
+            self.assertIn("Delete second page", restored[1].get_text())
+
     async def test_stale_revision_and_empty_undo_are_rejected(self):
         opened = await self.open_session()
         session_id = opened["session_id"]
