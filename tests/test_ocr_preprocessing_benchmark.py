@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from tools.ocr_preprocessing_benchmark import (build_variants, extract_surya_lines, summarize, recommend_category_winners, _line_confidence)
+from tools.ocr_preprocessing_benchmark import (build_variants, extract_surya_lines, extract_nuqta_text, extract_nuqta_lines, summarize, recommend_category_winners, _line_confidence)
 
 
 class FakeOCR:
@@ -61,6 +61,21 @@ class OCRPreprocessingBenchmarkTests(unittest.TestCase):
         self.assertEqual(rows[0]["bbox"], [10, 20, 90, 40])
         self.assertEqual(rows[0]["engine"], "surya")
         self.assertEqual(rows[1]["bbox"], [1, 2, 9, 8])
+
+    def test_nuqta_full_page_text_is_read_from_dict_or_object(self):
+        self.assertEqual(extract_nuqta_text({"text": "نص عربي"}), "نص عربي")
+        self.assertEqual(extract_nuqta_text({"text": ""}), "")
+
+    def test_nuqta_line_geometry_is_normalized_without_fake_confidence(self):
+        rows = extract_nuqta_lines({"pages": [{"lines": [
+            {"text": "سطر عربي", "bbox": [10.2, 20.4, 90.8, 40.6]},
+            {"text": "invalid", "bbox": [20, 20, 10, 40]},
+            {"text": "missing box"},
+        ]}]})
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["bbox"], [10, 20, 91, 41])
+        self.assertFalse(rows[0]["confidence_available"])
+        self.assertNotIn("confidence", rows[0])
 
     def test_summary_reports_paired_metrics(self):
         rows = [
