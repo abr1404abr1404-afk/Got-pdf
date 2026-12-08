@@ -22,7 +22,7 @@ const hybridToolbarPath = path.join(root, "experience-toolbar.js");
 try {
   const hybridToolbar = fs.readFileSync(hybridToolbarPath, "utf8");
   new vm.Script(hybridToolbar, { filename: "experience-toolbar.js" });
-  for (const feature of ['hybrid-tabs', 'hybrid-panel-', 'aria-selected', 'ArrowLeft', 'ArrowRight', '"ملف"', '"تحرير"', '"الصفحات"', '"OCR والذكاء"', '"العرض"', '"المزيد"']) {
+  for (const feature of ['hybrid-tabs', 'hybrid-panel-', 'aria-selected', 'ArrowLeft', 'ArrowRight', 'Alt+Shift+', '"ملف"', '"تحرير"', '"عرض"', '"الصفحات"', '"التعليقات"', '"تحويل وتصدير"', '"أدوات ذكية"']) {
     if (!hybridToolbar.includes(feature)) failures.push("Hybrid toolbar navigation is missing: " + feature);
   }
   if (!html.includes('src="./experience-toolbar.js"')) failures.push("Hybrid toolbar script is not loaded by the application.");
@@ -30,6 +30,39 @@ try {
   failures.push("Hybrid toolbar script is missing or invalid: " + error.message);
 }
 
+
+// Validate the optional browser-local PaddleOCR adapter without enabling it by default.
+const paddleOcrPath = path.join(root, "paddleocr-browser.js");
+try {
+  const paddleOcr = fs.readFileSync(paddleOcrPath, "utf8");
+  new vm.Script(paddleOcr, { filename: "paddleocr-browser.js" });
+  for (const feature of ["ppu-paddle-ocr@6.7.1/web/index.js", "V5_ARABIC_MOBILE_MODEL", "V5_EN_MOBILE_MODEL", "V6_TINY_MODEL", "window.GotPdfPaddleOCR"]) {
+    if (!paddleOcr.includes(feature)) failures.push("Browser PaddleOCR adapter is missing: " + feature);
+  }
+  if (!html.includes('src="./paddleocr-browser.js"')) failures.push("Browser PaddleOCR adapter is not loaded.");
+  if (!html.includes('type="importmap"') || !html.includes("onnxruntime-web@1.29.0") || !html.includes("ppu-ocv@4.0.1")) failures.push("Browser PaddleOCR import map is incomplete.");
+  for (const feature of ['id="oce"', 'aria-label="محرك OCR"', 'value="auto"', 'value="tesseract"', 'value="paddle"', 'PaddleOCR المحلي (تجريبي)']) {
+    if (!html.includes(feature)) failures.push("Optional OCR engine selector is missing: " + feature);
+  }
+  if (!html.includes('requestedEngine==="paddle"') || !html.includes('window.__ALFALQI_LAST_OCR_ENGINE_ERROR')) failures.push("PaddleOCR opt-in/fallback handling is incomplete.");
+} catch (error) {
+  failures.push("Browser PaddleOCR adapter is missing or invalid: " + error.message);
+}
+
+// Validate viewer navigation and thumbnail reordering contracts.
+try {
+  const viewerPath = path.join(root, "viewer-upgrade.js");
+  const viewerScript = fs.readFileSync(viewerPath, "utf8");
+  new vm.Script(viewerScript, { filename: "viewer-upgrade.js" });
+  for (const feature of ["dock-fit", "dock-custom", "fitMode", "customZoom", "AlfalqiViewer"]) {
+    if (!viewerScript.includes(feature)) failures.push("Viewer navigation is missing: " + feature);
+  }
+  for (const feature of ["window.AlfalqiViewer", "fitPage", "setViewerZoom", "getZoomPercent", "thumb-reorder", "dragstart", "dataset.pageKey"]) {
+    if (!html.includes(feature)) failures.push("Viewer fit/thumbnail reorder support is missing: " + feature);
+  }
+} catch (error) {
+  failures.push("Viewer navigation script is missing or invalid: " + error.message);
+}
 
 // Confirm that local scripts and stylesheets referenced by the deployed entry point exist.
 const resourcePattern = /<(script|link)\b([^>]*?)>/gi;
@@ -55,6 +88,10 @@ const scriptPattern = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 for (const match of html.matchAll(scriptPattern)) {
   const code = match[2].trim();
   if (!code) continue;
+  if (/\btype\s*=\s*["']importmap["']/i.test(match[1])) {
+    try { JSON.parse(code); } catch (error) { failures.push("Invalid browser import map: " + error.message); }
+    continue;
+  }
   inlineScripts += 1;
   try {
     new vm.Script(code, { filename: "index.html:inline-script-" + inlineScripts });
@@ -63,7 +100,7 @@ for (const match of html.matchAll(scriptPattern)) {
   }
 }
 
-for (const feature of ['id="inspectEngines"', 'id="viewEngineReport"', 'AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib)', 'AlFaqiEngineInspectionReport.summarizeInspection', '/api/pdf/document/reconcile', 'doc.engineInspection=result', 'showEngineInspectionReport(engineInspectionReports())', 'downloadEngineInspectionReport(currentEngineInspectionReports)', 'تنزيل التقرير JSON', 'يتطلب فحص المحركات إرسال نسخة من ملفات PDF المحددة إلى خادم الفلقي']) {
+for (const feature of ['id="inspectEngines"', 'id="openNativePdfEditor"', 'id="openOverlayPreview"', 'href="./pdf-overlay-editor.html"', 'id="viewEngineReport"', 'AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib)', 'AlFaqiEngineInspectionReport.summarizeInspection', '/api/pdf/document/reconcile', 'doc.engineInspection=result', 'showEngineInspectionReport(engineInspectionReports())', 'downloadEngineInspectionReport(currentEngineInspectionReports)', 'تنزيل التقرير JSON', 'يتطلب فحص المحركات إرسال نسخة من ملفات PDF المحددة إلى خادم الفلقي']) {
   if (!html.includes(feature)) failures.push("Explicit cross-engine PDF inspection action is missing or incomplete: " + feature);
 }
 
@@ -107,11 +144,11 @@ for (const feature of ['id="pdfSearchBtn"', 'id="pdfSearchInput"', 'runPdfSearch
   if (!html.includes(feature)) failures.push("Local PDF text search is missing: " + feature);
 }
 
-for (const feature of ['id="secureRedactPdf"', '/api/pdf/redact', 'regions', 'تطبيق الحجب النهائي', 'لن يتغير الملف الأصلي']) {
+for (const feature of ['id="secureRedactPdf"', '/api/pdf/workflow/session/', '/redact', 'regions', 'تطبيق الحجب النهائي', 'لن يتغير الملف الأصلي']) {
   if (!html.includes(feature)) failures.push("Permanent PDF redaction UI is missing: " + feature);
 }
 
-for (const feature of ["ocrReviewSaveCurrent()", "v:2", "ocr:Array.isArray(p.ocr)", "tables:Array.isArray(p.tables)", "searchablePdf", "/api/pdf/searchable", "ocr_data", "سيتم إرسال نسخة PDF الحالية"]) {
+for (const feature of ["ocrReviewSaveCurrent()", "v:2", "ocr:Array.isArray(p.ocr)", "tables:Array.isArray(p.tables)", "searchablePdf", "/api/pdf/workflow/session/", "/searchable", "ocr_data", "editAssistStyleNotice", "مرشح كتابة يدوية", "مرشح خط زخرفي", "سيتم إرسال نسخة PDF الحالية"]) {
   if (!html.includes(feature)) failures.push("OCR project persistence is missing: " + feature);
 }
 
@@ -236,7 +273,7 @@ for (const feature of ["previewOcrCleanup", "image/text-cleanup/preview", "clean
   if (!html.includes(feature)) failures.push("OCR cleanup preview/apply/undo workflow is incomplete: " + feature);
 }
 
-for (const feature of ["pdfToDocxLayout", "pdfImageAnalyze", "pdfImageManager", "/api/pdf/unlock", "/api/convert/pdf-to-docx", "/api/pdf/images/list", "/api/pdf/images/edit", "openedPdfBytes"]) {
+for (const feature of ["pdfToDocxLayout", "pdfImageAnalyze", "pdfImageManager", "/api/pdf/unlock", "/api/convert/pdf-to-docx", "/api/pdf/images/list", "/api/pdf/workflow/session/", "/images", "openedPdfBytes"]) {
   if (!html.includes(feature)) failures.push("PDF password, layout conversion, or image editing UI is missing: " + feature);
 }
 
@@ -348,10 +385,104 @@ if (dockStart < 0 || dockEnd < 0) {
     }
   }
 }
+// Keep the real PDFium/EditCore text editor reachable from the main UI.
+const nativeEditorPath = path.join(root, "edit-pdf-text.html");
+try {
+  const nativeEditor = fs.readFileSync(nativeEditorPath, "utf8");
+  const editorAssets = [
+    "vendor/bentopdf-editcore/editcore/app.js",
+    "vendor/bentopdf-editcore/editcore/core.js",
+    "vendor/bentopdf-editcore/editcore/engine-loader.js",
+    "vendor/bentopdf-editcore/editcore/edit-pdf-text.css"
+  ];
+  for (const asset of editorAssets) {
+    if (!fs.existsSync(path.join(root, asset))) failures.push("Native PDF editor asset is missing: " + asset);
+  }
+  for (const feature of [
+    'id="pdf-source"', 'id="text-editor-app"', 'id="save"',
+    'import { openFile, engineReady, setOnSaved } from "./vendor/bentopdf-editcore/editcore/app.js";',
+    'await engineReady', 'await openFile(file, null, knownBytes)', '/commit-client',
+    'workflow-consent', 'يحرر PDFium النصوص الأصلية محلياً',
+    'دعم العربية وRTL قيد التحقق'
+  ]) {
+    if (!nativeEditor.includes(feature)) failures.push("Native PDF text editor entry is incomplete: " + feature);
+  }
+  if (!html.includes('id="openNativePdfEditor"') || !html.includes('href="./edit-pdf-text.html"')) {
+    failures.push("The main toolbar must link to the real native PDF text editor.");
+  }
+} catch (error) {
+  failures.push("Native PDF text editor entry is missing or invalid: " + error.stack);
+}
+
+// Validate the standalone Alfalqi overlay-preview page without executing browser code.
+const overlayPagePath = path.join(root, "pdf-overlay-editor.html");
+try {
+  const overlayPage = fs.readFileSync(overlayPagePath, "utf8");
+  const overlayScriptPattern = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+  let overlayInlineScripts = 0;
+  for (const match of overlayPage.matchAll(overlayScriptPattern)) {
+    if (!match[2].trim()) continue;
+    overlayInlineScripts += 1;
+    new vm.Script(match[2], { filename: "pdf-overlay-editor.html:inline-script-" + overlayInlineScripts });
+  }
+  for (const feature of [
+    'id="upload-consent"', 'if (!$("upload-consent").checked)',
+    '/api/pdf/document/inspect', '/api/pdf/document/overlay-preview',
+    'origin: "alfalqi_user"', 'writes_pdf_bytes !== false',
+    'imported_objects_included !== false', 'selectedFile.size > 10 * 1024 * 1024', 'pdfDocument.numPages > 5', 'النصوص الأصلية المستوردة للقراءة فقط',
+    'لم يتغير PDF ولم يُنشأ ملف محفوظ'
+  ]) {
+    if (!overlayPage.includes(feature)) failures.push("Overlay preview safety/integration contract is missing: " + feature);
+  }
+  if (/vendor\/bentopdf-editcore|editcore\/app\.js|pdf\/(?:save|export)/i.test(overlayPage)) {
+    failures.push("Overlay preview page must not load EditCore or expose a PDF writer.");
+  }
+  const overlayResourcePattern = /<(script|link)\b([^>]*?)>/gi;
+  for (const match of overlayPage.matchAll(overlayResourcePattern)) {
+    const tag = match[1].toLowerCase();
+    const attrs = match[2];
+    const rel = (attrs.match(/\brel\s*=\s*["']([^"']+)["']/i) || [])[1] || "";
+    const attr = tag === "script" ? "src" :
+      rel.toLowerCase().split(/\s+/).includes("stylesheet") ? "href" : null;
+    if (!attr) continue;
+    const value = (attrs.match(new RegExp("\\b" + attr + "\\s*=\\s*[\"']([^\"']+)[\"']", "i")) || [])[1];
+    if (!value || /^(https?:)?\/\//i.test(value) || value.startsWith("data:")) continue;
+    const localPath = path.resolve(root, decodeURIComponent(value.split(/[?#]/, 1)[0]));
+    if (!localPath.startsWith(root + path.sep) || !fs.existsSync(localPath)) {
+      failures.push("Overlay preview page references a missing or blocked local resource: " + value);
+    }
+  }
+} catch (error) {
+  failures.push("Overlay preview page is missing or invalid: " + error.stack);
+}
+
 if (failures.length) {
   console.error("Frontend checks failed:");
   for (const failure of failures) console.error("- " + failure);
   process.exit(1);
+}
+
+for (const feature of [
+  "var pdfObjectWorkflow=null;",
+  "async function commitPdfBytesToWorkflow(base,bytes,operation,fileName,adoptOutput=true)",
+  'commitPdfBytesToWorkflow(base,bytes,"browser_overlay_export",safeName()+".pdf",false)',
+  "page.ov=[];", "page.img=[];", "page.an=[];",
+  "HU.length=0;", "HR.length=0;",
+  "applyPdfWorkflowHistory(action)",
+  "workflow_session=",
+  "function hasPendingBrowserOverlayChanges",
+  "assertBrowserOverlayCheckpoint()",
+  "assertBrowserOverlayCheckpoint(true)",
+  "hasPendingBrowserOverlayChanges(false,idx)",
+  "اضغط «حفظ» أولًا",
+  "documentPages.length!==pdf.numPages",
+  "pages=Array.from({length:pdf.numPages}",
+  "if(files&&files.length&&pdfObjectWorkflow)",
+  "جلسة الملف المشتركة النشطة مرتبطة بملف واحد",
+  "const unresolved=ocrPages.filter",
+  "أبقينا صورها كما هي دون اختلاق نص"
+]) {
+  if (!html.includes(feature)) failures.push("Shared PDF workflow integration is incomplete: " + feature);
 }
 
 console.log("Frontend checks passed: " + inlineScripts + " inline scripts parsed; local assets resolved.");

@@ -1,5 +1,3 @@
-import { ENGINE_BUILD as UPSTREAM_BUILD } from "./engine-version.js";
-
 const ENGINE_BASE =
   "https://cdn.jsdelivr.net/gh/alam00000/bentopdf-pdfium-viewer@3f6b6114b166760de18923d9e737932a5c0adbcb/packages/pdfium/src/vendor/";
 

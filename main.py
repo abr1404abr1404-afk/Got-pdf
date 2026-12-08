@@ -38,7 +38,7 @@ from pdf_compare import compare_pdf_bytes
 from searchable_pdf import add_searchable_text_layer
 from redaction import redact_pdf_bytes
 from document_export import create_docx, create_xlsx
-from pdf_security import unlock_pdf_bytes
+from pdf_security import protect_pdf_bytes, unlock_pdf_bytes
 from pdf_to_docx import convert_pdf_to_docx, analyze_pdf_docx_quality, create_ocr_docx, extract_pdf_image_regions, extract_pdf_vector_artwork, count_pdf_image_placements, count_pdf_image_resources
 from pdf_image_tools import list_pdf_images, edit_pdf_images, inspect_pdf_objects, edit_pdf_vector_objects, delete_isolated_pdf_text, replace_isolated_latin_pdf_text, replace_isolated_arabic_pdf_text, recolor_isolated_pdf_vector, scale_isolated_pdf_vector, restyle_isolated_pdf_vector, move_isolated_pdf_vector
 from request_limits import SlidingWindowRateLimiter, validate_pixel_dimensions, RequestBodyLimitMiddleware
@@ -48,8 +48,11 @@ from document_layout import analyze_layout, attach_table_regions
 from text_style import analyze_text_style
 from image_cleanup import preview_text_removal
 from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
-from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, should_try_paddle_fallback
-from ocr_quality import assess_ocr_quality, should_retry_ocr_quality
+from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, should_try_paddle_fallback, should_route_nuqta
+from ocr_quality import (
+    assess_ocr_quality, has_weak_retry_spatial_corroboration,
+    should_retry_ocr_quality,
+)
 from ocr_engine_selection import select_ocr_candidate, engine_capability_report
 from optional_ocr_workers import run_optional_ocr_worker
 from ocr_region_fusion import fuse_ocr_regions
@@ -60,6 +63,7 @@ from document_snapshot_codec import snapshot_from_browser_dict, MAX_BROWSER_SNAP
 from pdf_editor_session import PDFEditorSession
 from document_operations import OperationTransaction, MAX_TRANSACTION_PAYLOAD_BYTES
 from pdf_overlay_render_plan import build_overlay_render_plan
+from pdf_workflow_session import PDFWorkflowSessionStore, WorkflowRevisionConflict
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
@@ -97,7 +101,7 @@ OCR_QUEUE_WAIT_SECONDS = min(120, max(1, int(os.getenv("OCR_QUEUE_WAIT_SECONDS",
 CPU_QUEUE_WAIT_SECONDS = min(180, max(1, int(os.getenv("CPU_QUEUE_WAIT_SECONDS", "90"))))
 OCR_DENOISE = os.getenv("OCR_DENOISE", "false").strip().lower() in {"1", "true", "yes", "on"}
 TESSERACT_TIMEOUT_SECONDS = min(60, max(8, int(os.getenv("TESSERACT_TIMEOUT_SECONDS", "25"))))
-TESSERACT_RETRY_TIMEOUT_SECONDS = min(20, max(4, int(os.getenv("TESSERACT_RETRY_TIMEOUT_SECONDS", "12"))))
+TESSERACT_RETRY_TIMEOUT_SECONDS = min(20, max(4, int(os.getenv("TESSERACT_RETRY_TIMEOUT_SECONDS", "20"))))
 TESSERACT_RETRY_MAX_EDGE = min(1200, max(700, int(os.getenv("TESSERACT_RETRY_MAX_EDGE", "800"))))
 OCR_MAX_IMAGE_EDGE = min(2400, max(900, int(os.getenv("OCR_MAX_IMAGE_EDGE", "1400"))))
 PDF_NATIVE_TEXT_MIN_CHARS = max(10, int(os.getenv("PDF_NATIVE_TEXT_MIN_CHARS", "30")))
@@ -110,6 +114,9 @@ EASYOCR_OCR_URL = os.getenv("EASYOCR_OCR_URL", "").strip().rstrip("/")
 EASYOCR_OCR_API_KEY = os.getenv("EASYOCR_OCR_API_KEY", "").strip()
 MUHARAF_OCR_URL = os.getenv("MUHARAF_OCR_URL", "").strip().rstrip("/")
 MUHARAF_OCR_API_KEY = os.getenv("MUHARAF_OCR_API_KEY", "").strip()
+NUQTA_OCR_URL = os.getenv("NUQTA_OCR_URL", "").strip().rstrip("/")
+NUQTA_OCR_API_KEY = os.getenv("NUQTA_OCR_API_KEY", "").strip()
+NUQTA_OCR_ALL_PAGES = os.getenv("NUQTA_OCR_ALL_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
 OPTIONAL_OCR_WORKER_TIMEOUT = min(90, max(8, int(os.getenv("OPTIONAL_OCR_WORKER_TIMEOUT", "45"))))
 OPTIONAL_OCR_ALL_PAGES = os.getenv("OPTIONAL_OCR_ALL_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
 PADDLE_OCR_OPT_IN = os.getenv("ENABLE_PADDLE_OCR", "false").strip().lower() in {"1", "true", "yes", "on"}
@@ -122,6 +129,7 @@ OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4.1-mini").strip()
 OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "").strip()
+ASSISTANT_DAILY_BUDGET_ENABLED = os.getenv("ASSISTANT_DAILY_BUDGET_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
 GOTENBERG_URL = os.getenv("GOTENBERG_URL", "").strip().rstrip("/")
 PADDLEOCR_VL_URL = os.getenv("PADDLEOCR_VL_URL", "").strip().rstrip("/")
 PADDLEOCR_VL_API_KEY = os.getenv("PADDLEOCR_VL_API_KEY", "").strip()
@@ -179,6 +187,12 @@ app.add_middleware(
         "X-Conversion-Output-Images",
         "X-Conversion-Output-Tables",
         "X-Conversion-Output-Paragraphs",
+        "X-Edit-Assist-Report",
+        "X-Edit-Assist-Status",
+        "X-Workflow-Session-Id",
+        "X-Workflow-Revision",
+        "X-Workflow-Source-SHA256",
+        "X-Workflow-Current-SHA256",
     ],
 )
 app.add_middleware(RequestBodyLimitMiddleware, max_body_bytes=MAX_REQUEST_BODY_MB * 1024 * 1024)
@@ -188,6 +202,7 @@ _paddle_instances: dict[str, Any] = {}
 _paddle_remote_retry_after = 0.0
 _paddle_remote_state_lock = threading.Lock()
 _request_limiter = SlidingWindowRateLimiter(max_keys=4096)
+_pdf_workflow_sessions = PDFWorkflowSessionStore()
 _ocr_semaphore = asyncio.Semaphore(OCR_CONCURRENCY)
 _cpu_semaphore = asyncio.Semaphore(1)
 _office_semaphore = asyncio.Semaphore(1)
@@ -232,6 +247,52 @@ async def _require_ai_user(request: Request) -> str:
         raise HTTPException(503, "تعذّر التحقق من جلسة الدخول حاليًا. حاول مجددًا.") from exc
     except (httpx.HTTPError, ValueError, TypeError) as exc:
         raise HTTPException(503, "خدمة التحقق من حساب الفلقي غير متاحة مؤقتًا.") from exc
+
+
+def _assistant_api_key(request: Request) -> tuple[str, str]:
+    """Accept a per-request key only in a header; never persist or log it."""
+    personal_key = str(request.headers.get("x-user-openai-key", "")).strip()
+    if len(personal_key) > 512 or any(char.isspace() for char in personal_key):
+        raise HTTPException(400, "مفتاح API الشخصي غير صالح.")
+    if personal_key:
+        return personal_key, "personal"
+    if OPENAI_API_KEY:
+        return OPENAI_API_KEY, "platform"
+    raise HTTPException(503, "المساعد غير مهيأ على الخادم. يمكن لمسؤول الخدمة إعداد المفتاح الأساسي أو استخدام مفتاح شخصي اختياري.")
+
+
+async def _guard_assistant_daily_budget(request: Request) -> None:
+    """Reserve a platform-funded daily call through the authenticated Supabase RPC."""
+    token = _extract_bearer_token(request.headers.get("authorization"))
+    if not SUPABASE_URL or not SUPABASE_ANON_KEY:
+        raise HTTPException(503, "حدود الاستخدام اليومية غير مهيأة؛ أُوقف الطلب لحماية ميزانية الخدمة.")
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=4.0)) as client:
+            response = await client.post(
+                SUPABASE_URL + "/rest/v1/rpc/consume_assistant_daily_budget",
+                headers={"apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer " + token, "Content-Type": "application/json"},
+                json={},
+            )
+        if response.status_code >= 400:
+            try:
+                error = response.json()
+            except ValueError:
+                error = {}
+            message = str(error.get("message", "")) if isinstance(error, dict) else ""
+            if "USER_LIMIT" in message:
+                raise HTTPException(429, "وصلت إلى الحد اليومي للمساعد الممول من الخدمة (10 طلبات).", headers={"Retry-After": "86400"})
+            if "GLOBAL_LIMIT" in message:
+                raise HTTPException(429, "وصل المساعد إلى الحد اليومي العام. ستُتاح الطلبات مجددًا غدًا.", headers={"Retry-After": "86400"})
+            if response.status_code in {401, 403}:
+                raise HTTPException(401, "انتهت جلسة الدخول أو تعذّر التحقق منها.")
+            raise HTTPException(503, "تعذّر التحقق من حصة المساعد اليومية؛ أُوقف الطلب لحماية ميزانية الخدمة.")
+    except HTTPException:
+        raise
+    except httpx.TimeoutException as exc:
+        raise HTTPException(503, "تأخر التحقق من حصة المساعد اليومية؛ أُوقف الطلب لحماية الميزانية.") from exc
+    except httpx.RequestError as exc:
+        raise HTTPException(503, "تعذّر الوصول إلى نظام حدود الاستخدام؛ أُوقف الطلب لحماية الميزانية.") from exc
+
 
 
 def _guard_expensive_request(
@@ -1146,10 +1207,14 @@ def _tesseract(image: np.ndarray, language: str, page_segmentation: int = 6, tim
         rows = []
         first_error = exc
 
+    # A timed-out full-resolution OCR process is a CPU saturation signal.
+    # Do not spend two more full-resolution passes on thresholded variants:
+    # skip directly to the bounded reduced-resolution retry below. This is
+    # especially important on low-memory/free CPU hosts serving real documents.
+    primary_timed_out = "timeout" in str(first_error).lower()
     # Binarization can erase Arabic dots and thin calligraphic strokes. Keep
-    # sparse/decorative and low-quality pages on the original grayscale path;
-    # dense printed pages retain the bounded Otsu/adaptive recovery below.
-    if preserve_strokes:
+    # sparse/decorative, low-quality, and timed-out pages on the original path.
+    if preserve_strokes or primary_timed_out:
         if rows:
             return rows, None
     else:
@@ -1438,13 +1503,30 @@ def _reading_order(rows: list[dict], _detect_columns: bool = True) -> list[dict]
         return rows
 
     if _detect_columns:
-        heights = sorted(max(1, r["bbox"][3] - r["bbox"][1]) for r in rows)
-        median_height = heights[len(heights) // 2]
-        merge_gap = max(20.0, median_height * 2.5)
-        intervals = sorted(
-            ((float(r["bbox"][0]), float(r["bbox"][2]), r) for r in rows),
-            key=lambda item: item[0],
+        # A page title or section heading can span the gutter and bridge both
+        # columns into one horizontal cluster. Exclude clearly wider rows while
+        # detecting the column bands, then reinsert them only when they are safely
+        # above or below the column content. Interstitial spanning headings remain
+        # on the conservative line-by-line path because their scope is ambiguous.
+        widths = sorted(
+            max(1.0, float(r["bbox"][2]) - float(r["bbox"][0]))
+            for r in rows
         )
+        median_width = widths[len(widths) // 2]
+        median_height = sorted(
+            max(1.0, float(r["bbox"][3]) - float(r["bbox"][1]))
+            for r in rows
+        )[len(rows) // 2]
+        merge_gap = max(20.0, median_height * 2.5)
+        spanning_candidates = []
+        intervals = []
+        for row in rows:
+            left, right = float(row["bbox"][0]), float(row["bbox"][2])
+            if right - left > median_width * 1.8:
+                spanning_candidates.append((left, right, row))
+            else:
+                intervals.append((left, right, row))
+        intervals.sort(key=lambda item: item[0])
         clusters: list[dict] = []
         for left, right, row in intervals:
             if not clusters or left - clusters[-1]["right"] > merge_gap:
@@ -1453,21 +1535,50 @@ def _reading_order(rows: list[dict], _detect_columns: bool = True) -> list[dict]
                 clusters[-1]["right"] = max(clusters[-1]["right"], right)
                 clusters[-1]["rows"].append(row)
         usable = [cluster for cluster in clusters if len(cluster["rows"]) >= 2]
-        if len(usable) >= 2 and sum(len(c["rows"]) for c in usable) == len(rows):
-            arabic = sum(
-                sum(unicodedata.bidirectional(ch) in {"R", "AL"} for ch in str(r.get("text", "")))
-                for r in rows
-            )
-            latin = sum(
-                sum(unicodedata.bidirectional(ch) == "L" and ch.isalpha() for ch in str(r.get("text", "")))
-                for r in rows
-            )
-            usable.sort(key=lambda c: c["left"], reverse=arabic > latin)
-            return [
-                item
-                for cluster in usable
-                for item in _reading_order(cluster["rows"], _detect_columns=False)
+        if (
+            len(usable) >= 2
+            and len(usable) == len(clusters)
+            and sum(len(c["rows"]) for c in usable) == len(intervals)
+        ):
+            leftmost = min(cluster["left"] for cluster in usable)
+            rightmost = max(cluster["right"] for cluster in usable)
+            spanning = [
+                item for item in spanning_candidates
+                if item[0] <= leftmost and item[1] >= rightmost
             ]
+            if len(spanning) == len(spanning_candidates):
+                column_rows = [row for cluster in usable for row in cluster["rows"]]
+                first_column_y = min(float(row["bbox"][1]) for row in column_rows)
+                last_column_y = max(float(row["bbox"][3]) for row in column_rows)
+                top_spanning = [
+                    item for item in spanning if float(item[2]["bbox"][3]) <= first_column_y
+                ]
+                bottom_spanning = [
+                    item for item in spanning if float(item[2]["bbox"][1]) >= last_column_y
+                ]
+                if len(top_spanning) + len(bottom_spanning) == len(spanning):
+                    arabic = sum(
+                        sum(unicodedata.bidirectional(ch) in {"R", "AL"} for ch in str(r.get("text", "")))
+                        for r in rows
+                    )
+                    latin = sum(
+                        sum(unicodedata.bidirectional(ch) == "L" and ch.isalpha() for ch in str(r.get("text", "")))
+                        for r in rows
+                    )
+                    usable.sort(key=lambda c: c["left"], reverse=arabic > latin)
+                    ordered = [
+                        item[2] for item in sorted(
+                            top_spanning, key=lambda item: float(item[2]["bbox"][1])
+                        )
+                    ]
+                    for cluster in usable:
+                        ordered.extend(_reading_order(cluster["rows"], _detect_columns=False))
+                    ordered.extend(
+                        item[2] for item in sorted(
+                            bottom_spanning, key=lambda item: float(item[2]["bbox"][1])
+                        )
+                    )
+                    return ordered
 
     ordered = sorted(rows, key=lambda r: (r["bbox"][1] + r["bbox"][3]) / 2)
     heights = sorted(max(1, r["bbox"][3] - r["bbox"][1]) for r in ordered)
@@ -1945,9 +2056,52 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
 
     optional_engine_rows: dict[str, list[dict]] = {}
     optional_engine_errors: dict[str, str | None] = {}
-    # Run specialist workers only for difficult page profiles; failures are isolated.
-    if mode in {"hybrid", "tesseract"} and (optional_route or muharaf_route):
+    # Nuqta is an Arabic specialist: call it only when configured and the primary
+    # result is absent/weak or the page profile warrants specialist recovery.
+    tess_confidences = []
+    for row in tess_rows:
+        for word in row.get("words", []):
+            try:
+                value = float(word.get("confidence"))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if math.isfinite(value):
+                tess_confidences.append(value)
+    if not tess_confidences:
+        for row in tess_rows:
+            try:
+                value = float(row.get("confidence"))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if math.isfinite(value):
+                tess_confidences.append(value)
+    tess_mean_confidence = (
+        sum(tess_confidences) / len(tess_confidences) if tess_confidences else 0.0
+    )
+    nuqta_route = should_route_nuqta(
+        language,
+        bool(globals().get("NUQTA_OCR_URL", "")) and bool(globals().get("NUQTA_OCR_API_KEY", "")),
+        bool(globals().get("NUQTA_OCR_ALL_PAGES", False)),
+        bool(tess_rows),
+        tess_mean_confidence,
+        difficult_layout=optional_route,
+    )
+    routing["nuqta_triggered"] = nuqta_route
+    routing["optional_engine_candidates"] = [
+        name for name, url in (
+            ("nuqta", globals().get("NUQTA_OCR_URL", "") if nuqta_route and globals().get("NUQTA_OCR_API_KEY", "") else ""),
+            ("surya", globals().get("SURYA_OCR_URL", "")),
+            ("easyocr", globals().get("EASYOCR_OCR_URL", "")),
+        ) if url
+    ]
+    # Run specialist workers only for difficult pages; each failure is isolated.
+    if mode in {"hybrid", "tesseract"} and (optional_route or muharaf_route or nuqta_route):
         specialist_workers = []
+        if nuqta_route:
+            specialist_workers.append((
+                "nuqta", globals().get("NUQTA_OCR_URL", ""),
+                globals().get("NUQTA_OCR_API_KEY", ""),
+            ))
         if optional_route:
             specialist_workers.extend([
                 ("surya", globals().get("SURYA_OCR_URL", ""), globals().get("SURYA_OCR_API_KEY", "")),
@@ -2059,7 +2213,17 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
                 retry_quality = assess_ocr_quality(
                     retry_merged, w, h, expected_arabic=expected_arabic
                 )
-                if retry_quality["score"] > quality_assessment["score"]:
+                weak_spatial_corroboration = (
+                    has_weak_retry_spatial_corroboration(retry_fusion_info)
+                    if len(retry_candidates) > 1 else False
+                )
+                if weak_spatial_corroboration:
+                    # A high heuristic score must not override a pathological
+                    # lack of spatial corroboration across OCR engines. Keep the
+                    # original multi-engine result and surface the retry for review.
+                    quality_retry["reason"] = "weak_cross_engine_spatial_corroboration"
+                    quality_retry["review_recommended"] = True
+                elif retry_quality["score"] > quality_assessment["score"]:
                     merged = retry_merged
                     quality_assessment = retry_quality
                     used = "hybrid+quality-retry" if len(retry_candidates) > 1 else "tesseract+quality-retry"
@@ -2317,6 +2481,11 @@ async def health():
             "paddleocr_remote_configured": bool(PADDLEOCR_REMOTE_URL),
             "surya_worker_configured": bool(SURYA_OCR_URL),
             "easyocr_worker_configured": bool(EASYOCR_OCR_URL),
+            "nuqta_worker_url_configured": bool(NUQTA_OCR_URL),
+            "nuqta_worker_key_configured": bool(NUQTA_OCR_API_KEY),
+            "nuqta_worker_configured": bool(NUQTA_OCR_URL and NUQTA_OCR_API_KEY),
+            "nuqta_worker_status": "configured_unverified" if NUQTA_OCR_URL and NUQTA_OCR_API_KEY else "worker_secret_missing" if NUQTA_OCR_URL else "not_configured",
+            "nuqta_worker_all_pages": NUQTA_OCR_ALL_PAGES,
             "optional_ocr_worker_timeout_seconds": OPTIONAL_OCR_WORKER_TIMEOUT,
             "optional_ocr_workers_all_pages": OPTIONAL_OCR_ALL_PAGES,
             "paddleocr_remote_status": remote_status,
@@ -2343,6 +2512,8 @@ async def health():
 "ai_auth_configured": bool(SUPABASE_URL and SUPABASE_ANON_KEY),
             "ai_ready": bool(OPENAI_API_KEY and SUPABASE_URL and SUPABASE_ANON_KEY),
             "ai_verified": False,
+            "ai_personal_key_supported": True,
+            "assistant_daily_budget_enabled": ASSISTANT_DAILY_BUDGET_ENABLED,
             "ai_status": "configured_unverified" if OPENAI_API_KEY else "not_configured",
             "ai_model": OPENAI_MODEL if OPENAI_API_KEY else None,
             "office_conversion_available": bool(GOTENBERG_URL),
@@ -2371,13 +2542,13 @@ async def health():
                     "available": "eng" in languages,
                     "arabic_available": "ara" in languages,
                     "engines": {"tesseract": bool(languages), "paddleocr": paddle_enabled,
-                                "surya": bool(SURYA_OCR_URL), "easyocr": bool(EASYOCR_OCR_URL)},
+                                "surya": bool(SURYA_OCR_URL), "easyocr": bool(EASYOCR_OCR_URL), "nuqta": bool(NUQTA_OCR_URL and NUQTA_OCR_API_KEY)},
                     "languages": languages,
                 },
                 "ocr.pdf": {
                     "available": "eng" in languages,
                     "arabic_available": "ara" in languages,
-                    "engines": {"tesseract": bool(languages), "paddleocr": paddle_enabled},
+                    "engines": {"tesseract": bool(languages), "paddleocr": paddle_enabled, "nuqta": bool(NUQTA_OCR_URL)},
                     "languages": languages,
                 },
                 "document.parse": {
@@ -2499,6 +2670,33 @@ async def searchable_pdf(request: Request, file: UploadFile = File(...), ocr_dat
     )
 
 
+@app.post("/api/pdf/protect")
+async def protect_pdf(
+    request: Request,
+    file: UploadFile = File(...),
+    user_password: str = Form(...),
+    owner_password: str = Form(...),
+):
+    """Encrypt a PDF with AES-256 after explicit user consent in the client."""
+    _guard_expensive_request(request, "pdf-protect", client_limit=3, global_limit=10)
+    data = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
+    _check_size(data)
+    try:
+        output = await _run_cpu(protect_pdf_bytes, data, user_password, owner_password)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if len(output) > MAX_CONVERTED_MB * 1024 * 1024:
+        raise HTTPException(413, "حجم PDF الناتج يتجاوز الحد المسموح.")
+    return Response(
+        content=output,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": 'attachment; filename="alfalqi-protected.pdf"',
+            "X-PDF-Encryption": "AES-256",
+        },
+    )
+
+
 @app.post("/api/pdf/unlock")
 async def unlock_pdf(request: Request, file: UploadFile = File(...), password: str = Form(...)):
     """Remove PDF encryption only after a valid password and permission check."""
@@ -2616,6 +2814,686 @@ async def pdf_objects_inspect(request: Request, file: UploadFile = File(...)):
         return await _run_cpu(inspect_pdf_objects, data)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+
+@app.post("/api/pdf/edit-assist")
+async def pdf_edit_assist(
+    request: Request,
+    file: UploadFile = File(...),
+    operations: str = Form("[]"),
+    language: str = Form("ara+eng"),
+    dpi: int = Form(OCR_DPI, ge=120, le=288),
+):
+    """Run supported source edits on one PDF, then add OCR text only to image-only pages."""
+    _guard_expensive_request(request, "pdf-edit-assist", client_limit=3, global_limit=8)
+    data = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
+    _check_size(data)
+    if not data.startswith(b"%PDF-"):
+        raise HTTPException(415, "الملف المرفوع ليس PDF صالحًا.")
+    if len(operations.encode("utf-8")) > 64 * 1024:
+        raise HTTPException(413, "قائمة التعديلات تتجاوز الحد المسموح.")
+    try:
+        requested = json.loads(operations)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(400, "قائمة التعديلات ليست JSON صالحًا.") from exc
+    if isinstance(requested, dict):
+        requested = [requested]
+    if not isinstance(requested, list) or len(requested) > 20 or any(not isinstance(item, dict) for item in requested):
+        raise HTTPException(400, "أرسل عملية واحدة أو قائمة من صفر إلى 20 عملية تعديل صالحة.")
+    allowed_actions = {"delete", "replace", "replace_ar", "recolor", "scale", "restyle", "move", "delete_vector"}
+    if any(item.get("action") not in allowed_actions for item in requested):
+        raise HTTPException(422, "توجد عملية تعديل غير مدعومة في القائمة.")
+    if language not in {"ara", "eng", "ara+eng", "eng+ara"}:
+        raise HTTPException(422, "لغة OCR غير مدعومة.")
+
+    report = {
+        "workflow": "single_pdf_native_edit_then_ocr_recovery",
+        "native_edits": [],
+        "ocr_pages": [],
+        "style_analysis": [],
+        "skipped_pages": [],
+        "warnings": [],
+        "source_visuals_preserved": True,
+        "source_modified": False,
+    }
+    working = data
+    edit_functions = {
+        "delete": delete_isolated_pdf_text,
+        "replace": replace_isolated_latin_pdf_text,
+        "replace_ar": replace_isolated_arabic_pdf_text,
+        "recolor": recolor_isolated_pdf_vector,
+        "scale": scale_isolated_pdf_vector,
+        "restyle": restyle_isolated_pdf_vector,
+        "move": move_isolated_pdf_vector,
+    }
+    for index, operation in enumerate(requested, start=1):
+        action = operation.get("action")
+        try:
+            if action == "delete_vector" or (
+                action == "delete" and not operation.get("text_hash")
+            ):
+                vector_operation = dict(operation)
+                vector_operation["action"] = "delete"
+                working = await _run_cpu(edit_pdf_vector_objects, working, [vector_operation])
+            else:
+                working = await _run_cpu(edit_functions[action], working, operation)
+            report["native_edits"].append({"index": index, "action": action, "status": "applied"})
+        except (ValueError, TypeError, KeyError, RuntimeError) as exc:
+            report["native_edits"].append({
+                "index": index, "action": action, "status": "not_applied",
+                "reason": str(exc)[:240],
+            })
+            report["warnings"].append(
+                f"تعذّر تطبيق التعديل {index} على النص/العنصر الأصلي؛ لم يُستبدل بصمت بطبقة صورة."
+            )
+
+    try:
+        document = pymupdf.open(stream=working, filetype="pdf")
+    except Exception as exc:
+        raise HTTPException(415, "تعذّر فتح نسخة PDF الناتجة عن التعديلات.") from exc
+    ocr_pages = []
+    total_pixels = 0
+    scale = dpi / 72.0
+    try:
+        if document.needs_pass:
+            raise HTTPException(415, "ملف PDF محمي بكلمة مرور؛ افتحه أولًا.")
+        if not 1 <= document.page_count <= MAX_PDF_PAGES:
+            raise HTTPException(413, f"عدد الصفحات يجب أن يكون بين 1 و{MAX_PDF_PAGES}.")
+        for page_index in range(document.page_count):
+            page = document.load_page(page_index)
+            native_text = page.get_text("text").strip()
+            if native_text:
+                report["skipped_pages"].append({
+                    "page": page_index + 1,
+                    "reason": "native_text_present",
+                })
+                continue
+            width = max(1, math.ceil(page.rect.width * scale))
+            height = max(1, math.ceil(page.rect.height * scale))
+            pixels = validate_pixel_dimensions(width, height, MAX_RENDERED_PIXELS)
+            total_pixels += pixels
+            if total_pixels > MAX_DOCUMENT_RENDERED_PIXELS:
+                raise HTTPException(413, "إجمالي دقة صفحات OCR يتجاوز الحد الآمن.")
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+            image = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
+            if pix.n == 4:
+                image = cv2.cvtColor(image, cv2.COLOR_RGBA2BGR)
+            else:
+                image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+            try:
+                result = await _run_ocr(_hybrid, image, language)
+                lines = []
+                style_regions = 0
+                style_attempts = 0
+                handwriting_candidates = 0
+                decorative_candidates = 0
+                style_candidate_samples = []
+                for line in result.get("lines", [])[:20000]:
+                    box = line.get("bbox")
+                    text = str(line.get("text") or "").strip()
+                    if not text or not isinstance(box, (list, tuple)) or len(box) != 4:
+                        continue
+                    style = None
+                    if style_attempts < 500:
+                        style_attempts += 1
+                        try:
+                            style = analyze_text_style(image, box, text)
+                            style_regions += 1
+                        except (ValueError, cv2.error):
+                            style = None
+                    if style:
+                        is_handwriting = bool(style.get("handwriting_candidate"))
+                        is_decorative = style.get("style_classification") == "decorative_or_irregular"
+                        handwriting_candidates += int(is_handwriting)
+                        decorative_candidates += int(is_decorative)
+                        if (is_handwriting or is_decorative) and len(style_candidate_samples) < 2:
+                            style_candidate_samples.append({
+                                "text": text[:48],
+                                "bbox_pixels": [round(float(value), 1) for value in box],
+                                "classification": style.get("style_classification"),
+                                "handwriting_candidate": is_handwriting,
+                                "style_confidence": style.get("style_confidence"),
+                                "ink_color": style.get("ink_color"),
+                                "background_color": style.get("background_color"),
+                                "background_complexity": style.get("background_complexity"),
+                            })
+                    # OCR boxes are measured in the rendered (rotated) page space.
+                    # Convert them back to the unrotated PDF page coordinate space
+                    # expected by add_searchable_text_layer.
+                    rendered_rect = pymupdf.Rect(*(float(value) / scale for value in box))
+                    source_rect = rendered_rect * page.derotation_matrix
+                    lines.append({
+                        "text": text,
+                        "bbox": [source_rect.x0, source_rect.y0, source_rect.x1, source_rect.y1],
+                        "style": style,
+                    })
+                style_summary = {
+                    "regions_analyzed": style_regions,
+                    "handwriting_candidate_count": handwriting_candidates,
+                    "decorative_candidate_count": decorative_candidates,
+                    "analysis": "visual_heuristic",
+                    "requires_human_review": bool(handwriting_candidates or decorative_candidates),
+                    "limitations": "هذه مؤشرات بصرية احتمالية وليست تحديدًا مؤكدًا للخط أو إثباتًا للكتابة اليدوية.",
+                    "candidate_samples": style_candidate_samples,
+                }
+                if lines:
+                    ocr_pages.append({"page": page_index + 1, "lines": lines})
+                    report["style_analysis"].append({"page": page_index + 1, **style_summary})
+                    report["ocr_pages"].append({
+                        "page": page_index + 1,
+                        "line_count": len(lines),
+                        "engine": result.get("engine"),
+                        "quality": result.get("quality_assessment"),
+                        "engines": result.get("engines"),
+                        "style_analysis": style_summary,
+                        "requires_review": True,
+                    })
+                    if handwriting_candidates or decorative_candidates:
+                        report["warnings"].append(
+                            f"الصفحة {page_index + 1}: عُثر على مرشحات كتابة يدوية/زخرفية تتطلب مراجعة بشرية."
+                        )
+                else:
+                    report["ocr_pages"].append({
+                        "page": page_index + 1,
+                        "line_count": 0,
+                        "status": "no_text_recognized",
+                        "requires_review": True,
+                    })
+            except (ValueError, RuntimeError, cv2.error) as exc:
+                report["ocr_pages"].append({
+                    "page": page_index + 1,
+                    "status": "ocr_failed",
+                    "reason": str(exc)[:240],
+                    "requires_review": True,
+                })
+                report["warnings"].append(f"تعذّر تحليل الصفحة {page_index + 1}؛ بقيت الصفحة الأصلية محفوظة.")
+    finally:
+        document.close()
+
+    if ocr_pages:
+        try:
+            working = await _run_cpu(add_searchable_text_layer, working, {"pages": ocr_pages})
+            report["ocr_text_layer"] = "added_to_same_pdf"
+        except ValueError as exc:
+            report["ocr_text_layer"] = "not_added"
+            report["warnings"].append(
+                "تم تحليل الصفحات، لكن تعذّر إدراج طبقة OCR في PDF: " + str(exc)[:200]
+            )
+    else:
+        report["ocr_text_layer"] = "not_needed"
+
+    report["source_modified"] = bool(
+        any(row["status"] == "applied" for row in report["native_edits"])
+        or report["ocr_text_layer"] == "added_to_same_pdf"
+    )
+    failed_edits = any(row["status"] == "not_applied" for row in report["native_edits"])
+    if failed_edits and report["ocr_text_layer"] == "added_to_same_pdf":
+        assist_status = "partial-ocr-recovery"
+    elif failed_edits:
+        assist_status = "native-edit-failed"
+    elif report["ocr_text_layer"] == "added_to_same_pdf":
+        assist_status = "ocr-recovered"
+    else:
+        assist_status = "native-applied"
+    if len(working) > MAX_CONVERTED_MB * 1024 * 1024:
+        raise HTTPException(413, "حجم PDF الناتج يتجاوز الحد المسموح.")
+    report["output_bytes"] = len(working)
+    import base64
+    report_header = base64.urlsafe_b64encode(
+        json.dumps(report, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ).decode("ascii")
+    return Response(
+        content=working,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": 'attachment; filename="alfalqi-assisted-edit.pdf"',
+            "X-Edit-Assist-Report": report_header,
+            "X-Edit-Assist-Status": assist_status,
+            "X-Edit-Assist-Native-Edits": str(sum(1 for row in report["native_edits"] if row["status"] == "applied")),
+            "X-Edit-Assist-OCR-Pages": str(len(report["ocr_pages"])),
+        },
+    )
+
+
+
+@app.post("/api/pdf/workflow/session/open")
+async def open_pdf_workflow_session(request: Request, file: UploadFile = File(...)):
+    """Open one immutable source PDF for coordinated byte-level editor operations."""
+    _guard_expensive_request(request, "pdf-workflow-open", client_limit=4, global_limit=12)
+    raw = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
+    await file.close()
+    _check_size(raw)
+    if not raw.startswith(b"%PDF-"):
+        raise HTTPException(415, "الملف المرفوع ليس PDF صالحًا.")
+    try:
+        with pymupdf.open(stream=raw, filetype="pdf") as document:
+            if document.needs_pass:
+                raise HTTPException(423, "افتح ملف PDF المحمي أولًا قبل بدء جلسة التحرير.")
+            if not 1 <= document.page_count <= MAX_PDF_PAGES:
+                raise HTTPException(413, f"عدد الصفحات يجب أن يكون بين 1 و{MAX_PDF_PAGES}.")
+            page_count = document.page_count
+        session = _pdf_workflow_sessions.create(raw)
+    except HTTPException:
+        raise
+    except OverflowError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(400, "تعذّر إنشاء جلسة تحرير لهذا الملف.") from exc
+    return {**session.snapshot(), "page_count": page_count}
+
+
+@app.get("/api/pdf/workflow/session/{session_id}")
+async def get_pdf_workflow_session(request: Request, session_id: str):
+    _guard_expensive_request(request, "pdf-workflow-state", client_limit=20, global_limit=80)
+    try:
+        return _pdf_workflow_sessions.get(session_id).snapshot()
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.get("/api/pdf/workflow/session/{session_id}/download")
+async def download_pdf_workflow_session(request: Request, session_id: str):
+    _guard_expensive_request(request, "pdf-workflow-download", client_limit=8, global_limit=32)
+    try:
+        session = _pdf_workflow_sessions.get(session_id)
+        state = session.snapshot()
+        payload = session.read(expected_revision=state["revision"])
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return Response(
+        content=payload,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": 'attachment; filename="alfalqi-workflow-current.pdf"',
+            "X-Workflow-Session-Id": session_id,
+            "X-Workflow-Revision": str(state["revision"]),
+            "X-Workflow-Source-SHA256": session.source_sha256,
+            "X-Workflow-Current-SHA256": state["current_sha256"],
+        },
+    )
+
+
+@app.post("/api/pdf/workflow/session/{session_id}/apply")
+async def apply_pdf_workflow_session_edit(
+    request: Request,
+    session_id: str,
+    expected_revision: int = Form(..., ge=0),
+    operations: str = Form("[]"),
+    language: str = Form("ara+eng"),
+    dpi: int = Form(OCR_DPI, ge=120, le=288),
+):
+    """Apply the existing native-text/vector + OCR adapter to the current session PDF."""
+    try:
+        session = _pdf_workflow_sessions.get(session_id)
+        current = session.read(expected_revision=expected_revision)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    upload = StarletteUploadFile(
+        filename="workflow-session.pdf",
+        file=io.BytesIO(current),
+    )
+    result = await pdf_edit_assist(
+        request,
+        file=upload,
+        operations=operations,
+        language=language,
+        dpi=dpi,
+    )
+    if result.status_code >= 400:
+        return result
+    import base64
+    report = {}
+    encoded_report = result.headers.get("X-Edit-Assist-Report", "")
+    if encoded_report:
+        try:
+            report = json.loads(base64.urlsafe_b64decode(encoded_report.encode("ascii")))
+        except (ValueError, UnicodeError, json.JSONDecodeError):
+            report = {"report_decode": "failed"}
+    try:
+        state = session.commit(
+            result.body,
+            expected_revision=expected_revision,
+            operation="native_text_vector_and_ocr",
+            report=report,
+        )
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    headers = dict(result.headers)
+    headers.update({
+        "X-Workflow-Session-Id": session.session_id,
+        "X-Workflow-Revision": str(state["revision"]),
+        "X-Workflow-Source-SHA256": session.source_sha256,
+        "X-Workflow-Current-SHA256": state["current_sha256"],
+    })
+    return Response(
+        content=session.read(expected_revision=state["revision"]),
+        media_type="application/pdf",
+        headers=headers,
+    )
+
+
+
+@app.post("/api/pdf/workflow/session/{session_id}/commit-client")
+async def commit_client_pdf_workflow_revision(
+    request: Request,
+    session_id: str,
+    expected_revision: int = Form(..., ge=0),
+    operation: str = Form("pdfium_editcore_native_export"),
+    file: UploadFile = File(...),
+):
+    """Commit a browser-native editor's exported PDF into the shared revision journal."""
+    _guard_expensive_request(request, "pdf-workflow-client-commit", client_limit=3, global_limit=8)
+    allowed_operations = {
+        "pdfium_editcore_native_export",
+        "browser_overlay_export",
+        "pdf_form_fill",
+    }
+    if operation not in allowed_operations:
+        raise HTTPException(422, "نوع عملية الحفظ المشتركة غير مدعوم.")
+    engine_name = {
+        "pdfium_editcore_native_export": "bentopdf_editcore_pdfium",
+        "browser_overlay_export": "alfalqi_browser_overlay",
+        "pdf_form_fill": "pdf_lib_form",
+    }[operation]
+    try:
+        session = _pdf_workflow_sessions.get(session_id)
+        current = session.read(expected_revision=expected_revision)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    output = await file.read(MAX_CONVERTED_MB * 1024 * 1024 + 1)
+    await file.close()
+    if len(output) > MAX_CONVERTED_MB * 1024 * 1024:
+        raise HTTPException(413, "حجم PDF الناتج يتجاوز الحد المسموح.")
+    if not output.startswith(b"%PDF-"):
+        raise HTTPException(415, "المحرر أعاد ملفًا ليس PDF صالحًا.")
+    try:
+        with pymupdf.open(stream=current, filetype="pdf") as before, pymupdf.open(
+            stream=output, filetype="pdf"
+        ) as after:
+            if before.needs_pass or after.needs_pass:
+                raise ValueError("لا يمكن اعتماد نسخة PDF محمية ضمن جلسة التحرير.")
+            page_count = after.page_count
+            if not 1 <= page_count <= MAX_PDF_PAGES:
+                raise ValueError(f"عدد صفحات PDF الناتج يجب أن يكون بين 1 و{MAX_PDF_PAGES}.")
+            if operation != "browser_overlay_export":
+                if before.page_count != after.page_count:
+                    raise ValueError("يجب أن يحافظ محرر PDF على عدد الصفحات الأصلي.")
+                for index in range(before.page_count):
+                    old_page, new_page = before.load_page(index), after.load_page(index)
+                    if int(old_page.rotation) % 360 != int(new_page.rotation) % 360:
+                        raise ValueError("تغيّر اتجاه إحدى الصفحات؛ لم يتم اعتماد النسخة.")
+                    if any(abs(a - b) > 1.5 for a, b in zip(old_page.rect, new_page.rect)):
+                        raise ValueError("تغيّرت أبعاد إحدى الصفحات؛ لم يتم اعتماد النسخة.")
+            else:
+                # The browser overlay editor can intentionally delete/reorder/rotate
+                # pages. Validate every resulting page's bounds instead of requiring
+                # a one-to-one geometry match with the previous revision.
+                for new_page in after:
+                    rect = new_page.rect
+                    if not (1 <= rect.width <= 14400 and 1 <= rect.height <= 14400):
+                        raise ValueError("أبعاد إحدى الصفحات الناتجة غير صالحة.")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(415, "تعذّر التحقق من ملف PDF الذي أعاده المحرر.") from exc
+    try:
+        state = session.commit(
+            output,
+            expected_revision=expected_revision,
+            operation=operation,
+            report={"engine": engine_name, "operation": operation, "page_count": page_count},
+        )
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {
+        **state,
+        "engine": engine_name,
+        "operation": operation,
+        "message": "تم اعتماد نسخة المحرر ضمن سجل الملف المشترك.",
+    }
+
+
+@app.post("/api/pdf/workflow/session/{session_id}/searchable")
+async def apply_pdf_workflow_searchable_layer(
+    request: Request,
+    session_id: str,
+    expected_revision: int = Form(..., ge=0),
+    ocr_data: str = Form(...),
+):
+    """Add reviewed OCR text to the same PDF session as a new undoable revision."""
+    _guard_expensive_request(request, "pdf-workflow-searchable", client_limit=3, global_limit=8)
+    try:
+        session = _pdf_workflow_sessions.get(session_id)
+        current = session.read(expected_revision=expected_revision)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if len(ocr_data.encode("utf-8")) > 5 * 1024 * 1024:
+        raise HTTPException(413, "بيانات OCR تتجاوز حد 5 ميجابايت.")
+    try:
+        payload = json.loads(ocr_data)
+        output = await _run_cpu(add_searchable_text_layer, current, payload)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(400, "بيانات OCR ليست JSON صالحًا.") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if len(output) > MAX_CONVERTED_MB * 1024 * 1024:
+        raise HTTPException(413, "حجم PDF الناتج يتجاوز الحد المسموح.")
+    try:
+        state = session.commit(
+            output,
+            expected_revision=expected_revision,
+            operation="reviewed_ocr_text_layer",
+            report={"ocr_payload_bytes": len(ocr_data.encode("utf-8"))},
+        )
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return Response(
+        content=session.read(expected_revision=state["revision"]),
+        media_type="application/pdf",
+        headers={
+            "X-Workflow-Session-Id": session_id,
+            "X-Workflow-Revision": str(state["revision"]),
+            "X-Workflow-Source-SHA256": session.source_sha256,
+            "X-Workflow-Current-SHA256": state["current_sha256"],
+        },
+    )
+
+
+@app.post("/api/pdf/workflow/session/{session_id}/images")
+async def apply_pdf_workflow_image_edits(
+    request: Request,
+    session_id: str,
+    expected_revision: int = Form(..., ge=0),
+    operations: str = Form(...),
+):
+    """Apply embedded-image edits to the same revisioned PDF byte session."""
+    _guard_expensive_request(request, "pdf-workflow-images", client_limit=3, global_limit=8)
+    try:
+        session = _pdf_workflow_sessions.get(session_id)
+        current = session.read(expected_revision=expected_revision)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if len(operations.encode("utf-8")) > 256 * 1024:
+        raise HTTPException(413, "بيانات تعديل الصور تتجاوز الحد المسموح.")
+    try:
+        parsed = json.loads(operations)
+        if not isinstance(parsed, list) or not parsed or len(parsed) > 100:
+            raise ValueError("أرسل قائمة من 1 إلى 100 عملية صور.")
+        edited = await _run_cpu(edit_pdf_images, current, parsed)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(400, "بيانات تعديل الصور ليست JSON صالحًا.") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    recovery = await pdf_edit_assist(
+        request,
+        file=StarletteUploadFile(filename="workflow-image-edited.pdf", file=io.BytesIO(edited)),
+        operations="[]",
+        language="ara+eng",
+        dpi=OCR_DPI,
+    )
+    if recovery.status_code >= 400:
+        return recovery
+    output = recovery.body
+    if len(output) > MAX_CONVERTED_MB * 1024 * 1024:
+        raise HTTPException(413, "حجم PDF الناتج يتجاوز الحد المسموح.")
+    import base64
+    report = {}
+    encoded_report = recovery.headers.get("X-Edit-Assist-Report", "")
+    if encoded_report:
+        try:
+            report = json.loads(base64.urlsafe_b64decode(encoded_report.encode("ascii")))
+        except (ValueError, UnicodeError, json.JSONDecodeError):
+            report = {"report_decode": "failed"}
+    report["image_operations"] = len(parsed)
+    report["source_modified"] = True
+    report["upstream_operation"] = "embedded_image_edit"
+    try:
+        state = session.commit(
+            output,
+            expected_revision=expected_revision,
+            operation="embedded_image_edit_then_ocr",
+            report=report,
+        )
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    headers = dict(recovery.headers)
+    headers.update({
+        "X-Workflow-Session-Id": session_id,
+        "X-Workflow-Revision": str(state["revision"]),
+        "X-Workflow-Source-SHA256": session.source_sha256,
+        "X-Workflow-Current-SHA256": state["current_sha256"],
+    })
+    return Response(
+        content=session.read(expected_revision=state["revision"]),
+        media_type="application/pdf",
+        headers=headers,
+    )
+
+
+@app.post("/api/pdf/workflow/session/{session_id}/redact")
+async def apply_pdf_workflow_redaction(
+    request: Request,
+    session_id: str,
+    expected_revision: int = Form(..., ge=0),
+    regions: str = Form(...),
+):
+    """Apply permanent redaction as a new revision in the shared PDF journal."""
+    _guard_expensive_request(request, "pdf-workflow-redaction", client_limit=3, global_limit=8)
+    try:
+        session = _pdf_workflow_sessions.get(session_id)
+        current = session.read(expected_revision=expected_revision)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if len(regions.encode("utf-8")) > 1024 * 1024:
+        raise HTTPException(413, "بيانات مناطق الحجب تتجاوز الحد المسموح.")
+    try:
+        redacted = await _run_cpu(redact_pdf_bytes, current, regions)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    recovery = await pdf_edit_assist(
+        request,
+        file=StarletteUploadFile(filename="workflow-redacted.pdf", file=io.BytesIO(redacted)),
+        operations="[]",
+        language="ara+eng",
+        dpi=OCR_DPI,
+    )
+    if recovery.status_code >= 400:
+        return recovery
+    output = recovery.body
+    if len(output) > MAX_CONVERTED_MB * 1024 * 1024:
+        raise HTTPException(413, "حجم PDF الناتج يتجاوز الحد المسموح.")
+    import base64
+    report = {
+        "regions_json_bytes": len(regions.encode("utf-8")),
+        "source_modified": True,
+        "upstream_operation": "permanent_redaction",
+    }
+    encoded_report = recovery.headers.get("X-Edit-Assist-Report", "")
+    if encoded_report:
+        try:
+            report["ocr_recovery"] = json.loads(base64.urlsafe_b64decode(encoded_report.encode("ascii")))
+        except (ValueError, UnicodeError, json.JSONDecodeError):
+            report["ocr_recovery"] = {"report_decode": "failed"}
+    try:
+        state = session.commit(
+            output,
+            expected_revision=expected_revision,
+            operation="permanent_redaction_then_ocr",
+            report=report,
+        )
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    headers = dict(recovery.headers)
+    headers.update({
+        "X-Workflow-Session-Id": session_id,
+        "X-Workflow-Revision": str(state["revision"]),
+        "X-Workflow-Source-SHA256": session.source_sha256,
+        "X-Workflow-Current-SHA256": state["current_sha256"],
+    })
+    return Response(
+        content=session.read(expected_revision=state["revision"]),
+        media_type="application/pdf",
+        headers=headers,
+    )
+
+
+@app.post("/api/pdf/workflow/session/{session_id}/undo")
+async def undo_pdf_workflow_session(request: Request, session_id: str, expected_revision: int = Form(..., ge=0)):
+    _guard_expensive_request(request, "pdf-workflow-undo", client_limit=8, global_limit=32)
+    try:
+        session = _pdf_workflow_sessions.get(session_id)
+        state = session.undo(expected_revision=expected_revision)
+        payload = session.read(expected_revision=state["revision"])
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except IndexError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return Response(
+        content=payload,
+        media_type="application/pdf",
+        headers={
+            "X-Workflow-Session-Id": session_id,
+            "X-Workflow-Revision": str(state["revision"]),
+            "X-Workflow-Source-SHA256": session.source_sha256,
+        },
+    )
+
+
+@app.post("/api/pdf/workflow/session/{session_id}/redo")
+async def redo_pdf_workflow_session(request: Request, session_id: str, expected_revision: int = Form(..., ge=0)):
+    _guard_expensive_request(request, "pdf-workflow-redo", client_limit=8, global_limit=32)
+    try:
+        session = _pdf_workflow_sessions.get(session_id)
+        state = session.redo(expected_revision=expected_revision)
+        payload = session.read(expected_revision=state["revision"])
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except WorkflowRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except IndexError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return Response(
+        content=payload,
+        media_type="application/pdf",
+        headers={
+            "X-Workflow-Session-Id": session_id,
+            "X-Workflow-Revision": str(state["revision"]),
+            "X-Workflow-Source-SHA256": session.source_sha256,
+        },
+    )
 
 
 @app.post("/api/pdf/objects/edit")
@@ -2823,13 +3701,10 @@ async def export_xlsx(payload: ExportRequest, request: Request):
 async def assistant_chat(payload: AssistantRequest, request: Request):
     """Send extracted text only after explicit user consent in the browser."""
     await _require_ai_user(request)
-    if not OPENAI_API_KEY:
-        raise HTTPException(
-            503,
-            "مساعد الذكاء الاصطناعي غير مفعّل على الخادم بعد. يلزم إعداد OPENAI_API_KEY في إعدادات الخادم.",
-        )
-
+    api_key, key_source = _assistant_api_key(request)
     _guard_expensive_request(request, "assistant", client_limit=10, global_limit=40)
+    if key_source == "platform" and ASSISTANT_DAILY_BUDGET_ENABLED:
+        await _guard_assistant_daily_budget(request)
 
     system_prompt = (
         "أنت مساعد مستندات داخل تطبيق الفلقي PDF. أجب باللغة التي يستخدمها السائل. "
@@ -2858,7 +3733,7 @@ async def assistant_chat(payload: AssistantRequest, request: Request):
         async with httpx.AsyncClient(timeout=httpx.Timeout(60.0)) as client:
             response = await client.post(
                 OPENAI_BASE_URL + "/chat/completions",
-                headers={"Authorization": "Bearer " + OPENAI_API_KEY},
+                headers={"Authorization": "Bearer " + api_key},
                 json=request_body,
             )
         response.raise_for_status()
@@ -2866,7 +3741,7 @@ async def assistant_chat(payload: AssistantRequest, request: Request):
         answer = data["choices"][0]["message"]["content"].strip()
         if not answer:
             raise ValueError("empty model response")
-        return {"answer": answer, "model": OPENAI_MODEL}
+        return {"answer": answer, "model": OPENAI_MODEL, "assistant_mode": key_source}
     except httpx.TimeoutException as exc:
         raise HTTPException(504, "انتهت مهلة انتظار المساعد. حاول مجددًا.") from exc
     except httpx.HTTPStatusError as exc:
@@ -2882,9 +3757,10 @@ async def assistant_chat(payload: AssistantRequest, request: Request):
 async def assistant_extract(payload: ExtractRequest, request: Request):
     """Extract structured facts from locally extracted document text after browser consent."""
     await _require_ai_user(request)
-    if not OPENAI_API_KEY:
-        raise HTTPException(503, "مساعد الذكاء الاصطناعي غير مفعّل على الخادم بعد.")
+    api_key, key_source = _assistant_api_key(request)
     _guard_expensive_request(request, "assistant", client_limit=10, global_limit=40)
+    if key_source == "platform" and ASSISTANT_DAILY_BUDGET_ENABLED:
+        await _guard_assistant_daily_budget(request)
 
     system_prompt = (
         "أنت محرك استخراج بيانات للمستندات. أعد JSON صالحًا فقط بالشكل "
@@ -2930,7 +3806,7 @@ async def assistant_extract(payload: ExtractRequest, request: Request):
             if not value or not isinstance(page, int) or page < 1:
                 continue
             clean.append({"type": kind, "value": value, "page": page, "evidence": evidence})
-        return {"entities": clean, "count": len(clean), "model": OPENAI_MODEL}
+        return {"entities": clean, "count": len(clean), "model": OPENAI_MODEL, "assistant_mode": key_source}
     except httpx.TimeoutException as exc:
         raise HTTPException(504, "انتهت مهلة استخراج البيانات. حاول مجددًا.") from exc
     except httpx.HTTPStatusError as exc:

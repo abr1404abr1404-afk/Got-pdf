@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f766e">
+<title>معاينة عناصر PDF المضافة — الفلقي</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,"IBM Plex Sans Arabic",Arial,sans-serif;background:#111827;color:#f3f4f6}
+*{box-sizing:border-box}body{margin:0;background:#111827;min-height:100vh}
+main{width:min(1100px,100% - 28px);margin:28px auto}
+header,.panel{background:#1f2937;border:1px solid #374151;border-radius:16px;padding:20px;margin-bottom:16px}
+h1{font-size:1.35rem;margin:0 0 8px}p{color:#cbd5e1;line-height:1.8;margin:8px 0}
+.note{background:#172554;border:1px solid #1d4ed8;border-radius:10px;padding:12px;color:#dbeafe}
+.warning{background:#3f1d1d;border:1px solid #7f1d1d;border-radius:10px;padding:12px;color:#fee2e2}
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;align-items:end}
+label{display:grid;gap:6px;color:#e5e7eb;font-weight:600}
+input,select,button{font:inherit;border-radius:9px;padding:10px;border:1px solid #4b5563;background:#111827;color:#f9fafb;max-width:100%}
+button{background:#0f766e;border:0;font-weight:700;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
+.check{display:flex;gap:10px;align-items:flex-start;margin:14px 0;font-weight:500}
+.check input{margin-top:5px}
+#status{min-height:1.5em;color:#a7f3d0}
+#preview-wrap{overflow:auto;background:#0b1220;border-radius:12px;padding:12px;text-align:center}
+#preview{display:block;margin:auto;max-width:100%;height:auto;background:white;box-shadow:0 8px 24px #0008}
+.links{display:flex;gap:14px;flex-wrap:wrap}.links a{color:#5eead4}
+small{color:#9ca3af}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="./config.js"></script>
+</head>
+<body>
+<main>
+<header>
+<h1>معاينة النصوص والعناصر التي تضيفها إلى PDF</h1>
+<p>هذه واجهة أولية مستقلة لإنشاء عنصر نصي جديد ومعاينة خطة رسمه فوق الصفحة. لا تحرّر النصوص أو الصور الأصلية داخل PDF، ولا تنتج ملف PDF نهائياً.</p>
+<div class="note">يُعرض الملف محلياً أولاً باستخدام PDF.js. لا يُرسل إلى الخادم إلا بعد تفعيل الموافقة والضغط على زر المعاينة. لا تُخزّن هذه الواجهة نسخة من الملف، ولا تكتب أي بايتات PDF. الحد الحالي للخادم 10 ميغابايت و5 صفحات، والمعاينة تعرض الصفحة الأولى فقط.</div>
+</header>
+<section class="panel">
+<div class="controls">
+<label>ملف PDF
+<input id="pdf-file" type="file" accept="application/pdf,.pdf">
+</label>
+<label>النص الجديد
+<input id="overlay-text" type="text" maxlength="1000" value="مرحبا بالعالم" dir="auto">
+</label>
+<label>اتجاه النص
+<select id="text-direction"><option value="rtl" selected>من اليمين إلى اليسار</option><option value="ltr">من اليسار إلى اليمين</option></select>
+</label>
+<label>حجم الخط (نقطة)
+<input id="font-size" type="number" min="6" max="72" step="1" value="18">
+</label>
+</div>
+<label class="check"><input id="upload-consent" type="checkbox"> أوافق على إرسال ملف PDF إلى خادم الفلقي لإجراء فحص المستند وإنشاء خطة معاينة مؤقتة. أفهم أن هذه العملية ليست محلية بالكامل ولا تحفظ نسخة PDF معدّلة.</label>
+<button id="preview-button" type="button" disabled>معاينة العنصر المضاف</button>
+<p id="status" role="status" aria-live="polite">اختر ملف PDF لعرض الصفحة الأولى محلياً.</p>
+<div class="warning">النصوص الأصلية المستوردة للقراءة فقط. زر المعاينة ينشئ كائناً جديداً مملوكاً للفلقي؛ لا توجد وظيفة حفظ أو تنزيل في هذه المرحلة.</div>
+</section>
+<section class="panel">
+<h2>معاينة الصفحة الأولى</h2>
+<div id="preview-wrap"><canvas id="preview" aria-label="معاينة صفحة PDF"></canvas></div>
+<small id="preview-meta">لم يتم تحميل ملف بعد.</small>
+</section>
+<div class="links"><a href="./edit-pdf-text.html">صفحة محرر PDF</a><a href="./index.html">العودة إلى أدوات الفلقي</a></div>
+</main>
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const fileInput = $("pdf-file");
+  const canvas = $("preview");
+  const context = canvas.getContext("2d", { alpha: false });
+  const status = $("status");
+  const button = $("preview-button");
+  let selectedFile = null;
+  let sourceBytes = null;
+  let pdfDocument = null;
+  let currentViewport = null;
+  let currentPage = null;
+  let inspectedSnapshot = null;
+
+  if (window.pdfjsLib?.GlobalWorkerOptions) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  }
+
+  function apiBase() {
+    const configured = String(window.ALFALQI_API_BASE || "").trim();
+    if (!configured) throw new Error("عنوان خادم الفلقي غير مضبوط في config.js.");
+    const url = new URL(configured);
+    if (url.protocol !== "https:") throw new Error("يجب أن يكون خادم المعاينة عبر HTTPS.");
+    return url.origin;
+  }
+
+  function setStatus(message, isError = false) {
+    status.textContent = message;
+    status.style.color = isError ? "#fca5a5" : "#a7f3d0";
+  }
+
+  async function renderLocalFirstPage(bytes) {
+    if (!window.pdfjsLib?.getDocument) throw new Error("تعذر تحميل PDF.js.");
+    pdfDocument = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+    if (pdfDocument.numPages > 5) throw new Error("الحد الحالي للمعاينة خمس صفحات لكل ملف.");
+    currentPage = await pdfDocument.getPage(1);
+    currentViewport = currentPage.getViewport({ scale: 1.25 });
+    canvas.width = Math.ceil(currentViewport.width);
+    canvas.height = Math.ceil(currentViewport.height);
+    canvas.style.width = canvas.width + "px";
+    canvas.style.height = canvas.height + "px";
+    await currentPage.render({ canvasContext: context, viewport: currentViewport }).promise;
+    $("preview-meta").textContent =
+      "الصفحة 1 من " + pdfDocument.numPages + " — العرض محلي داخل المتصفح.";
+  }
+
+  fileInput.addEventListener("change", async () => {
+    selectedFile = fileInput.files?.[0] || null;
+    sourceBytes = null;
+    inspectedSnapshot = null;
+    button.disabled = true;
+    if (!selectedFile) return;
+    if (selectedFile.type !== "application/pdf" && !/\.pdf$/i.test(selectedFile.name)) {
+      setStatus("يرجى اختيار ملف PDF صالح.", true);
+      return;
+    }
+    if (selectedFile.size > 10 * 1024 * 1024) {
+      setStatus("الحد الحالي لحجم الملف 10 ميغابايت.", true);
+      return;
+    }
+    try {
+      setStatus("جارٍ عرض الصفحة الأولى محلياً…");
+      sourceBytes = await selectedFile.arrayBuffer();
+      await renderLocalFirstPage(new Uint8Array(sourceBytes));
+      button.disabled = false;
+      setStatus("تم تحميل الملف محلياً. فعّل الموافقة الصريحة قبل إرسال طلب المعاينة.");
+    } catch (error) {
+      setStatus(error?.message || "تعذر فتح ملف PDF.", true);
+      sourceBytes = null;
+    }
+  });
+
+  function makeTransaction(snapshot) {
+    const page = snapshot.pages?.[0];
+    if (!page?.page_id || !snapshot.document_id) {
+      throw new Error("لم يُرجع الخادم معرّف المستند والصفحة المتوقعين.");
+    }
+    const text = $("overlay-text").value;
+    if (!text.trim()) throw new Error("أدخل نصاً للمعاينة.");
+    const fontSize = Number($("font-size").value);
+    if (!Number.isFinite(fontSize) || fontSize < 6 || fontSize > 72) {
+      throw new Error("حجم الخط يجب أن يكون بين 6 و72 نقطة.");
+    }
+    const width = Math.min(300, page.width - 48);
+    const height = Math.min(90, page.height - 48);
+    if (width <= 0 || height <= 0) throw new Error("أبعاد الصفحة أصغر من مساحة العنصر.");
+    const x0 = (page.width - width) / 2;
+    const y0 = (page.height - height) / 2;
+    const objectId = crypto.randomUUID();
+    const direction = $("text-direction").value;
+    const item = {
+      object_id: objectId,
+      page_id: page.page_id,
+      kind: "text",
+      bounds: { x0, y0, x1: x0 + width, y1: y0 + height },
+      source_refs: [],
+      text,
+      z_order: 0,
+      editable: true,
+      confidence: null,
+      metadata: {
+        origin: "alfalqi_user",
+        text_direction: direction === "rtl" ? [-1, 0] : [1, 0],
+        alfalqi_style: {
+          fill: "#111827",
+          font_family: "Noto Naskh Arabic",
+          font_size: fontSize,
+          font_weight: "normal",
+          text_align: direction === "rtl" ? "end" : "start",
+          line_height: 1.25,
+          opacity: 1
+        }
+      }
+    };
+    return {
+      transaction_id: crypto.randomUUID(),
+      document_id: snapshot.document_id,
+      expected_revision: 0,
+      label: "Preview newly added text",
+      operations: [{
+        operation_id: crypto.randomUUID(),
+        action: "add",
+        object_id: objectId,
+        object: item,
+        bounds: null,
+        rotation_degrees: null
+      }]
+    };
+  }
+
+  async function inspectSource(base) {
+    const form = new FormData();
+    form.append("file", selectedFile, selectedFile.name);
+    const response = await fetch(base + "/api/pdf/document/inspect", {
+      method: "POST",
+      body: form
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.detail || "فشل فحص المستند على الخادم.");
+    return payload;
+  }
+
+  async function requestPreview(base, transaction, pageId) {
+    const form = new FormData();
+    form.append("file", selectedFile, selectedFile.name);
+    form.append("transaction", JSON.stringify(transaction));
+    form.append("page_id", pageId);
+    const response = await fetch(base + "/api/pdf/document/overlay-preview", {
+      method: "POST",
+      body: form
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.detail || "فشل إنشاء خطة المعاينة.");
+    if (payload.writes_pdf_bytes !== false || payload.imported_objects_included !== false) {
+      throw new Error("استجابة المعاينة لا تطابق عقد القراءة فقط؛ أُوقف الرسم.");
+    }
+    return payload;
+  }
+
+  function drawWrappedText(ctx, text, x, y, maxWidth, lineHeight, maxHeight) {
+    const words = text.split(/\s+/);
+    const lines = [];
+    let line = "";
+    for (const word of words) {
+      const candidate = line ? line + " " + word : word;
+      if (line && ctx.measureText(candidate).width > maxWidth) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = candidate;
+      }
+    }
+    if (line) lines.push(line);
+    const maxLines = Math.max(1, Math.floor(maxHeight / lineHeight));
+    lines.slice(0, maxLines).forEach((value, index) => {
+      ctx.fillText(value, x, y + index * lineHeight, maxWidth);
+    });
+  }
+
+  function drawPlan(plan) {
+    const view = currentPage.view;
+    const toCanvas = (x, y) => currentViewport.convertToViewportPoint(
+      view[0] + x, view[3] - y
+    );
+    for (const command of plan.commands || []) {
+      if (command.kind !== "text" || typeof command.text !== "string") continue;
+      const b = command.bounds;
+      const points = [
+        toCanvas(b.x0, b.y0), toCanvas(b.x1, b.y0),
+        toCanvas(b.x1, b.y1), toCanvas(b.x0, b.y1)
+      ];
+      const xs = points.map(point => point[0]);
+      const ys = points.map(point => point[1]);
+      const left = Math.min(...xs), right = Math.max(...xs);
+      const top = Math.min(...ys), bottom = Math.max(...ys);
+      const centerX = (left + right) / 2, centerY = (top + bottom) / 2;
+      const style = command.style || {};
+      const fontSize = Math.max(6, Number(style.font_size || 18) * currentViewport.scale);
+      const padding = Math.max(4, fontSize * 0.2);
+      const rtl = Array.isArray(command.text_direction) && command.text_direction[0] < 0;
+      context.save();
+      context.beginPath();
+      context.rect(left, top, right - left, bottom - top);
+      context.clip();
+      context.translate(centerX, centerY);
+      context.rotate((Number(command.rotation_degrees) || 0) * Math.PI / 180);
+      context.direction = rtl ? "rtl" : "ltr";
+      context.textAlign = style.text_align === "center" ? "center" : (rtl ? "right" : "left");
+      context.textBaseline = "top";
+      context.fillStyle = style.fill || "#111827";
+      context.globalAlpha = Number.isFinite(Number(style.opacity)) ? Number(style.opacity) : 1;
+      context.font = (style.font_weight === "bold" ? "700 " : "400 ") +
+        fontSize + 'px "Noto Naskh Arabic", "IBM Plex Sans Arabic", sans-serif';
+      const maxWidth = Math.max(1, right - left - padding * 2);
+      const textX = style.text_align === "center" ? 0 : (rtl ? (right - left) / 2 - padding : -(right - left) / 2 + padding);
+      const textY = -(bottom - top) / 2 + padding;
+      drawWrappedText(context, command.text, textX, textY, maxWidth,
+        fontSize * Number(style.line_height || 1.25), Math.max(1, bottom - top - padding * 2));
+      context.restore();
+    }
+  }
+
+  button.addEventListener("click", async () => {
+    if (!selectedFile || !sourceBytes) return;
+    if (!$("upload-consent").checked) {
+      setStatus("يلزم تفعيل الموافقة الصريحة قبل إرسال الملف إلى الخادم.", true);
+      return;
+    }
+    button.disabled = true;
+    try {
+      setStatus("جارٍ فحص الملف على خادم الفلقي لإنشاء معاينة مؤقتة…");
+      const base = apiBase();
+      if (!inspectedSnapshot) inspectedSnapshot = await inspectSource(base);
+      const transaction = makeTransaction(inspectedSnapshot);
+      const plan = await requestPreview(base, transaction, inspectedSnapshot.pages[0].page_id);
+      await renderLocalFirstPage(new Uint8Array(sourceBytes));
+      drawPlan(plan);
+      setStatus("اكتملت المعاينة. العنصر الجديد مرسوم فوق العرض المحلي؛ لم يتغير PDF ولم يُنشأ ملف محفوظ.");
+    } catch (error) {
+      setStatus(error?.message || "تعذرت معاينة العنصر.", true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>

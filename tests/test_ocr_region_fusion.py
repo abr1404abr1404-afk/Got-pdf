@@ -46,6 +46,19 @@ class OcrRegionFusionTests(unittest.TestCase):
         self.assertTrue(fused[0]["ocr_alternatives"])
         self.assertEqual(info["conflicting_regions"], 1)
 
+    def test_positive_corroboration_requires_matching_text_from_distinct_engines(self):
+        _, agreed = fuse_ocr_regions({
+            "tesseract": [row("نص عربي واضح", "tesseract")],
+            "paddleocr": [row("نص عربي واضح", "paddleocr", bbox=(11, 10, 181, 40))],
+        })
+        _, disagreed = fuse_ocr_regions({
+            "tesseract": [row("قراءة أولى", "tesseract")],
+            "paddleocr": [row("قراءة مختلفة تماماً", "paddleocr", bbox=(11, 10, 181, 40))],
+        })
+        self.assertEqual(agreed["corroborated_regions"], 1)
+        self.assertEqual(disagreed["corroborated_regions"], 0)
+        self.assertEqual(disagreed["conflicting_regions"], 1)
+
     def test_different_vertical_lines_are_not_merged(self):
         fused, _ = fuse_ocr_regions({
             "tesseract": [
@@ -54,6 +67,19 @@ class OcrRegionFusionTests(unittest.TestCase):
             ],
         })
         self.assertEqual(len(fused), 2)
+
+    def test_confidence_free_nuqta_rows_get_neutral_fusion_weight(self):
+        fused, _ = fuse_ocr_regions({
+            "nuqta": [{
+                "text": "قراءة عربية من محرك متخصص",
+                "engine": "nuqta",
+                "confidence_available": False,
+                "bbox": [10, 10, 250, 45],
+            }],
+        })
+        self.assertEqual(len(fused), 1)
+        self.assertEqual(fused[0]["confidence"], 70.0)
+        self.assertEqual(fused[0]["engine"], "nuqta")
 
     def test_candidates_without_geometry_are_preserved(self):
         fused, info = fuse_ocr_regions({
@@ -85,6 +111,16 @@ class OcrRegionFusionTests(unittest.TestCase):
         self.assertEqual(info["input_lines"], 4)
         self.assertEqual(info["output_regions"], 3)
 
+    def test_retry_of_same_engine_is_not_positive_cross_engine_corroboration(self):
+        _, info = fuse_ocr_regions({
+            "tesseract": [row("نص عربي متطابق", "tesseract")],
+            "tesseract_retry": [
+                row("نص عربي متطابق", "tesseract_retry", bbox=(11, 10, 181, 40))
+            ],
+        })
+        self.assertEqual(info["corroborated_regions"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
+

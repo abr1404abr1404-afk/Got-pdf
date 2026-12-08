@@ -42,10 +42,52 @@ ENGINE_CATALOG: dict[str, dict[str, Any]] = {
                 "capabilities": ["font_metrics", "font_embedding"]},
     "mupdf": {"layer": "server_or_browser_candidate", "state": "candidate_not_installed",
               "capabilities": ["render", "text_extract", "annotation", "pdf_transform"]},
+    "alfalqi": {"layer": "orchestration", "state": "source_present",
+                "capabilities": ["page_routing", "candidate_fusion", "style_analysis", "snapshot_reconcile"]},
+    "muharaf": {"layer": "optional_worker", "state": "optional_opt_in",
+                "capabilities": ["handwriting_line_segmentation"]},
 }
 
 # Each step is an Alfalqi-owned operation contract, not a direct engine call.
 OPERATION_PLANS: dict[str, list[dict[str, Any]]] = {
+    "edit_document": [
+        {"id": "inspect_native", "engine": "pymupdf", "capability": "text_extract",
+         "purpose": "Read the existing text layer and its geometry before attempting any replacement.",
+         "when": "always"},
+        {"id": "inspect_objects", "engine": "pymupdf", "capability": "object_inspect",
+         "purpose": "Identify editable text spans, images, vectors, forms and unsupported source objects.",
+         "when": "always"},
+        {"id": "cross_check", "engine": "pdfjs", "capability": "text_extract",
+         "purpose": "Cross-check native text and page geometry against the browser viewer.",
+         "when": "when_browser_snapshot_available"},
+        {"id": "route_page", "engine": "alfalqi", "capability": "page_routing",
+         "purpose": "Choose the safest editing path per page and mark missing or uncertain regions.",
+         "when": "always"},
+        {"id": "native_replace", "engine": "pymupdf", "capability": "guarded_text_replace",
+         "purpose": "Edit the original PDF text only when the selected source span is supported and isolated.",
+         "when": "when_native_span_is_supported"},
+        {"id": "render_scan", "engine": "pymupdf", "capability": "render",
+         "purpose": "Render only scanned pages or regions that have no usable native text.",
+         "when": "when_text_layer_is_missing_or_incomplete"},
+        {"id": "ocr", "engine": "tesseract", "capability": "ocr_words",
+         "purpose": "Recognize missing regions; configured specialist engines may add independent candidates.",
+         "when": "when_text_layer_is_missing_or_incomplete"},
+        {"id": "style_analysis", "engine": "alfalqi", "capability": "style_analysis",
+         "purpose": "Estimate ink color, background complexity and whether lettering may be decorative or handwritten.",
+         "when": "when_reconstructing_image_text"},
+        {"id": "fuse_candidates", "engine": "alfalqi", "capability": "candidate_fusion",
+         "purpose": "Reconcile native text and OCR candidates by page identity and geometry; flag disagreements.",
+         "when": "when_multiple_candidates_exist"},
+        {"id": "overlay_fallback", "engine": "pdf_lib", "capability": "add_overlay",
+         "purpose": "Use the existing visual overlay path only when true source-text editing is unsupported.",
+         "when": "when_native_edit_is_unsupported_or_rejected"},
+        {"id": "roundtrip_validate", "engine": "pymupdf", "capability": "render",
+         "purpose": "Reopen the exported PDF and validate text, geometry, page count and rendered appearance.",
+         "when": "always"},
+        {"id": "visual_review", "engine": "pdfjs", "capability": "render",
+         "purpose": "Show the validated result and any unresolved OCR or layout warnings to the user.",
+         "when": "always"},
+    ],
     "render_page": [
         {"id": "render", "engine": "pdfjs", "capability": "render", "purpose": "Render the page in the browser viewer."},
     ],
@@ -178,8 +220,10 @@ def build_operation_plan(
                 "runtime_available": state == "available",
                 "purpose": template["purpose"],
                 "depends_on": [previous_step] if previous_step else [],
+                "when": template.get("when", "always"),
                 "modifies_pdf_bytes": template["id"] in {
-                    "compose", "reorder", "fill", "replace", "write_layer", "redact", "optimize"
+                    "compose", "reorder", "fill", "replace", "native_replace",
+                    "overlay_fallback", "write_layer", "redact", "optimize"
                 },
             })
             previous_step = step_id
@@ -191,6 +235,22 @@ def build_operation_plan(
         warnings.append(
             "Native paragraph reflow is not implemented. Existing isolated-span replacement is not paragraph editing."
         )
+    if "edit_document" in requested:
+        partial = True
+        warnings.append(
+            "The workflow prefers native source-text replacement, but only supported isolated spans are currently writable; general paragraph reflow is not available."
+        )
+        warnings.append(
+            "OCR is a recovery path for missing text, not proof of exact transcription. Conflicting or low-quality candidates must remain reviewable."
+        )
+        if profile.get("handwriting_candidate"):
+            warnings.append(
+                "Handwriting mode is experimental: use configured handwriting-capable workers as additional candidates and require user correction before accepting text."
+            )
+        if profile.get("decorative_text_candidate"):
+            warnings.append(
+                "Decorative lettering uses visual-style hints and OCR candidates; the original font cannot be inferred reliably from pixels alone."
+            )
     if "edit_isolated_text" in requested:
         partial = True
         warnings.append(
@@ -217,6 +277,27 @@ def build_operation_plan(
         "unavailable_capabilities": unavailable,
         "warnings": warnings,
         "context": profile,
+        "fallback_policy": {
+            "preferred": "native_source_edit",
+            "ocr_when": "native_text_missing_or_incomplete",
+            "overlay_when": "native_source_edit_unsupported_or_rejected",
+            "requires_roundtrip_validation": True,
+            "requires_user_review_for_low_quality_or_disagreement": True,
+        } if "edit_document" in requested else None,
+        "specialist_candidates": {
+            name: {
+                "engine_state": _engine_state(name, runtime),
+                "runtime_available": _engine_state(name, runtime) == "available",
+                "role": role,
+            }
+            for name, role in {
+                "paddleocr": "independent_arabic_ocr_candidate",
+                "easyocr": "optional_ocr_candidate",
+                "surya": "high_latency_ocr_candidate",
+                "muharaf": "handwriting_line_segmentation_candidate",
+                "paddleocr_vl": "document_layout_and_table_analysis",
+            }.items()
+        } if "edit_document" in requested else {},
         "source_modified": False,
         "pdf_written": False,
     }

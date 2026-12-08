@@ -21,7 +21,7 @@ services:
       - key: TESSERACT_TIMEOUT_SECONDS
         value: "25"
       - key: TESSERACT_RETRY_TIMEOUT_SECONDS
-        value: "12"
+        value: "20"
       - key: TESSERACT_RETRY_MAX_EDGE
         value: "800"
       - key: OCR_MAX_IMAGE_EDGE

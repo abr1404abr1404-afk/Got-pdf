@@ -787,3 +787,36 @@ header .hr2,
     font-size: .74rem !important;
   }
 }
+
+
+/* Reorderable thumbnail rows: drag on desktop and explicit arrows on touch. */
+#thumbsList .thumb-row{display:flex;align-items:stretch;gap:6px;min-width:0}
+#thumbsList .thumb-item{flex:1 1 auto;min-width:0;cursor:grab;touch-action:pan-y}
+#thumbsList .thumb-item.dragging{opacity:.42;cursor:grabbing}
+#thumbsList .thumb-item.drop-target{outline:2px dashed var(--acc);outline-offset:2px;background:color-mix(in srgb,var(--acc) 12%,var(--panel))}
+#thumbsList .thumb-reorder{display:flex;flex:0 0 32px;flex-direction:column;justify-content:center;gap:5px}
+#thumbsList .thumb-reorder button{min-width:30px;width:30px;height:34px;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font-weight:700}
+#thumbsList .thumb-reorder button:disabled{opacity:.3;cursor:default}
+@media(max-width:640px){
+ #thumbsList .thumb-row{gap:4px}
+ #thumbsList .thumb-reorder{flex-basis:28px}
+ #thumbsList .thumb-reorder button{min-width:28px;width:28px;height:38px}
+}
+
+
+/* Seven-category toolbar: icons, keyboard focus and responsive tab targets. */
+.hybrid-tab{display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
+.hybrid-tab .ic{width:17px;height:17px;stroke:currentColor;stroke-width:1.8}
+.hybrid-tab[aria-selected="true"]{font-weight:700}
+.hybrid-tab:focus-visible{outline:3px solid color-mix(in srgb,var(--acc) 55%,transparent);outline-offset:2px}
+.hybrid-panel:focus-visible{outline:2px solid color-mix(in srgb,var(--acc) 42%,transparent);outline-offset:-3px}
+@media(max-width:640px){
+  .hybrid-tabs{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px!important}
+  .hybrid-tab{min-width:0!important;min-height:43px!important;padding:5px 4px!important;gap:4px!important;font-size:.76rem!important;white-space:normal!important}
+  .hybrid-tab .ic{width:16px;height:16px}
+  .hybrid-tab span{overflow-wrap:anywhere}
+}
+@media(max-width:380px){
+  .hybrid-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .hybrid-tab{font-size:.7rem!important}
+}

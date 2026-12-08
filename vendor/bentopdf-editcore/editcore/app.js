@@ -9330,6 +9330,24 @@ async function openFile(file, sourceUrl = null, knownBytes) {
   $('inspector').hidden = false;
   fitZoom();
   updateChrome();
+  if (new URLSearchParams(location.search).has('testDiagnostics')) {
+    window.__editCoreDiagnostics = () => ({
+      pageIndex: P().pageIndex,
+      pageCount: P().pageCount,
+      pageWidth: P().pageWidth,
+      pageHeight: P().pageHeight,
+      objectCount: P().objectCount(),
+      paragraphCount: state.paragraphs.length,
+      editableCount: state.paragraphs.filter((p) => p.editable && !p.invisible).length,
+      invisibleCount: state.paragraphs.filter((p) => p.invisible).length,
+      paragraphs: state.paragraphs.map((p) => ({
+        text: (p.runs || []).map((r) => r.text).join(''),
+        editable: !!p.editable,
+        invisible: !!p.invisible,
+        fontFamilies: [...new Set((p.runs || []).map((r) => r.family))],
+      })),
+    });
+  }
 }
 
 async function saveFile() {
@@ -9364,8 +9382,14 @@ async function saveFile() {
   URL.revokeObjectURL(a.href);
   state.dirty = false;
   const savedKb = (bytes.length / 1024) | 0;
-  if (onSaved) onSaved(savedKb, state.fileName);
-  else toast('Saved ' + savedKb + ' KB');
+  if (onSaved) {
+    try {
+      await onSaved(savedKb, state.fileName, bytes);
+    } catch (error) {
+      console.error('Shared PDF workflow sync failed:', error);
+      toast('Saved locally; shared PDF session sync failed: ' + (error?.message || 'unknown error'));
+    }
+  } else toast('Saved ' + savedKb + ' KB');
 }
 
 let onSaved = null;
@@ -9647,7 +9671,16 @@ function wireUI() {
 
   $('fFamily').addEventListener('change', async (e) => {
     const fam = e.target.value;
-    await ensureLocalFontBytes(fam);
+    const bundled = ARABIC_FONT_LIBRARY.some((font) => font.family === fam);
+    if (bundled) {
+      const loaded = await ensureArabicFontAsset(fam);
+      if (!loaded) {
+        toast('Could not load this Arabic font. Check your connection and try again.');
+        return;
+      }
+    } else {
+      await ensureLocalFontBytes(fam);
+    }
     styleTargetRuns((s) => {
       s.family = fam;
     });
@@ -9665,6 +9698,7 @@ function wireUI() {
   $('sysFonts').addEventListener('click', () => loadSystemFonts(false));
   if (!new URLSearchParams(location.search).get('noauto'))
     loadSystemFonts(true);
+  // Arabic font options are initialized at module scope after the catalogue is declared.
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker
       .register('sw.js', { updateViaCache: 'none' })
@@ -10154,7 +10188,10 @@ async function loadSystemFonts(silent = false) {
         return o;
       })
     );
-    setSelectValue(sel, cur);
+    Promise.resolve().then(() => {
+      populateArabicFontOptions(sel);
+      setSelectValue(sel, cur);
+    });
     if (!silent) toast(fams.length + ' system font families available');
   } catch (err) {
     if (!silent) toast('Font access denied: ' + err.message);
@@ -10179,13 +10216,125 @@ async function ensureLocalFontBytes(family) {
   );
 }
 
+const ARABIC_FONT_LIBRARY = [
+  { family: 'Amiri', slug: 'amiri', file: 'Amiri-Regular.ttf', style: 'نسخ' },
+  { family: 'Aref Ruqaa', slug: 'arefruqaa', file: 'ArefRuqaa-Regular.ttf', style: 'رقعة' },
+  { family: 'Cairo', slug: 'cairo', file: 'Cairo[slnt,wght].ttf', weight: '200 1000', style: 'حديث' },
+  { family: 'El Messiri', slug: 'elmessiri', file: 'ElMessiri[wght].ttf', weight: '400 700', style: 'عرض' },
+  { family: 'Harmattan', slug: 'harmattan', file: 'Harmattan-Regular.ttf', style: 'نسخي' },
+  { family: 'IBM Plex Sans Arabic', slug: 'ibmplexsansarabic', file: 'IBMPlexSansArabic-Regular.ttf', style: 'حديث' },
+  { family: 'Lateef', slug: 'lateef', file: 'Lateef-Regular.ttf', style: 'نسخ' },
+  { family: 'Mada', slug: 'mada', file: 'Mada[wght].ttf', weight: '200 900', style: 'حديث' },
+  { family: 'Markazi Text', slug: 'markazitext', file: 'MarkaziText[wght].ttf', weight: '400 700', style: 'طباعي' },
+  { family: 'Mirza', slug: 'mirza', file: 'Mirza-Regular.ttf', style: 'نسخي' },
+  { family: 'Noto Kufi Arabic', slug: 'notokufiarabic', file: 'NotoKufiArabic[wght].ttf', weight: '100 900', style: 'كوفي' },
+  { family: 'Noto Naskh Arabic', slug: 'notonaskharabic', file: 'NotoNaskhArabic[wght].ttf', weight: '400 700', style: 'نسخ' },
+  { family: 'Noto Sans Arabic', slug: 'notosansarabic', file: 'NotoSansArabic[wdth,wght].ttf', weight: '100 900', style: 'حديث' },
+  { family: 'Readex Pro', slug: 'readexpro', file: 'ReadexPro[HEXP,wght].ttf', weight: '160 700', style: 'حديث' },
+  { family: 'Reem Kufi', slug: 'reemkufi', file: 'ReemKufi[wght].ttf', weight: '400 700', style: 'كوفي' },
+  { family: 'Scheherazade New', slug: 'scheherazadenew', file: 'ScheherazadeNew-Regular.ttf', style: 'نسخ' },
+  { family: 'Tajawal', slug: 'tajawal', file: 'Tajawal-Regular.ttf', style: 'حديث' },
+  { family: 'Vazirmatn', slug: 'vazirmatn', file: 'Vazirmatn[wght].ttf', weight: '100 900', style: 'حديث' },
+  { family: 'Kufam', slug: 'kufam', file: 'Kufam[wght].ttf', weight: '400 900', style: 'كوفي' },
+  { family: 'Rubik', slug: 'rubik', file: 'Rubik[wght].ttf', weight: '300 900', style: 'حديث' },
+  { family: 'Almarai', slug: 'almarai', file: 'Almarai-Regular.ttf', style: 'حديث' },
+  { family: 'Alexandria', slug: 'alexandria', file: 'Alexandria[wght].ttf', weight: '100 900', style: 'حديث' },
+  { family: 'Alkalami', slug: 'alkalami', file: 'Alkalami-Regular.ttf', style: 'نسخي' },
+  { family: 'Amiri Quran', slug: 'amiriquran', file: 'AmiriQuran-Regular.ttf', style: 'قرآني' },
+  { family: 'Badeen Display', slug: 'badeendisplay', file: 'BadeenDisplay-Regular.ttf', style: 'عرض' },
+  { family: 'Baloo Bhaijaan 2', slug: 'baloobhaijaan2', file: 'BalooBhaijaan2[wght].ttf', weight: '400 800', style: 'عرض' },
+  { family: 'Beiruti', slug: 'beiruti', file: 'Beiruti[wght].ttf', weight: '200 900', style: 'عرض' },
+  { family: 'Blaka', slug: 'blaka', file: 'Blaka-Regular.ttf', style: 'عرض' },
+  { family: 'Changa', slug: 'changa', file: 'Changa[wght].ttf', weight: '200 800', style: 'حديث' },
+  { family: 'Fustat', slug: 'fustat', file: 'Fustat[wght].ttf', weight: '200 800', style: 'حديث' },
+  { family: 'Gulzar', slug: 'gulzar', file: 'Gulzar-Regular.ttf', style: 'نسخي' },
+  { family: 'Jomhuria', slug: 'jomhuria', file: 'Jomhuria-Regular.ttf', style: 'عرض' },
+  { family: 'Katibeh', slug: 'katibeh', file: 'Katibeh-Regular.ttf', style: 'نسخي' },
+  { family: 'Lalezar', slug: 'lalezar', file: 'Lalezar-Regular.ttf', style: 'عرض' },
+  { family: 'Lemonada', slug: 'lemonada', file: 'Lemonada[wght].ttf', weight: '300 700', style: 'عرض' },
+  { family: 'Marhey', slug: 'marhey', file: 'Marhey[wght].ttf', weight: '300 700', style: 'عرض' },
+  { family: 'Noto Nastaliq Urdu', slug: 'notonastaliqurdu', file: 'NotoNastaliqUrdu[wght].ttf', weight: '400 700', style: 'نستعليق' },
+  { family: 'Rakkas', slug: 'rakkas', file: 'Rakkas-Regular.ttf', style: 'عرض' },
+  { family: 'Ruwudu', slug: 'ruwudu', file: 'Ruwudu-Regular.ttf', style: 'نسخي' },
+  { family: 'Zain', slug: 'zain', file: 'Zain-Regular.ttf', style: 'يدوي' },
+  { family: 'Qahiri', slug: 'qahiri', file: 'Qahiri-Regular.ttf', style: 'نسخي' },
+  { family: 'Vibes', slug: 'vibes', file: 'Vibes-Regular.ttf', style: 'يدوي' },
+  { family: 'Parastoo', slug: 'parastoo', file: 'Parastoo[wght].ttf', weight: '400 700', style: 'نسخي' },
+  { family: 'Playpen Sans Arabic', slug: 'playpensansarabic', file: 'PlaypenSansArabic[wght].ttf', weight: '100 800', style: 'يدوي' },
+];
+
+const ARABIC_FONT_PRELOAD = [
+  'Noto Naskh Arabic',
+  'Noto Sans Arabic',
+  'Noto Kufi Arabic',
+  'Amiri',
+  'IBM Plex Sans Arabic',
+  'Scheherazade New',
+];
+const arabicFontPromises = new Map();
+const ARABIC_FONT_BASE =
+  'https://raw.githubusercontent.com/google/fonts/main/ofl/';
+
+function populateArabicFontOptions(select) {
+  if (!select) return;
+  let group = select.querySelector('optgroup[data-arabic-fonts="1"]');
+  if (!group) {
+    group = document.createElement('optgroup');
+    group.label = 'Arabic fonts — خطوط عربية';
+    group.dataset.arabicFonts = '1';
+    select.appendChild(group);
+  }
+  for (const font of ARABIC_FONT_LIBRARY) {
+    if ([...group.querySelectorAll('option')].some((option) => option.value === font.family))
+      continue;
+    const option = document.createElement('option');
+    option.value = font.family;
+    option.textContent = font.family + ' — ' + font.style;
+    group.appendChild(option);
+  }
+}
+
+async function ensureArabicFontAsset(family) {
+  const entry = ARABIC_FONT_LIBRARY.find((font) => font.family === family);
+  if (!entry) return false;
+  if (PdfEngine.localFonts.has(family)) return true;
+  if (arabicFontPromises.has(family)) return arabicFontPromises.get(family);
+  const promise = (async () => {
+    const url = ARABIC_FONT_BASE + entry.slug + '/' + encodeURIComponent(entry.file);
+    const response = await fetch(url, { mode: 'cors', credentials: 'omit' });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (!isLoadableSfnt(bytes)) throw new Error('Unsupported font file');
+    const face = new FontFace(family, bytes.buffer, {
+      weight: entry.weight || '400',
+      style: 'normal',
+    });
+    await face.load();
+    document.fonts.add(face);
+    PdfEngine.localFonts.set(family, bytes);
+    return true;
+  })().catch((error) => {
+    arabicFontPromises.delete(family);
+    console.warn('Arabic font load failed:', family, error);
+    return false;
+  });
+  arabicFontPromises.set(family, promise);
+  return promise;
+}
+
+async function loadArabicFontLibrary() {
+  populateArabicFontOptions($('fFamily'));
+  await Promise.allSettled(
+    ARABIC_FONT_PRELOAD.map((family) => ensureArabicFontAsset(family))
+  );
+}
+
 const SCRIPT_FONT_CANDIDATES = [
   'Geeza Pro',
   'Al Nile',
   'Damascus',
   'Baghdad',
-  'Noto Naskh Arabic',
-  'Noto Sans Arabic',
+  ...ARABIC_FONT_LIBRARY.map((font) => font.family),
   'Arial Unicode MS',
   'Arial Hebrew',
   'Lucida Grande',
@@ -10263,3 +10412,8 @@ export {
   endEdit,
   saveFile,
 };
+
+// The font picker exists in the host page before this module is imported.
+// Populate it independently of PDFium startup so the Arabic font catalogue
+// remains available even while the PDF engine is still initializing.
+Promise.resolve().then(() => loadArabicFontLibrary());

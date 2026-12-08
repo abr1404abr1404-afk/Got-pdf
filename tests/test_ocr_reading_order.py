@@ -151,6 +151,20 @@ class ReadingOrderTests(unittest.TestCase):
             row("يمين أسفل", 250, 70, 340, 90),
         ]
         result = reading_order(rows)
+        self.assertEqual(
+            [item["text"] for item in result],
+            ["عنوان الصفحة", "يمين أعلى", "يمين أسفل", "يسار أعلى", "يسار أسفل"],
+        )
+
+    def test_interstitial_spanning_heading_uses_conservative_line_order(self):
+        rows = [
+            row("يمين أعلى", 250, 10, 340, 30),
+            row("يسار أعلى", 10, 10, 100, 30),
+            row("عنوان فاصل", 10, 45, 340, 63),
+            row("يسار أسفل", 10, 80, 100, 100),
+            row("يمين أسفل", 250, 80, 340, 100),
+        ]
+        result = reading_order(rows)
         self.assertEqual(len(result), len(rows))
         self.assertCountEqual([item["text"] for item in result], [item["text"] for item in rows])
 
@@ -262,6 +276,50 @@ class ImagePreprocessingSafetyTests(unittest.TestCase):
         self.assertEqual(adaptive_threshold_block_size(1200, 800), 31)
 
 
+class DeskewConservativeGuardTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        deskew_node = next(
+            node for node in TREE.body
+            if isinstance(node, ast.FunctionDef) and node.name == "_deskew"
+        )
+        module = ast.Module(body=[deskew_node], type_ignores=[])
+        ast.fix_missing_locations(module)
+
+        class Cv2Stub:
+            COLOR_BGR2GRAY = 1
+
+            @staticmethod
+            def cvtColor(image, code):
+                return image
+
+            @staticmethod
+            def Canny(image, *args, **kwargs):
+                return image
+
+            @staticmethod
+            def HoughLinesP(*args, **kwargs):
+                return None
+
+        namespace = {"np": type("NumpyStub", (), {"ndarray": object, "pi": 3.141592653589793}), "cv2": Cv2Stub()}
+        exec(compile(module, "main.py", "exec"), namespace)
+        cls.deskew = staticmethod(namespace["_deskew"])
+
+    def test_tiny_image_is_returned_unchanged(self):
+        class TinyImage:
+            shape = (40, 200, 3)
+
+        image = TinyImage()
+        self.assertIs(self.deskew(image), image)
+
+    def test_scan_without_detectable_lines_is_returned_unchanged(self):
+        class NormalImage:
+            shape = (200, 400, 3)
+
+        image = NormalImage()
+        self.assertIs(self.deskew(image), image)
+
+
 class OcrModeTests(unittest.TestCase):
     def run_mode(self, mode):
         main_tree = ast.parse(SOURCE)
@@ -270,7 +328,8 @@ class OcrModeTests(unittest.TestCase):
         focus_crop = next(node for node in main_tree.body if isinstance(node, ast.FunctionDef) and node.name == "_document_focus_crop")
         routing_tree = ast.parse(pathlib.Path("ocr_routing.py").read_text(encoding="utf-8"))
         paddle_fallback_helper = next(node for node in routing_tree.body if isinstance(node, ast.FunctionDef) and node.name == "should_try_paddle_fallback")
-        module = ast.Module(body=[paddle_helper, focus_crop, paddle_fallback_helper, hybrid], type_ignores=[])
+        nuqta_route_helper = next(node for node in routing_tree.body if isinstance(node, ast.FunctionDef) and node.name == "should_route_nuqta")
+        module = ast.Module(body=[paddle_helper, focus_crop, paddle_fallback_helper, nuqta_route_helper, hybrid], type_ignores=[])
         ast.fix_missing_locations(module)
         calls = []
         namespace = {
@@ -294,6 +353,9 @@ class OcrModeTests(unittest.TestCase):
             "engine_capability_report": lambda statuses: statuses,
             "run_optional_ocr_worker": lambda *args, **kwargs: ([], "not_configured"),
             "OPTIONAL_OCR_ALL_PAGES": False,
+            "NUQTA_OCR_URL": "",
+            "NUQTA_OCR_API_KEY": "",
+            "NUQTA_OCR_ALL_PAGES": False,
             "OPTIONAL_OCR_WORKER_TIMEOUT": 45,
             "SURYA_OCR_URL": "",
             "SURYA_OCR_API_KEY": "",
@@ -331,6 +393,58 @@ class BrowserArabicOcrRegressionTests(unittest.TestCase):
         self.assertGreaterEqual(source.count(expected), 2)
         self.assertNotIn(r'[\\u0600-\\u06ff', source)
 
+
+class DocumentLayoutPreservationTests(unittest.TestCase):
+    def test_text_without_geometry_is_preserved_and_marked_unclassified(self):
+        from document_layout import analyze_layout
+
+        lines = [
+            {"text": "نص OCR بلا إحداثيات", "confidence": 91},
+            {"text": "سطر محدد هندسياً", "bbox": [10, 40, 240, 70]},
+        ]
+        result = analyze_layout(lines, 300, 400)
+        self.assertEqual(len(result["lines"]), 2)
+        self.assertEqual(
+            [item["text"] for item in result["lines"]],
+            ["نص OCR بلا إحداثيات", "سطر محدد هندسياً"],
+        )
+        self.assertEqual(result["reading_order"], [1, 0])
+        self.assertEqual(result["lines"][0]["region"], "unclassified")
+        self.assertEqual(result["lines"][0]["reading_order"], 2)
+        self.assertEqual(result["lines"][1]["reading_order"], 1)
+        self.assertEqual(result["regions"]["unclassified"], 1)
+
+    def test_invalid_geometry_does_not_drop_text_or_break_reading_order(self):
+        from document_layout import analyze_layout
+
+        lines = [
+            {"text": "الأول", "bbox": [10, 10, 100, 30]},
+            {"text": "صندوق معكوس", "bbox": [90, 60, 20, 40]},
+            {"text": "الثاني", "bbox": [10, 80, 100, 100]},
+        ]
+        result = analyze_layout(lines, 300, 400)
+        self.assertEqual(len(result["lines"]), 3)
+        self.assertEqual(
+            [item["text"] for item in result["lines"]],
+            ["الأول", "صندوق معكوس", "الثاني"],
+        )
+        self.assertCountEqual(result["reading_order"], [0, 1, 2])
+        self.assertEqual(result["lines"][1]["region"], "unclassified")
+        self.assertEqual(result["regions"]["unclassified"], 1)
+
+    def test_page_direction_includes_unlocated_arabic_ocr_text(self):
+        from document_layout import analyze_layout
+
+        lines = [
+            {"text": "هذا نص عربي محفوظ دون صندوق"},
+            {"text": "وهذا سطر عربي إضافي بلا إحداثيات"},
+            {"text": "English located line", "bbox": [10, 40, 240, 70]},
+        ]
+        result = analyze_layout(lines, 300, 400)
+        self.assertEqual(result["direction"], "rtl")
+        self.assertEqual(result["lines"][0]["region"], "unclassified")
+        self.assertEqual(result["lines"][1]["region"], "unclassified")
+        self.assertEqual(result["lines"][2]["region"], "body")
 
 if __name__ == "__main__":
     unittest.main()

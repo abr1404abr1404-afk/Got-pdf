@@ -1,0 +1,266 @@
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { chromium } from "playwright";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+
+const root = process.cwd();
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "alfalqi-editcore-arabic-"));
+const fixturePath = path.join(tempDir, "arabic-source.pdf");
+const preservedArabicCases = [
+  "السلام",
+  "عليكم",
+  "رقم الطلب 12345",
+  "Order A-17",
+  "الأرقام العربية",
+  "اللاتينية 67890",
+  "علامات الترقيم",
+  "اختبار",
+];
+let server;
+let browser;
+let baseUrl;
+
+before(async () => {
+  execFileSync("python", ["tests/ui/create_editcore_arabic_fixture.py", fixturePath], {
+    cwd: root,
+    stdio: "inherit"
+  });
+  server = http.createServer((request, response) => {
+    const pathname = new URL(request.url, "http://127.0.0.1").pathname;
+    const target = path.resolve(root, "." + decodeURIComponent(pathname));
+    if (!target.startsWith(root + path.sep)) {
+      response.writeHead(403).end();
+      return;
+    }
+    try {
+      const body = fs.readFileSync(target);
+      const ext = path.extname(target);
+      const type = ext === ".html" ? "text/html; charset=utf-8" :
+        ext === ".js" ? "text/javascript; charset=utf-8" :
+        ext === ".css" ? "text/css; charset=utf-8" : "application/octet-stream";
+      response.writeHead(200, { "content-type": type });
+      response.end(body);
+    } catch {
+      response.writeHead(404).end("Not found");
+    }
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  baseUrl = "http://127.0.0.1:" + server.address().port;
+  browser = await chromium.launch({ headless: true });
+});
+
+after(async () => {
+  await browser?.close();
+  await new Promise(resolve => server?.close(resolve));
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editing round-trip", { timeout: 240000 }, async () => {
+  const page = await browser.newPage({ acceptDownloads: true });
+  const pageErrors = [];
+  page.on("pageerror", error => pageErrors.push(error.message));
+  await page.addInitScript(() => {
+    window.__testPageErrors = [];
+    window.addEventListener("error", event => {
+      window.__testPageErrors.push({
+        message: event.message,
+        filename: event.filename,
+        line: event.lineno,
+        column: event.colno,
+        stack: event.error?.stack || ""
+      });
+    });
+    window.addEventListener("unhandledrejection", event => {
+      window.__testPageErrors.push({
+        message: String(event.reason?.message || event.reason),
+        stack: event.reason?.stack || ""
+      });
+    });
+  });
+  const consoleErrors = [];
+  const failedRequests = [];
+  page.on("console", message => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("requestfailed", request => failedRequests.push({
+    url: request.url(),
+    error: request.failure()?.errorText || "unknown"
+  }));
+  page.on("pageerror", error => page.evaluate(message => window.__testPageErrors.push(message), error.message).catch(() => {}));
+  try {
+    await page.goto(baseUrl + "/edit-pdf-text.html?testDiagnostics=1", { waitUntil: "domcontentloaded" });
+    try {
+      await page.waitForFunction(() =>
+        document.querySelectorAll('#fFamily optgroup[data-arabic-fonts="1"] option').length === 44,
+        null, { timeout: 15000 }
+      );
+    } catch (error) {
+      const startup = await page.evaluate(() => ({
+        pickerPresent: Boolean(document.querySelector("#fFamily")),
+        pickerOptions: document.querySelectorAll("#fFamily option").length,
+        arabicOptions: document.querySelectorAll('#fFamily optgroup[data-arabic-fonts="1"] option').length,
+        pageErrors: window.__testPageErrors || []
+      }));
+      throw new Error("Arabic font catalogue did not initialize: " +
+        JSON.stringify({ startup, consoleErrors, failedRequests }) + " | " + error.message);
+    }
+    const arabicFontFamilies = await page.locator("#fFamily option").evaluateAll(options =>
+      options.map(option => option.value)
+    );
+    const requiredArabicFonts = [
+      "Amiri", "Aref Ruqaa", "Cairo", "El Messiri", "Harmattan",
+      "IBM Plex Sans Arabic", "Lateef", "Mada", "Markazi Text", "Mirza",
+      "Noto Kufi Arabic", "Noto Naskh Arabic", "Noto Sans Arabic",
+      "Readex Pro", "Reem Kufi", "Scheherazade New", "Tajawal",
+      "Vazirmatn", "Kufam", "Rubik",
+      "Almarai", "Alexandria", "Alkalami", "Amiri Quran", "Badeen Display",
+      "Baloo Bhaijaan 2", "Beiruti", "Blaka", "Changa", "Fustat", "Gulzar",
+      "Jomhuria", "Katibeh", "Lalezar", "Lemonada", "Marhey",
+      "Noto Nastaliq Urdu", "Rakkas", "Ruwudu", "Zain", "Qahiri", "Vibes",
+      "Parastoo", "Playpen Sans Arabic"
+    ];
+    for (const family of requiredArabicFonts) {
+      assert.ok(arabicFontFamilies.includes(family),
+        "Arabic font selector must expose " + family);
+    }
+    await page.locator("#fFamily").evaluate(select => {
+      select.value = "Amiri";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await page.waitForFunction(() =>
+      [...document.fonts].some(face =>
+        face.family.replace(/["']/g, "") === "Amiri" && face.status === "loaded"
+      ),
+      null, { timeout: 45000 }
+    );
+    try {
+      await page.waitForFunction(() => window.__pdfSourceChangeReady === true, null, { timeout: 15000 });
+    } catch {
+      const startup = await page.evaluate(() => ({
+        title: document.title,
+        pickerPresent: Boolean(document.querySelector("#pdf-source")),
+        status: document.querySelector("#editor-status")?.textContent || "",
+        pageErrors: window.__testPageErrors || []
+      }));
+      throw new Error("Native editor module did not register its PDF picker: " +
+        JSON.stringify({ startup, consoleErrors, failedRequests }));
+    }
+    await page.locator("#pdf-source").setInputFiles({
+      name: "arabic-source.pdf",
+      mimeType: "application/pdf",
+      buffer: fs.readFileSync(fixturePath)
+    });
+
+    await page.waitForFunction(() => {
+      const name = document.querySelector("#docName").textContent;
+      const status = document.querySelector("#editor-status").textContent;
+      return name === "arabic-source.pdf" || status.includes("تعذر");
+    }, null, { timeout: 120000 });
+    const openState = await page.evaluate(() => ({
+      name: document.querySelector("#docName").textContent,
+      status: document.querySelector("#editor-status").textContent,
+      title: document.title,
+      pageWidth: document.querySelector("#page").width,
+      pageErrors: window.__testPageErrors || [],
+    }));
+    assert.equal(
+      openState.name,
+      "arabic-source.pdf",
+      "EditCore did not finish opening the Arabic PDF: " + JSON.stringify(openState)
+    );
+    await page.waitForFunction(() =>
+      document.querySelector("#page").width > 0 &&
+      typeof window.__editCoreDiagnostics === "function",
+      null, { timeout: 30000 }
+    );
+    const diagnostics = await page.evaluate(() => window.__editCoreDiagnostics());
+    const editableBoxes = page.locator("#overlay .para-box:not(.block-box)");
+    const editableParagraphs = await editableBoxes.count();
+    assert.ok(
+      editableParagraphs >= 5,
+      "PDFium must expose all five Arabic/RTL source paragraphs as editable. Diagnostics: " +
+        JSON.stringify(diagnostics)
+    );
+
+    await editableBoxes.first().click({ force: true });
+    const editor = page.locator("#overlay .editor [contenteditable=true]");
+    await editor.waitFor({ state: "visible", timeout: 15000 });
+    await editor.fill("تم تعديل النص العربي بنجاح");
+    await editor.press("Tab");
+    await page.waitForFunction(() => !document.querySelector("#save").disabled, null, { timeout: 15000 });
+
+    const downloadPromise = page.waitForEvent("download");
+    await page.locator("#save").click();
+    const download = await downloadPromise;
+    const savedPath = await download.path();
+    assert.ok(savedPath, "EditCore must produce a downloadable PDF");
+    const savedBytes = fs.readFileSync(savedPath);
+    assert.ok(savedBytes.subarray(0, 5).toString() === "%PDF-", "Export must be a PDF");
+    assert.notDeepEqual(savedBytes, fs.readFileSync(fixturePath), "Exported PDF must contain the edit");
+
+    const extracted = execFileSync("python", ["-c",
+      "import fitz,sys,unicodedata; d=fitz.open(sys.argv[1]); print(unicodedata.normalize('NFKC',chr(10).join(p.get_text() for p in d)))",
+      savedPath
+    ], { encoding: "utf8" });
+    assert.ok(extracted.includes("تم تعديل النص العربي بنجاح"),
+      "Saved PDF text extraction/search must preserve the edited Arabic phrase: " + extracted);
+    const compactUnicode = value => value.normalize("NFKC")
+      .replace(/\s+/gu, "")
+      .replace(/\p{M}/gu, "");
+    for (const phrase of preservedArabicCases) {
+      assert.ok(compactUnicode(extracted).includes(compactUnicode(phrase)),
+        "Saving an Arabic paragraph must preserve neighboring RTL/mixed-script content " +
+          JSON.stringify(phrase) + ": " + extracted);
+    }
+    for (const digit of "١٢٣٤٥") {
+      assert.ok(extracted.includes(digit),
+        "Saving an Arabic paragraph must preserve Arabic-Indic digit " + digit);
+    }
+    assert.ok((extracted.match(/\p{M}/gu) || []).length >= 4,
+      "Saving an Arabic paragraph must preserve its combining diacritics: " + extracted);
+
+    await page.locator("#file").setInputFiles({
+      name: "arabic-edited.pdf",
+      mimeType: "application/pdf",
+      buffer: savedBytes
+    });
+    await page.waitForFunction(() =>
+      document.querySelector("#docName").textContent === "arabic-edited.pdf" &&
+      document.querySelectorAll("#overlay .para-box:not(.block-box)").length >= 5,
+      null, { timeout: 60000 });
+
+    const reopenedBoxes = page.locator("#overlay .para-box:not(.block-box)");
+    const reopenedParagraphs = await reopenedBoxes.count();
+    const reopenedTexts = [];
+    for (let i = 0; i < reopenedParagraphs; i++) {
+      await reopenedBoxes.nth(i).click({ force: true });
+      const reopenedEditor = page.locator("#overlay .editor [contenteditable=true]");
+      await reopenedEditor.waitFor({ state: "visible", timeout: 15000 });
+      const reopenedText = (await reopenedEditor.textContent()) || "";
+      assert.ok(reopenedText.trim().length > 0,
+        "Every Arabic/RTL paragraph must remain editable after reopening (paragraph " + i + ")");
+      if (i === 0) {
+        assert.ok(reopenedText.normalize("NFKC").includes("تم تعديل النص العربي بنجاح"),
+          "Reopened PDFium model must contain the edited Arabic text: " + reopenedText);
+      }
+      reopenedTexts.push(reopenedText);
+      await reopenedEditor.press("Escape");
+    }
+
+    assert.deepEqual(pageErrors, [], "Browser runtime must not report uncaught errors");
+    console.log("EDITCORE_ARABIC_RTL_ROUND_TRIP=PASS", JSON.stringify({
+      editableParagraphs,
+      reopenedParagraphs,
+      savedBytes: savedBytes.length,
+      extractedArabic: extracted.includes("تم تعديل النص العربي بنجاح"),
+      preservedCases: preservedArabicCases.length,
+      reopenedArabic: reopenedTexts[0]
+    }));
+  } finally {
+    await page.close();
+  }
+});

@@ -95,14 +95,12 @@ def inspect_pdf_to_snapshot(pdf_bytes: bytes, *, max_pages: int = 500) -> Docume
                         bbox = span.get("bbox")
                         if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
                             continue
-                        # PyMuPDF reports unrotated page coordinates; shift the
-                        # CropBox origin so all engines share the same page-local space.
-                        x0, y0, x1, y1 = (
-                            float(bbox[0]) - float(crop.x0),
-                            float(bbox[1]) - float(crop.y0),
-                            float(bbox[2]) - float(crop.x0),
-                            float(bbox[3]) - float(crop.y0),
-                        )
+                        # Text span bboxes from get_text("dict") are already
+                        # expressed in the visible page's CropBox-local coordinate
+                        # space. Unlike drawing/image/annotation geometry below,
+                        # subtracting crop.x0/crop.y0 here would apply the crop
+                        # translation twice and move text outside the page.
+                        x0, y0, x1, y1 = (float(value) for value in bbox)
                         if x1 < x0 or y1 < y0:
                             continue
                         bounds = Rect(x0, y0, x1, y1)
@@ -154,12 +152,9 @@ def inspect_pdf_to_snapshot(pdf_bytes: bytes, *, max_pages: int = 500) -> Docume
                 bbox = info.get("bbox")
                 if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
                     continue
-                x0, y0, x1, y1 = (
-                    float(bbox[0]) - float(crop.x0),
-                    float(bbox[1]) - float(crop.y0),
-                    float(bbox[2]) - float(crop.x0),
-                    float(bbox[3]) - float(crop.y0),
-                )
+                # Image placement bboxes are returned in page-local
+                # coordinates after CropBox application.
+                x0, y0, x1, y1 = (float(value) for value in bbox)
                 if x1 <= x0 or y1 <= y0:
                     continue
                 image_xref = int(info.get("xref", 0) or 0)
@@ -196,11 +191,12 @@ def inspect_pdf_to_snapshot(pdf_bytes: bytes, *, max_pages: int = 500) -> Docume
                 rect = drawing.get("rect")
                 if rect is None:
                     continue
+                # get_drawings() already reports page-local coordinates
+                # after CropBox application, just like text span bboxes.
+                # Do not subtract the CropBox origin a second time.
                 x0, y0, x1, y1 = (
-                    float(rect.x0) - float(crop.x0),
-                    float(rect.y0) - float(crop.y0),
-                    float(rect.x1) - float(crop.x0),
-                    float(rect.y1) - float(crop.y0),
+                    float(rect.x0), float(rect.y0),
+                    float(rect.x1), float(rect.y1),
                 )
                 if x1 < x0 or y1 < y0:
                     continue
@@ -236,11 +232,11 @@ def inspect_pdf_to_snapshot(pdf_bytes: bytes, *, max_pages: int = 500) -> Docume
                 annotation_records = []
             for annotation_index, annotation in enumerate(annotation_records):
                 rect = annotation.rect
+                # Annotation rectangles follow the page's current
+                # CropBox-local coordinate system; retain them as returned.
                 x0, y0, x1, y1 = (
-                    float(rect.x0) - float(crop.x0),
-                    float(rect.y0) - float(crop.y0),
-                    float(rect.x1) - float(crop.x0),
-                    float(rect.y1) - float(crop.y0),
+                    float(rect.x0), float(rect.y0),
+                    float(rect.x1), float(rect.y1),
                 )
                 annotation_info = dict(annotation.info or {})
                 annotation_payload = {
@@ -265,11 +261,11 @@ def inspect_pdf_to_snapshot(pdf_bytes: bytes, *, max_pages: int = 500) -> Docume
                 widget_records = []
             for widget_index, widget in enumerate(widget_records):
                 rect = widget.rect
+                # Widget rectangles are already relative to the visible
+                # page; avoid applying the CropBox translation twice.
                 x0, y0, x1, y1 = (
-                    float(rect.x0) - float(crop.x0),
-                    float(rect.y0) - float(crop.y0),
-                    float(rect.x1) - float(crop.x0),
-                    float(rect.y1) - float(crop.y0),
+                    float(rect.x0), float(rect.y0),
+                    float(rect.x1), float(rect.y1),
                 )
                 widget_payload = {
                     "name": widget.field_name, "type": widget.field_type,
@@ -296,15 +292,14 @@ def inspect_pdf_to_snapshot(pdf_bytes: bytes, *, max_pages: int = 500) -> Docume
                 rect = link.get("from")
                 if rect is None:
                     continue
-                # PyMuPDF returns link rectangles in rotated display coordinates;
-                # map them back before storing the canonical unrotated page geometry.
+                # Link rectangles are already CropBox-local. Rotation changes
+                # their display-space orientation, so undo only that transform;
+                # subtracting the CropBox origin here would shift them twice.
                 if page.rotation:
                     rect = rect * page.derotation_matrix
                 x0, y0, x1, y1 = (
-                    float(rect.x0) - float(crop.x0),
-                    float(rect.y0) - float(crop.y0),
-                    float(rect.x1) - float(crop.x0),
-                    float(rect.y1) - float(crop.y0),
+                    float(rect.x0), float(rect.y0),
+                    float(rect.x1), float(rect.y1),
                 )
                 link_payload = {
                     "kind": link.get("kind"), "uri": link.get("uri"),

@@ -25,14 +25,23 @@ def normalize_worker_rows(payload: Any, engine: str, width: int, height: int) ->
             if not text or not isinstance(box, (list, tuple)) or len(box) != 4:
                 continue
             x0, y0, x1, y1 = (int(round(float(v))) for v in box)
-            confidence = _normalize_confidence(item.get("confidence", 0))
+            raw_confidence = item.get("confidence")
+            confidence = _normalize_confidence(raw_confidence) if raw_confidence is not None else None
         except (TypeError, ValueError, OverflowError):
             continue
         x0, x1 = max(0, min(width, x0)), max(0, min(width, x1))
         y0, y1 = max(0, min(height, y0)), max(0, min(height, y1))
         if x1 <= x0 or y1 <= y0:
             continue
-        rows.append({"text": text, "confidence": confidence, "bbox": [x0, y0, x1, y1], "engine": engine})
+        row = {
+            "text": text,
+            "bbox": [x0, y0, x1, y1],
+            "engine": engine,
+            "confidence_available": confidence is not None,
+        }
+        if confidence is not None:
+            row["confidence"] = confidence
+        rows.append(row)
     return rows
 
 def run_optional_ocr_worker(image: np.ndarray, language: str, base_url: str, api_key: str = "", engine: str = "optional", timeout_seconds: int = 45) -> tuple[list[dict], str | None]:

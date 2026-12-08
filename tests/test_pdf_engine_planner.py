@@ -48,6 +48,42 @@ class PdfEnginePlannerTests(unittest.TestCase):
         self.assertEqual(plan["status"], "blocked")
         self.assertEqual(plan["unavailable_capabilities"][0]["engine"], "pymupdf")
 
+
+    def test_unified_edit_workflow_prefers_native_edit_then_conditional_fallbacks(self):
+        plan = build_operation_plan(["edit_document"])
+        self.assertEqual(plan["status"], "needs_runtime_probe")
+        self.assertFalse(plan["source_modified"])
+        self.assertFalse(plan["pdf_written"])
+        steps = {step["id"].split(".", 1)[1]: step for step in plan["steps"]}
+        self.assertEqual(steps["native_replace"]["when"], "when_native_span_is_supported")
+        self.assertEqual(steps["ocr"]["when"], "when_text_layer_is_missing_or_incomplete")
+        self.assertEqual(steps["overlay_fallback"]["when"], "when_native_edit_is_unsupported_or_rejected")
+        self.assertTrue(steps["roundtrip_validate"]["when"] == "always")
+        self.assertTrue(steps["native_replace"]["modifies_pdf_bytes"])
+        self.assertTrue(steps["overlay_fallback"]["modifies_pdf_bytes"])
+        self.assertEqual(plan["fallback_policy"]["preferred"], "native_source_edit")
+        self.assertTrue(plan["fallback_policy"]["requires_roundtrip_validation"])
+
+    def test_unified_workflow_reports_specialist_workers_without_claiming_availability(self):
+        plan = build_operation_plan(["edit_document"], context={
+            "handwriting_candidate": True,
+            "decorative_text_candidate": True,
+        })
+        specialists = plan["specialist_candidates"]
+        self.assertEqual(specialists["muharaf"]["engine_state"], "optional_opt_in")
+        self.assertFalse(specialists["muharaf"]["runtime_available"])
+        self.assertTrue(any("Handwriting mode is experimental" in warning for warning in plan["warnings"]))
+        self.assertTrue(any("Decorative lettering" in warning for warning in plan["warnings"]))
+
+    def test_unified_workflow_uses_only_explicitly_available_specialist_workers(self):
+        plan = build_operation_plan(["edit_document"], availability={
+            "pymupdf": True, "pdfjs": True, "pdf_lib": True, "tesseract": True,
+            "paddleocr": True, "muharaf": True,
+        })
+        self.assertTrue(plan["specialist_candidates"]["paddleocr"]["runtime_available"])
+        self.assertTrue(plan["specialist_candidates"]["muharaf"]["runtime_available"])
+        self.assertFalse(plan["specialist_candidates"]["surya"]["runtime_available"])
+
     def test_invalid_and_empty_operations_are_rejected(self):
         with self.assertRaises(ValueError):
             build_operation_plan([])

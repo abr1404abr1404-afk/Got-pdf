@@ -24,6 +24,8 @@ class OptionalIntegrationReadinessTests(unittest.IsolatedAsyncioTestCase):
             patch.object(main, "OPENAI_API_KEY", ""),
             patch.object(main, "GOTENBERG_URL", ""),
             patch.object(main, "PADDLEOCR_VL_URL", ""),
+            patch.object(main, "NUQTA_OCR_URL", ""),
+            patch.object(main, "NUQTA_OCR_API_KEY", ""),
         ):
             response = await self.client.get("/api/health")
         self.assertEqual(response.status_code, 200)
@@ -31,6 +33,9 @@ class OptionalIntegrationReadinessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["ai_status"], "not_configured")
         self.assertEqual(payload["office_conversion_status"], "not_configured")
         self.assertEqual(payload["paddleocr_vl_status"], "not_configured")
+        self.assertFalse(payload["nuqta_worker_configured"])
+        self.assertTrue(payload["ai_personal_key_supported"])
+        self.assertFalse(payload["assistant_daily_budget_enabled"])
         capabilities = payload["capabilities"]
         for key in ("assistant.chat", "assistant.extract",
                     "convert.office_to_pdf", "document.parse"):
@@ -44,6 +49,8 @@ class OptionalIntegrationReadinessTests(unittest.IsolatedAsyncioTestCase):
             patch.object(main, "OPENAI_API_KEY", "test-only-not-a-real-key"),
             patch.object(main, "GOTENBERG_URL", "http://gotenberg.invalid"),
             patch.object(main, "PADDLEOCR_VL_URL", "http://paddle-vl.invalid"),
+            patch.object(main, "NUQTA_OCR_URL", "https://nuqta-worker.example"),
+            patch.object(main, "NUQTA_OCR_API_KEY", "test-only-worker-key"),
         ):
             response = await self.client.get("/api/health")
         self.assertEqual(response.status_code, 200)
@@ -51,6 +58,7 @@ class OptionalIntegrationReadinessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["ai_status"], "configured_unverified")
         self.assertEqual(payload["office_conversion_status"], "configured_unverified")
         self.assertEqual(payload["paddleocr_vl_status"], "configured_unverified")
+        self.assertTrue(payload["nuqta_worker_configured"])
         for key in ("assistant.chat", "assistant.extract",
                     "convert.office_to_pdf", "document.parse"):
             with self.subTest(capability=key):

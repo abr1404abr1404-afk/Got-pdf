@@ -19,7 +19,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y fonts-noto-core fonts-dejavu-core libraqm0 libharfbuzz0b libfribidi0 poppler-utils tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng libreoffice-writer
           python -m pip install 'fastapi==0.115.12' 'httpx>=0.27,<1' 'python-multipart>=0.0.9' 'numpy>=1.26,<2' 'opencv-python-headless>=4.10,<5' 'pytesseract>=0.3.13' 'PyMuPDF>=1.28.0,<2' 'Pillow>=10.3' 'python-docx>=1.1,<2' 'openpyxl>=3.1,<4' 'pdf2docx>=0.5.8,<0.6'
       - name: Compile Python source
-        run: python -m py_compile main.py document_model.py document_reconciliation.py document_snapshot_codec.py document_operations.py pdf_engine_planner.py pymupdf_adapter.py pdf_paragraph_model.py pdf_text_inspection.py pdf_editor_session.py pdf_overlay_render_plan.py paddle-worker/app.py pdf_tools.py searchable_pdf.py redaction.py tools/ocr_benchmark.py tools/ocr_preprocessing_benchmark.py services/ocr-worker/app.py services/ocr-worker/test_worker_service.py services/muharaf-worker/app.py services/muharaf-worker/line_segmentation.py services/muharaf-worker/test_line_detection.py document_export.py pdf_security.py pdf_to_docx.py pdf_image_tools.py request_limits.py document_layout.py text_style.py paddle_vl_client.py ocr_routing.py ocr_quality.py ocr_engine_selection.py optional_ocr_workers.py
+        run: python -m py_compile main.py document_model.py document_reconciliation.py document_snapshot_codec.py document_operations.py pdf_engine_planner.py pymupdf_adapter.py pdf_paragraph_model.py pdf_text_inspection.py pdf_editor_session.py pdf_overlay_render_plan.py paddle-worker/app.py pdf_tools.py searchable_pdf.py redaction.py tools/ocr_benchmark.py tools/ocr_preprocessing_benchmark.py tools/ocr_language_benchmark.py tools/exactdoc_candidate_benchmark.py services/ocr-worker/app.py services/ocr-worker/test_worker_service.py services/muharaf-worker/app.py services/muharaf-worker/line_segmentation.py services/muharaf-worker/test_line_detection.py document_export.py pdf_security.py pdf_to_docx.py pdf_image_tools.py request_limits.py document_layout.py text_style.py paddle_vl_client.py ocr_routing.py ocr_quality.py ocr_engine_selection.py optional_ocr_workers.py nuqta_worker.py
       - name: Test API and document features
         run: python -m unittest discover -s tests -v
       - name: Test independent OCR worker adapters
@@ -33,6 +33,7 @@ jobs:
           python tests/e2e/prepare_real_fixture.py
           python tools/ocr_quality_retry_benchmark.py --manifest tests/e2e/fixtures/ocr-ground-truth-manifest.json --output tests/e2e/artifacts/ocr-quality-retry.json
           python tools/ocr_preprocessing_benchmark.py --manifest tests/e2e/fixtures/ocr-ground-truth-manifest.json --output tests/e2e/artifacts/ocr-preprocessing-real-arabic.json --engines tesseract
+          python tools/ocr_language_benchmark.py --manifest tests/e2e/fixtures/ocr-ground-truth-manifest.json --output tests/e2e/artifacts/ocr-language-benchmark.json
           python tests/e2e/real_pdf_to_docx.py
           python tests/e2e/layout_matrix.py
       - name: Upload real PDF-to-Word validation artifacts
@@ -58,11 +59,32 @@ jobs:
         run: |
           npm install --no-save playwright
           npx playwright install --with-deps chromium
-      - name: Run responsive UI emulation
+      - name: Install Arabic PDFium round-trip fixture dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-core
+          python -m pip install 'PyMuPDF>=1.28.0,<2'
+      - name: Prepare browser-local OCR fixtures
+        run: |
+          python -m pip install 'requests>=2.31,<3' 'Pillow>=10.3'
+          python tests/e2e/prepare_real_fixture.py
+      - name: Test opt-in PaddleOCR browser adapter with deterministic mock
+        run: |
+          python -m http.server 4173 --bind 127.0.0.1 > /tmp/got-pdf-paddle.log 2>&1 &
+          echo $! > /tmp/got-pdf-paddle.pid
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          node tests/e2e/paddleocr-browser.spec.cjs
+          node tests/e2e/viewer-zoom-modes.spec.cjs
+          node tests/e2e/viewer-navigation.spec.cjs
+      - name: Run responsive UI emulation and real PDF editing tests
         run: |
           mkdir -p artifacts
           node tests/ui/emulate-toolbar.mjs
           node tests/ui/compare-local.mjs
+          node --test --test-reporter=spec tests/ui/overlay-preview-page.test.mjs tests/ui/editcore-arabic-roundtrip.test.mjs
       - name: Upload emulator screenshots
         if: always()
         uses: actions/upload-artifact@v4

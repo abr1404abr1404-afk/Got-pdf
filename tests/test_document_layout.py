@@ -129,10 +129,16 @@ class DocumentLayoutTests(unittest.TestCase):
         )
         self.assertEqual(result["lines"][0]["region"], "table")
 
-    def test_invalid_boxes_are_skipped_without_crashing(self):
+    def test_invalid_boxes_preserve_source_text_without_crashing(self):
         result = analyze_layout([{"text": "bad", "bbox": [1, 2]}], 100, 100)
-        self.assertEqual(result["lines"], [])
-        self.assertEqual(result["direction"], "unknown")
+        self.assertEqual(len(result["lines"]), 1)
+        self.assertEqual(result["lines"][0]["text"], "bad")
+        self.assertEqual(result["lines"][0]["region"], "unclassified")
+        self.assertEqual(result["lines"][0]["region_confidence"], 0.0)
+        self.assertEqual(result["lines"][0]["column"], 0)
+        self.assertEqual(result["lines"][0]["reading_order"], 1)
+        self.assertEqual(result["reading_order"], [0])
+        self.assertEqual(result["direction"], "ltr")
 
     def test_footer_is_classified(self):
         result = analyze_layout([line("Page 4", [20, 550, 80, 570])], 200, 600)

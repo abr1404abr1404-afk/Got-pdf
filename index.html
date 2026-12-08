@@ -333,11 +333,19 @@ label.btn{position:relative}
   <link rel="stylesheet" href="./experience.css">
   <link rel="stylesheet" href="./viewer-upgrade.css">
   <link rel="stylesheet" href="./engine-inspection-report.css">
+  <script type="importmap">
+    {"imports":{
+      "onnxruntime-web":"https://cdn.jsdelivr.net/npm/onnxruntime-web@1.29.0/dist/ort.all.bundle.min.mjs",
+      "ppu-ocv/web":"https://cdn.jsdelivr.net/npm/ppu-ocv@4.0.1/index.web.js",
+      "ppu-ocv/canvas-web":"https://cdn.jsdelivr.net/npm/ppu-ocv@4.0.1/index.canvas-web.js"
+    }}
+  </script>
+  <script src="./paddleocr-browser.js" defer></script>
 </head>
 <body>
 <header>
  <div class="hr1"><button class="hb" id="mnb" title="القائمة الرئيسية وشرح الأزرار" aria-label="القائمة الرئيسية"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><div class="brand"><span class="logo"><svg class="ic" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 14h6M9 17h4"/></svg></span><span class="nm">الفلقي<small>لتعديل PDF</small></span></div><button class="hb" id="pwaInstall" type="button" title="تحميل التطبيق وتثبيته على الجوال" aria-label="تحميل التطبيق" hidden><svg class="ic" viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 18v2h14v-2"/></svg><span class="lb">تحميل التطبيق</span></button><input id="fn" type="text" dir="auto" placeholder="اسم الملف" aria-label="اسم الملف قبل الحفظ" autocomplete="off"></div>
- <div class="hr2"><div class="grp"><button class="hb" id="ud" title="تراجع (Ctrl+Z)" aria-label="تراجع" disabled><svg class="ic" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span class="lb">تراجع</span></button><button class="hb" id="rd" title="إعادة (Ctrl+Y)" aria-label="إعادة" disabled><svg class="ic" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg><span class="lb">إعادة</span></button></div><button id="dshare" class="hb share-action" type="button" title="مشاركة ملف PDF عبر Google Drive أو إنشاء رمز QR" aria-label="مشاركة ملف PDF"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.4M8.7 13.3l6.6 4.4"/></svg><span class="lb">مشاركة PDF</span></button><button id="save" class="p" disabled><svg class="ic" viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 21h16"/></svg><span id="svl">تنزيل</span></button><button class="hb" id="inspectEngines" type="button" title="فحص المستند عبر PDF.js وPyMuPDF ومطابقة النتائج" aria-label="فحص محركات PDF"><svg class="ic" viewBox="0 0 24 24"><path d="M4 4h11l5 5v11H4z"/><path d="M14 4v6h6M8 14h8M8 17h5"/></svg><span class="lb">فحص المحركات</span></button><button class="hb" id="viewEngineReport" type="button" title="عرض نتائج آخر فحص للمحركات" disabled><span class="lb">تقرير الفحص</span></button><div class="grp"><label class="btn hb" title="فتح / إضافة ملفات PDF"><svg class="ic" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="lb">فتح</span><input id="file" type="file" accept="application/pdf,.pdf" multiple class="native-picker"></label><label class="btn hb" title="تحويل صورة إلى ملف PDF جديد"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg><span class="lb">صورة→PDF</span><input id="fimg" type="file" accept="image/*,.heic,.heif" multiple class="native-picker"></label><label class="btn hb" title="التقط صورة للمستند بالكاميرا الخلفية، ثم أضف صفحات أخرى أو أنهِ المسح لتنزيل PDF"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="3"/></svg><span class="lb">تصوير مستند</span><input id="fcam" type="file" accept="image/*" capture="environment" class="native-picker"></label><button class="hb" id="camfinish" style="display:none" title="حوّل الصفحات المصوّرة إلى ملف PDF">إنهاء المسح (0)</button><button class="hb" id="camclear" style="display:none" title="إلغاء الصفحات المصوّرة">إلغاء المسح</button><label class="hb" id="cammodewrap" style="display:none;gap:6px;align-items:center" title="اختر تحسين الصورة قبل إنشاء PDF">تحسين <select id="cammode" aria-label="وضع تحسين المسح"><option value="color">ألوان محسّنة</option><option value="gray">رمادي</option><option value="bw">أبيض وأسود</option><option value="original">الأصلية</option></select></label><button class="hb" id="ocb" title="قراءة النص من صورة وتعديله"><svg class="ic" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8h8M7 12h10M7 16h6"/></svg><span class="lb">قراءة نص صورة</span></button><select id="imgfit" title="حجم صفحة PDF عند تحويل الصور" aria-label="حجم الصفحة"><option value="a4">A4</option><option value="a4full">A4 ملء</option><option value="a5">A5</option><option value="a3">A3</option><option value="letter">Letter</option><option value="img">بحجم الصورة</option></select></div><div class="grp"><button class="hb" id="zo" title="تصغير">−</button><span id="zv">100%</span><button class="hb" id="zi" title="تكبير">+</button></div><div class="grp">
+ <div class="hr2"><div class="grp"><button class="hb" id="ud" title="تراجع (Ctrl+Z)" aria-label="تراجع" disabled><svg class="ic" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span class="lb">تراجع</span></button><button class="hb" id="rd" title="إعادة (Ctrl+Y)" aria-label="إعادة" disabled><svg class="ic" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg><span class="lb">إعادة</span></button></div><button id="dshare" class="hb share-action" type="button" title="مشاركة ملف PDF عبر Google Drive أو إنشاء رمز QR" aria-label="مشاركة ملف PDF"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.4M8.7 13.3l6.6 4.4"/></svg><span class="lb">مشاركة PDF</span></button><button id="save" class="p" disabled><svg class="ic" viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 21h16"/></svg><span id="svl">تنزيل</span></button><a class="hb" id="openNativePdfEditor" href="./edit-pdf-text.html" title="تحرير النص الأصلي داخل PDF وتصدير التعديلات" style="text-decoration:none"><span class="lb">تحرير النص الأصلي</span></a><a class="hb" id="openOverlayPreview" href="./pdf-overlay-editor.html" title="إضافة نص جديد ومعاينته دون تعديل النص الأصلي" style="text-decoration:none"><span class="lb">معاينة عنصر جديد</span></a><button class="hb" id="inspectEngines" type="button" title="فحص المستند عبر PDF.js وPyMuPDF ومطابقة النتائج" aria-label="فحص محركات PDF"><svg class="ic" viewBox="0 0 24 24"><path d="M4 4h11l5 5v11H4z"/><path d="M14 4v6h6M8 14h8M8 17h5"/></svg><span class="lb">فحص المحركات</span></button><button class="hb" id="viewEngineReport" type="button" title="عرض نتائج آخر فحص للمحركات" disabled><span class="lb">تقرير الفحص</span></button><div class="grp"><label class="btn hb" title="فتح / إضافة ملفات PDF"><svg class="ic" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="lb">فتح</span><input id="file" type="file" accept="application/pdf,.pdf" multiple class="native-picker"></label><label class="btn hb" title="تحويل صورة إلى ملف PDF جديد"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg><span class="lb">صورة→PDF</span><input id="fimg" type="file" accept="image/*,.heic,.heif" multiple class="native-picker"></label><label class="btn hb" title="التقط صورة للمستند بالكاميرا الخلفية، ثم أضف صفحات أخرى أو أنهِ المسح لتنزيل PDF"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="3"/></svg><span class="lb">تصوير مستند</span><input id="fcam" type="file" accept="image/*" capture="environment" class="native-picker"></label><button class="hb" id="camfinish" style="display:none" title="حوّل الصفحات المصوّرة إلى ملف PDF">إنهاء المسح (0)</button><button class="hb" id="camclear" style="display:none" title="إلغاء الصفحات المصوّرة">إلغاء المسح</button><label class="hb" id="cammodewrap" style="display:none;gap:6px;align-items:center" title="اختر تحسين الصورة قبل إنشاء PDF">تحسين <select id="cammode" aria-label="وضع تحسين المسح"><option value="color">ألوان محسّنة</option><option value="gray">رمادي</option><option value="bw">أبيض وأسود</option><option value="original">الأصلية</option></select></label><button class="hb" id="ocb" title="قراءة النص من صورة وتعديله"><svg class="ic" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8h8M7 12h10M7 16h6"/></svg><span class="lb">قراءة نص صورة</span></button><select id="imgfit" title="حجم صفحة PDF عند تحويل الصور" aria-label="حجم الصفحة"><option value="a4">A4</option><option value="a4full">A4 ملء</option><option value="a5">A5</option><option value="a3">A3</option><option value="letter">Letter</option><option value="img">بحجم الصورة</option></select></div><div class="grp"><button class="hb" id="zo" title="تصغير">−</button><span id="zv">100%</span><button class="hb" id="zi" title="تكبير">+</button></div><div class="grp">
    <button class="hb" id="txt" title="إضافة نص"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg><span class="lb">إضافة نص</span></button>
    <button class="hb" id="edt" title="تعديل النص الموجود"><svg class="ic" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span class="lb">تعديل النص</span></button>
    <label class="btn hb" title="إدراج صورة داخل الصفحة (شعار، ختم، صورة توقيع)"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg><span class="lb">إدراج صورة</span><input id="img" type="file" accept="image/*,.heic,.heif" class="native-picker"></label>
@@ -379,6 +387,7 @@ label.btn{position:relative}
 <div class="tsec"><h3>خصائص الملف</h3><input id="mti" type="text" dir="auto" placeholder="العنوان"><div style="height:6px"></div><input id="mau" type="text" dir="auto" placeholder="المؤلف"></div>
 <div class="tsec"><h3>عمليات سريعة</h3><div class="qa"><button id="qrot">تدوير الكل</button><button id="qrev">عكس الترتيب</button><button id="qsel">تحديد الكل</button><button id="qdel">حذف المحدد</button></div></div>\n<div class="tsec"><h3>OCR وتصدير متقدم</h3><p class="dshint">أنشئ نسخة PDF قابلة للبحث بطبقة نص مخفية بعد مراجعة النصوص. تتطلب اتصالًا بخادم الفلقي، ولن يُرسل الملف إلا بعد تأكيدك.</p><div class="qa"><button id="searchablePdf" class="p" type="button">إنشاء PDF قابل للبحث</button></div></div>
 <div class="tsec"><h3>حجب آمن نهائي</h3><p class="dshint">ارسم مستطيلات سوداء بأداة «حجب بصري» فوق البيانات المراد إزالتها، ثم طبّق الحجب النهائي. سيُرسل ملف PDF ومناطق الحجب إلى خادم الفلقي بعد موافقتك. احتفظ بالأصل؛ الحجب النهائي لا يمكن التراجع عنه داخل النسخة الناتجة. يزيل بيانات المستند الوصفية والمرفقات المضمنة من النسخة الناتجة.</p><div class="qa"><button id="secureRedactPdf" class="p" type="button">تطبيق الحجب النهائي</button></div></div>
+<div class="tsec"><h3>حماية PDF بكلمة مرور</h3><p class="dshint">تشفير نسخة جديدة بكلمة مرور فتح وكلمة مرور مالك مختلفتين باستخدام AES-256. الصلاحيات الافتراضية تسمح بالطباعة والنسخ وتمنع التعديل. سيُرسل الملف إلى خادم الفلقي بعد موافقتك.</p><div class="qa"><button id="pdfProtectOpen" type="button">حماية الملف بكلمة مرور</button></div></div>
 <div class="tsec"><h3>فتح PDF محمي</h3><p class="dshint">عند فتح ملف محمي سيطلب البرنامج كلمة المرور. لفك الحماية إلى نسخة قابلة للتحرير، تُرسل النسخة المشفرة وكلمة المرور إلى خادم الفلقي بعد موافقتك. لا يمكن تجاوز كلمة مرور مفقودة أو صلاحيات المالك.</p></div>
 <div class="tsec"><h3>تحويل PDF إلى Word مع التنسيق</h3><p class="dshint">تحويل تخطيط الصفحة والنصوص والصور إلى مستند Word قابل للتحرير. قد تختلف النتيجة عن الأصل، خصوصًا في الخطوط العربية والجداول والصفحات المصوّرة. الحد الحالي 20 صفحة.</p><div class="qa"><button id="pdfToDocxLayout" class="p" type="button">تحويل PDF إلى Word بالتنسيق</button></div></div>
 <div class="tsec"><h3>مقارنة ملفين PDF</h3><p class="dshint">قارن الملف المفتوح بملف آخر محليًا داخل المتصفح، مع معاينة جانبية لمناطق الاختلاف والنصوص المضافة والمحذوفة والصفحات المتغيرة. لا تُرفع الملفات إلى الخادم في هذه العملية؛ والاختلافات البصرية تقريبية.</p><div class="qa"><button id="comparePdf" type="button">اختيار ملف للمقارنة</button><input id="comparePdfFile" class="native-picker" type="file" accept="application/pdf,.pdf"></div></div>
@@ -388,10 +397,10 @@ label.btn{position:relative}
 <div class="tsec"><h3>إضافة سريعة</h3><div class="qa"><button id="qdh">تاريخ اليوم (هجري)</button><button id="qdg">تاريخ اليوم (ميلادي)</button></div></div>
 <div class="tsec"><h3>سجل نسخ PDF المحلي</h3><p class="dshint">يمكنك تفعيل الحفظ التلقائي بموافقتك؛ تُحفظ الملفات محليًا في هذا المتصفح فقط (آخر 5 نسخ وبحد أقصى 100 ميجابايت). كما يمكنك حفظ نسخة يدويًا أو استعادة نسخة سابقة.</p><div class="qa"><button id="pdfVersionOpen" type="button">فتح سجل النسخ</button></div></div>
 <div class="tsec"><h3>المشروع (لمتابعة العمل لاحقًا)</h3><div class="qa"><button id="prs">حفظ المشروع</button><label class="btn" for="pro">فتح مشروع</label><input id="pro" type="file" accept=".afq,application/json" class="native-picker"></div></div>
-<div class="tsec"><h3>قراءة نص الصور (تحتاج اتصالًا بالإنترنت لتحميل محرك OCR)</h3><div class="r" style="margin-top:0"><select id="ocl"><option value="ara">عربي</option><option value="eng">English</option><option value="ara+eng">عربي + English</option></select><button id="ocg">حلّل صفحات الصور</button></div></div>
+<div class="tsec"><h3>قراءة نص الصور</h3><p class="dshint">اختر Tesseract أو جرّب PaddleOCR المحلي. عند اختيار PaddleOCR تُعالج الصورة على جهازك ولا تُرفع إلى الخادم؛ يحتاج تنزيل النموذج أول مرة وقد يبطئ الصفحة على الأجهزة الضعيفة.</p><div class="r" style="margin-top:0"><select id="ocl" aria-label="لغة النص"><option value="ara">عربي</option><option value="eng">English</option><option value="ara+eng">عربي + English</option></select><select id="oce" aria-label="محرك OCR"><option value="auto">تلقائي (خادم الفلقي ثم Tesseract)</option><option value="tesseract">Tesseract المحلي</option><option value="paddle">PaddleOCR المحلي (تجريبي)</option></select><button id="ocg">حلّل صفحات الصور</button></div></div>
 <div class="r"><button id="tlx">إغلاق</button><span class="sp"></span><button id="tlok" class="p">حفظ الإعدادات</button></div></div></div>
 <div id="pdfImageManager" class="on" style="display:none"><div class="bx" role="dialog" aria-modal="true" aria-labelledby="pdfImageTitle"><h2 id="pdfImageTitle">الصور داخل ملف PDF</h2><p class="dshint" id="pdfImageStatus">جارٍ تحميل الصور…</p><div class="r"><button id="pdfImageSelectAll" type="button">تحديد الكل</button><button id="pdfImageClearAll" type="button">إلغاء التحديد</button></div><div id="pdfImageList" class="pdf-image-grid"></div><div class="r"><button id="pdfImageClose" type="button">إغلاق</button><span class="sp"></span><button id="pdfImageApply" class="p" type="button" disabled>تطبيق التعديلات الجماعية وتنزيل نسخة</button></div></div></div>\n<div id="pdfVersionModal" class="on" style="display:none"><div class="bx" role="dialog" aria-modal="true" aria-labelledby="pdfVersionTitle"><h2 id="pdfVersionTitle">سجل نسخ PDF المحلي</h2><p class="dshint" id="pdfVersionStatus">الحفظ التلقائي يتطلب موافقتك. النسخ اليدوية تبقى في هذا المتصفح فقط.</p><div class="r"><button id="pdfVersionSnapshot" type="button">حفظ نسخة من العمل الحالي</button><button id="pdfVersionAutoToggle" type="button">إعداد الحفظ التلقائي</button></div><div class="r"><button id="pdfVersionCompare" type="button" disabled>مقارنة النسختين المحددتين</button></div><div id="pdfVersionCompareStatus" class="dshint" role="status" aria-live="polite">حدّد نسختين من القائمة لبدء المقارنة.</div><div id="pdfVersionCompareResult" class="pdf-image-grid"></div><div id="pdfVersionList" class="pdf-image-grid"></div><div class="r"><button id="pdfVersionClose" type="button">إغلاق</button></div></div></div>
-<div id="pdfObjectInspector" class="on" style="display:none"><div class="bx" role="dialog" aria-modal="true" aria-labelledby="pdfObjectTitle"><h2 id="pdfObjectTitle">عناصر ملف PDF</h2><p class="dshint" id="pdfObjectStatus">جارٍ الفحص…</p><div id="pdfObjectWarnings" class="pdf-image-grid"></div><div id="pdfObjectList" class="pdf-image-grid"></div><div class="r"><button id="pdfObjectClose" type="button">إغلاق</button></div></div></div>
+<div id="pdfObjectInspector" class="on" style="display:none"><div class="bx" role="dialog" aria-modal="true" aria-labelledby="pdfObjectTitle"><h2 id="pdfObjectTitle">عناصر ملف PDF</h2><p class="dshint" id="pdfObjectStatus">جارٍ الفحص…</p><div id="pdfObjectWarnings" class="pdf-image-grid"></div><div id="pdfObjectList" class="pdf-image-grid"></div><div class="r"><button id="pdfWorkflowUndo" type="button" disabled>تراجع عن آخر تعديل للملف</button><button id="pdfWorkflowRedo" type="button" disabled>إعادة تعديل الملف</button><span class="sp"></span><button id="pdfObjectClose" type="button">إغلاق</button></div></div></div>
 <div id="dsm"><div class="bx" role="dialog" aria-modal="true" aria-labelledby="dsh"><h2 id="dsh">مشاركة PDF عبر Google Drive وQR</h2>
 <p class="dshint">سيُنشئ الفلقي نسخة نهائية من الصفحات المفتوحة ويرفعها مباشرة إلى Google Drive بعد موافقتك. لن يُرسل الملف إلى خادم الفلقي.</p>
 <div class="tsec"><label class="dscheck"><input id="dspub" type="checkbox"> أسمح بفتح الملف لأي شخص لديه الرابط (مشاركة عامة)</label><p class="dshint">إذا لم تحدد هذا الخيار، يبقى الملف خاصًا بحساب Google الذي ربطته، ولن يتمكن الآخرون من فتح QR إلا إذا كانوا يملكون صلاحية في Drive.</p></div>
@@ -417,6 +426,11 @@ label.btn{position:relative}
 </section>
 <section id="aiWorkspace" hidden>
 <div class="ai-accountbar"><span id="aiAccountLabel"></span><button id="aiSignOut" type="button">تسجيل الخروج</button></div>
+<div class="ai-personal-key" style="margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:10px">
+<label><input id="aiUsePersonalKey" type="checkbox"> استخدام مفتاح API شخصي لهذا الطلب فقط (اختياري)</label>
+<input id="aiPersonalKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="512" placeholder="أدخل المفتاح عند الحاجة" disabled style="width:100%;margin-top:8px">
+<p class="ai-note">يُرسل المفتاح في ترويسة الطلب فقط ولا يُحفظ في التخزين المحلي أو الجلسة، ويُمسح بعد الطلب أو إغلاق النافذة. استخدام مزود خارجي قد يترتب عليه رسوم منفصلة؛ لا تُدخل مفتاحًا أو تفعّل فوترة إلا بموافقة وإشراف ولي الأمر.</p>
+</div>
 <textarea id="aiQuestion" rows="3" placeholder="مثال: لخّص المستند، ما أهم النتائج؟ أو استخرج التواريخ والأسماء..." aria-label="سؤالك عن المستند"></textarea>
 <label class="ai-consent"><input id="aiConsent" type="checkbox"> أوافق على إرسال النص المستخرج من المستند إلى OpenAI للإجابة عن سؤالي أو استخراج بياناته وتصديرها.</label>
 <div id="aiStatus" role="status" aria-live="polite">لن يُرسل أي نص قبل تحديد الموافقة.</div>
@@ -437,7 +451,7 @@ label.btn{position:relative}
 <div id="hlp"><div class="bx" role="dialog" aria-label="دليل الاستخدام"><h2>دليل سريع</h2><ul class="hl"><li><b>فتح:</b> ملف PDF واحد أو عدة ملفات تُدمج. <b>صورة:</b> تحويل الصور إلى PDF بحجم الصفحة الذي تختاره.</li><li><b>تعديل النص:</b> فعّله ثم اضغط أي سطر في الملف. الضغط على النص المضاف يحدّده، والسحب يحرّكه، والضغط مرة ثانية يفتح الكتابة. الضغط بعيدًا ينهي التعديل.</li><li><b>شريط النص:</b> ✥ للنقل، A−/A+ للحجم، B للعريض، «Aa» للخطوط والألوان وتكرار النص ونسخه.</li><li><b>تعليق:</b> تظليل وقلم وحجب بصري. المربع الأسود وحده لا يزيل الأصل؛ لتطبيق الحجب الدائم استخدم «أدوات ← حجب آمن نهائي» بعد مراجعة المستطيلات والموافقة على إرسال نسخة الملف للخادم.</li><li><b>بحث:</b> يبحث محليًا في النص القابل للتحديد أو نص OCR، والصفحات المصوّرة تحتاج تحليل OCR أولًا.</li><li><b>باركود:</b> رمز QR أو Code128 على الصفحة أو على كل الصفحات.</li><li><b>مساعد AI:</b> يجيب عن أسئلتك من نص المستند بعد موافقتك على إرسال النص المستخرج فقط إلى خدمة الذكاء الاصطناعي.</li><li><b>ضغط PDF:</b> ينشئ نسخة محسّنة مع الحفاظ على النص والصفحات قدر الإمكان.</li><li><b>دمج / تقسيم / أدوات:</b> ترتيب الملفات، التقسيم بالنطاق، علامة مائية، خصائص الملف.</li><li><b>القرص بإصبعين:</b> يكبّر الملف فقط. <b>تراجع / إعادة:</b> من الشريط العلوي أو Ctrl+Z / Ctrl+Y.</li><li>تتم معالجة ملفات PDF محليًا في المتصفح. عند تفعيل خادم OCR، تُرسل الصفحة المراد تحليلها إلى خادم الخدمة؛ لا ترسل مستندات حساسة إلى خادم لا تثق به.</li><li><b>على iPhone:</b> إذا لم يستجب اختيار الملف داخل معاينة التطبيق، افتح ملف HTML في Safari ثم اختر «فتح PDF» أو «صورة→PDF». تأكد من اكتمال تنزيل الملف قبل اختياره.</li><li><b>اقتراحات تطوير:</b> صور مصغّرة للصفحات، حفظ تلقائي واستعادة آخر جلسة، سجل للملفات الأخيرة، بحث داخل النص، واختصارات قابلة للتخصيص.</li></ul><div class="r"><span class="sp"></span><button id="hlx" class="p">حسنًا</button></div></div></div>
 <div id="anp" role="toolbar" aria-label="لوحة الرموز والعلامات والقلم"><div class="ann-tools-head"><strong class="ann-tools-title">الرموز والعلامات</strong><button id="annToolsClose" type="button" title="إغلاق لوحة الرموز والقلم" aria-label="إغلاق لوحة الرموز والقلم">×</button></div><button id="ah" class="on" title="تظليل: اسحب على الصفحة لتحديد منطقة بلون شفاف">تظليل</button><button id="ap">قلم حر</button><button id="ack">✓ صح</button><button id="axx">✕ خطأ</button><button id="aci" title="رسم دائرة مفرغة">○ دائرة</button><button id="acif" title="رسم دائرة ممتلئة">● دائرة ممتلئة</button><button id="asq" title="رسم مربع مفرغ">□ مربع</button><button id="asqf" title="رسم مربع ممتلئ">■ مربع ممتلئ</button><button id="ab" type="button" title="حجب بصري فقط؛ لا يزيل النص الأصلي من PDF">حجب بصري</button><input id="ac" type="color" value="#ffd400" aria-label="اللون"><label class="ann-width-control" for="aw">السماكة <input id="aw" type="range" min="1" max="20" step="1" value="4" aria-label="سماكة القلم من 1 إلى 20 نقطة"><output id="awv" for="aw">4 pt</output></label><button id="aq" class="p" title="إنهاء وضع الرسم مع إبقاء اللوحة مفتوحة">إنهاء</button></div>
 <div id="sg"><div class="bx" role="dialog" aria-label="التوقيع"><h2>ارسم توقيعك</h2><p>ارسم بإصبعك أو بالفأرة داخل المربع الأبيض.</p><canvas id="sgc"></canvas><div class="r"><input id="sgcol" type="color" value="#111111" aria-label="لون التوقيع"><button id="sgsv" style="display:none">استخدام المحفوظ</button><button id="sgx">مسح</button><span class="sp"></span><button id="sgn">إلغاء</button><button id="sgok" class="p">إدراج</button></div></div></div>
-<div id="pdfFillModal" class="pdf-fill-overlay" aria-hidden="true"><section class="pdf-fill-card" role="dialog" aria-modal="true" aria-labelledby="pdfFillTitle"><header><h2 id="pdfFillTitle">تعبئة نموذج PDF</h2><button id="pdfFillClose" type="button" aria-label="إغلاق">×</button></header><p id="pdfFillInfo">اكتشاف الحقول القابلة للتعبئة في الملف.</p><div id="pdfFillFields" class="pdf-fill-fields"></div><div class="pdf-fill-import"><button id="pdfFillImportBtn" type="button">استيراد بيانات JSON</button><button id="pdfFillTemplateBtn" type="button">تنزيل قالب الحقول</button><input id="pdfFillImportFile" type="file" accept=".json,application/json" hidden><small>يمكنك تعبئة الحقول دفعة واحدة بملف JSON باستخدام أسماء الحقول الظاهرة.</small></div><div class="pdf-fill-actions"><span id="pdfFillStatus"></span><button id="pdfFillApply" class="p" type="button">تعبئة وتطبيق</button><button id="pdfFillCancel" type="button">إغلاق</button></div></section></div>
+<div id="pdfProtectModal" class="pdf-fill-overlay" aria-hidden="true"><section class="pdf-fill-card" role="dialog" aria-modal="true" aria-labelledby="pdfProtectTitle"><header><h2 id="pdfProtectTitle">حماية PDF بكلمة مرور</h2><button id="pdfProtectClose" type="button" aria-label="إغلاق">×</button></header><p>سيتم تشفير نسخة جديدة باستخدام AES-256. كلمة مرور الفتح تسمح بفتح الملف، وكلمة مرور المالك تتحكم في صلاحياته. لا تستخدم كلمة مرور سبق استخدامها في مكان آخر.</p><div class="pdf-fill-row"><label for="pdfProtectUser">كلمة مرور الفتح (8 أحرف على الأقل)</label><input id="pdfProtectUser" type="password" minlength="8" maxlength="256" autocomplete="new-password"></div><div class="pdf-fill-row"><label for="pdfProtectOwner">كلمة مرور المالك (مختلفة عن كلمة مرور الفتح)</label><input id="pdfProtectOwner" type="password" minlength="8" maxlength="256" autocomplete="new-password"></div><div class="pdf-fill-actions"><span id="pdfProtectStatus" role="status" aria-live="polite"></span><button id="pdfProtectApply" class="p" type="button">تشفير وتنزيل نسخة</button><button id="pdfProtectCancel" type="button">إغلاق</button></div></section></div><div id="pdfFillModal" class="pdf-fill-overlay" aria-hidden="true"><section class="pdf-fill-card" role="dialog" aria-modal="true" aria-labelledby="pdfFillTitle"><header><h2 id="pdfFillTitle">تعبئة نموذج PDF</h2><button id="pdfFillClose" type="button" aria-label="إغلاق">×</button></header><p id="pdfFillInfo">اكتشاف الحقول القابلة للتعبئة في الملف.</p><div id="pdfFillFields" class="pdf-fill-fields"></div><div class="pdf-fill-import"><button id="pdfFillImportBtn" type="button">استيراد بيانات JSON</button><button id="pdfFillTemplateBtn" type="button">تنزيل قالب الحقول</button><input id="pdfFillImportFile" type="file" accept=".json,application/json" hidden><small>يمكنك تعبئة الحقول دفعة واحدة بملف JSON باستخدام أسماء الحقول الظاهرة.</small></div><div class="pdf-fill-actions"><span id="pdfFillStatus"></span><button id="pdfFillApply" class="p" type="button">تعبئة وتطبيق</button><button id="pdfFillCancel" type="button">إغلاق</button></div></section></div>
 <div id="toolHint" role="status" aria-live="polite" aria-atomic="true"></div><div id="toast"></div>
 <div id="pwaInstallHelp" class="pwa-help-overlay" hidden role="presentation"><section class="pwa-help-card" role="dialog" aria-modal="true" aria-labelledby="pwaHelpTitle" aria-describedby="pwaHelpText"><header><h2 id="pwaHelpTitle">تحميل تطبيق الفلقي PDF</h2><button id="pwaHelpClose" type="button" aria-label="إغلاق نافذة التعليمات">×</button></header><div id="pwaHelpText" class="pwa-help-content"></div><div class="pwa-help-actions"><button id="pwaHelpAction" type="button" class="primary" hidden>تثبيت التطبيق</button><button id="pwaHelpDone" type="button">إغلاق</button></div></section></div>
 <script src="./config.js"></script>
@@ -661,7 +675,10 @@ function makeOcrRecoveryVariants(source){
   return variants;
 }
 window.addEventListener("pagehide",()=>{const cached=window.__alfalqiTessWorker;window.__alfalqiTessWorker=null;if(cached&&cached.worker){try{cached.worker.terminate()}catch(e){}}},{once:true});
-window.imgOcr=async function(pg,lang,auto){
+window.imgOcr=async function(pg,lang,auto,engine){
+  const requestedEngine=engine==="paddle"?"paddle":engine==="tesseract"?"tesseract":"auto";
+  window.__ALFALQI_LAST_OCR_ENGINE="";
+  window.__ALFALQI_LAST_OCR_ENGINE_ERROR="";
   if(window.ocrBusy)return toast("يوجد تحليل جارٍ، انتظر حتى ينتهي.");
   window.ocrBusy=true;
   try{
@@ -689,7 +706,7 @@ window.imgOcr=async function(pg,lang,auto){
       catch(error){console.warn("Invalid OCR API endpoint; using local browser OCR instead.",error)}
     }
     if(configuredOcrBase&&!apiBase)console.warn("ALFALQI_OCR_API_BASE must be a valid HTTPS origin; using local browser OCR instead.");
-    if(apiBase){
+    if(apiBase&&requestedEngine==="auto"){
       toast("جارٍ تحليل الصفحة عبر خادم OCR العربي…");
       const fd=new FormData();
       fd.append("file",pg.src.blob,"page.png");
@@ -703,6 +720,7 @@ window.imgOcr=async function(pg,lang,auto){
         raw=(result.lines||[]).map(l=>({t:(l.text||"").trim().replace(/\s+/g," "),c:Number(l.confidence)||0,x0:ox+l.bbox[0]*mx,x1:ox+l.bbox[2]*mx,y0:oy+l.bbox[1]*my,y1:oy+l.bbox[3]*my,engine:l.engine,style:l.visual_style||null}));
         pg.tables=(result.tables||[]).map(table=>({rows:table.rows||[],row_count:table.row_count||0,column_count:table.column_count||0,direction:table.direction||"ltr"}));
         backendUsed=true;
+        window.__ALFALQI_LAST_OCR_ENGINE="خادم الفلقي ("+(result.engine||"OCR")+")";
         backendQuality=result.quality_assessment||null;
         toast("اكتمل التحليل باستخدام "+(result.engine||"محرك الخادم")+"…");
       }catch(serverError){
@@ -711,8 +729,38 @@ window.imgOcr=async function(pg,lang,auto){
       }finally{clearTimeout(timer)}
     }
     if(!backendUsed){
-      await loadTess();
-      const c=await prep(pg.src.blob),langs=(lang||"ara").split("+").map(x=>x.trim()).filter(Boolean);
+      const c=await prep(pg.src.blob);
+      let paddleUsed=false,engineUsed="";
+      if(requestedEngine==="paddle"){
+        try{
+          if(!window.GotPdfPaddleOCR||typeof window.GotPdfPaddleOCR.recognize!=="function")
+            throw new Error("محوّل PaddleOCR المحلي غير محمّل.");
+          toast("جارٍ تهيئة PaddleOCR. قد يستغرق تنزيل النموذج وقتًا في أول استخدام…");
+          const result=await window.GotPdfPaddleOCR.recognize(c,lang||"ara",{
+            onStatus:message=>{if(message)toast(message)}
+          });
+          const mx=dw/Math.max(1,c.width),my=dh/Math.max(1,c.height);
+          raw=(result.lines||[]).map(line=>({
+            t:(line.text||"").trim().replace(/\s+/g," "),
+            c:Number(line.confidence)||0,
+            x0:ox+line.bbox[0]*mx,x1:ox+line.bbox[2]*mx,
+            y0:oy+line.bbox[1]*my,y1:oy+line.bbox[3]*my,
+            engine:"paddleocr-browser"
+          })).filter(line=>line.t&&Number.isFinite(line.x0)&&Number.isFinite(line.y0));
+          if(!raw.length)throw new Error("لم يُرجع PaddleOCR أسطرًا نصية صالحة.");
+          paddleUsed=true;engineUsed="PaddleOCR المحلي";pg.tables=[];
+          toast("اكتمل التعرف باستخدام PaddleOCR المحلي؛ راجع النص قبل اعتماده.");
+        }catch(error){
+          console.warn("PaddleOCR browser engine failed; using Tesseract fallback.",error);
+          window.__ALFALQI_LAST_OCR_ENGINE_ERROR=String(error&&error.message||error||"");
+          raw=[];
+          toast("تعذّر تشغيل PaddleOCR؛ سنستخدم Tesseract المحلي بدلًا منه.");
+        }
+      }
+      if(!paddleUsed){
+        engineUsed="Tesseract المحلي";
+        await loadTess();
+        const langs=(lang||"ara").split("+").map(x=>x.trim()).filter(Boolean);
       const workerKey=langs.slice().sort().join("+");
       const lg=m=>{if(m&&typeof m.progress==="number"){const pc=Math.round(m.progress*100),st=/load|init|download/i.test(m.status||"")?"تحميل نموذج اللغة":"قراءة النص";toast(st+" "+pc+"٪ …")}};
       // Keep one language-specific worker alive between pages. This avoids downloading
@@ -781,6 +829,8 @@ window.imgOcr=async function(pg,lang,auto){
         throw recognitionError;
       }
       pg.tables=[];
+      }
+      window.__ALFALQI_LAST_OCR_ENGINE=engineUsed;
     }
     // Recover approximate ink/background styling from the original color image,
     // not the grayscale OCR canvas. This guides Arabic overlay color and cleanup review.
@@ -837,7 +887,7 @@ window.imgOcr=async function(pg,lang,auto){
     render();
     if(keep.length&&!editing)document.getElementById("edt").click();
     const tableCount=(pg.tables||[]).length;
-    toast(keep.length?"تم التعرّف على "+keep.length+" سطرًا"+(tableCount?" واكتشاف "+tableCount+" جدول. يمكنك تصديرها CSV من شريط الصفحة.":"")+". فعّل «تعديل النص» واضغط أي سطر لمراجعته.":"لم أجد نصًا واضحًا في الصورة. جرّب لغة أخرى أو ارفع الدقة.");
+    toast(keep.length?"تم التعرّف على "+keep.length+" سطرًا"+(window.__ALFALQI_LAST_OCR_ENGINE?" باستخدام "+window.__ALFALQI_LAST_OCR_ENGINE:"")+(tableCount?" واكتشاف "+tableCount+" جدول. يمكنك تصديرها CSV من شريط الصفحة.":"")+". فعّل «تعديل النص» واضغط أي سطر لمراجعته.":"لم أجد نصًا واضحًا في الصورة. جرّب لغة أخرى أو ارفع الدقة.");
   }catch(e){console.error(e);toast("تعذّر تحليل النص: يحتاج إنترنت ولا يعمل داخل تطبيق Claude، افتح الملف مباشرة من Safari. ("+((e&&e.message)||e)+")")}
   finally{window.ocrBusy=false}
 };
@@ -2243,6 +2293,7 @@ window.bcClean=async function(){
 })();
 </script>
 <script>
+var pdfObjectWorkflow=null;
 pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 const $=id=>document.getElementById(id);
 const docs=[];            // {bytes, pdf}
@@ -2369,6 +2420,16 @@ async function openPdfDocument(bytes){
   }
 }
 async function load(files,recordHistory=true){
+  if(files&&files.length&&pdfObjectWorkflow){
+    toast("جلسة الملف المشتركة النشطة مرتبطة بملف واحد. أكمل حفظه أو افتح الملف الآخر في تبويب مستقل قبل إضافة ملفات جديدة.");
+    return;
+  }
+  if(files&&files.length){
+    pdfObjectWorkflow=null;
+    if(typeof updUR==="function")updUR();
+    if($("pdfWorkflowUndo"))$("pdfWorkflowUndo").disabled=true;
+    if($("pdfWorkflowRedo"))$("pdfWorkflowRedo").disabled=true;
+  }
   const had=pages.length;
   const historyAllowed=recordHistory?await requestPdfHistoryConsent():false;
   for(const f of files){
@@ -2535,7 +2596,7 @@ async function render(){
       mk("تدوير",()=>{if(pg.ov.length||(pg.img||[]).length||(pg.an||[]).length)return toast("احذف النص أو الصور أو التعليقات المضافة قبل تدوير هذه الصفحة.");pg.rot=(pg.rot+90)%360;render()}),
       mk("↑",()=>{if(n>0){[pages[n-1],pages[n]]=[pages[n],pages[n-1]];render()}}),
       mk("↓",()=>{if(n<pages.length-1){[pages[n+1],pages[n]]=[pages[n],pages[n+1]];render()}}),
-      mk("حذف",()=>{pages.splice(n,1);render()},"x"));if(window.__clip)bar.append(mk("لصق نص",()=>{if(!window.AlFaqiOverlayGeometry.canPlaceOnPage(pg))return toast("الصفحة مُدارة؛ أعدها إلى وضع 0° قبل لصق النص.");pg.ov.push({...window.__clip});render()}));if(!pg.ocr){const ls=document.createElement("select");ls.setAttribute("aria-label","لغة النص");[["ara","عربي"],["eng","English"],["ara+eng","عربي + English"]].forEach(([v,t])=>ls.add(new Option(t,v)));bar.append(ls,mk(pg.src?"إعادة تحليل النص":"OCR / تحليل النص",()=>{if(!window.AlFaqiOverlayGeometry.canPlaceOnPage(pg))return toast("الصفحة مُدارة؛ أعدها إلى وضع 0° قبل تشغيل OCR.");loadImgModule();if(typeof window.imgOcr==="function")return imgOcr(pg,ls.value);toast("تعذّر تحميل وحدة OCR؛ أعد المحاولة بعد التحقق من الاتصال.")}))}else{bar.append(mk("مراجعة النص",()=>openOcrReview(pg)));if(pg.tables&&pg.tables.length)bar.append(mk("تصدير الجداول CSV",()=>downloadOcrTables(pg)));bar.append(mk("مسح التحليل",()=>{pg.ocr=null;pg.tables=null;if(pg.src&&pg.src.fromPdf)pg.src=null;pg.ov=pg.ov.filter(o=>!o.cover);render()}))}
+      mk("حذف",()=>{pages.splice(n,1);render()},"x"));if(window.__clip)bar.append(mk("لصق نص",()=>{if(!window.AlFaqiOverlayGeometry.canPlaceOnPage(pg))return toast("الصفحة مُدارة؛ أعدها إلى وضع 0° قبل لصق النص.");pg.ov.push({...window.__clip});render()}));if(!pg.ocr){const ls=document.createElement("select");ls.setAttribute("aria-label","لغة النص");[["ara","عربي"],["eng","English"],["ara+eng","عربي + English"]].forEach(([v,t])=>ls.add(new Option(t,v)));const es=document.createElement("select");es.setAttribute("aria-label","محرك OCR");[["auto","تلقائي"],["tesseract","Tesseract"],["paddle","PaddleOCR تجريبي"]].forEach(([v,t])=>es.add(new Option(t,v)));es.value="auto";bar.append(ls,es,mk(pg.src?"إعادة تحليل النص":"OCR / تحليل النص",()=>{if(!window.AlFaqiOverlayGeometry.canPlaceOnPage(pg))return toast("الصفحة مُدارة؛ أعدها إلى وضع 0° قبل تشغيل OCR.");loadImgModule();if(typeof window.imgOcr==="function")return imgOcr(pg,ls.value,false,es.value);toast("تعذّر تحميل وحدة OCR؛ أعد المحاولة بعد التحقق من الاتصال.")}))}else{bar.append(mk("مراجعة النص",()=>openOcrReview(pg)));if(pg.tables&&pg.tables.length)bar.append(mk("تصدير الجداول CSV",()=>downloadOcrTables(pg)));bar.append(mk("مسح التحليل",()=>{pg.ocr=null;pg.tables=null;if(pg.src&&pg.src.fromPdf)pg.src=null;pg.ov=pg.ov.filter(o=>!o.cover);render()}))}
     const wrap=document.createElement("div");wrap.className="wrap"+(pg.sel?" sel":"")+(addMode?" add":"");
     const cv=document.createElement("canvas");cv.width=vp.width;cv.height=vp.height;cv.style.width=vp.width/1.3+"px";cv.style.height=vp.height/1.3+"px";
     wrap.style.width=vp.width/1.3+"px";wrap.style.height=vp.height/1.3+"px";wrap.append(cv);annLayer(pg,wrap,vp.width/1.3,vp.height/1.3);
@@ -2584,18 +2645,59 @@ function buildThumbs(){
   $("thumbsCount").textContent=pages.length+" صفحة";
   if(!pages.length){const empty=document.createElement("p");empty.className="thumbs-empty";empty.textContent="افتح ملف PDF لعرض صفحاته هنا.";thumbsList.append(empty);return}
   pages.forEach((pg,index)=>{
-    const item=document.createElement("button");item.type="button";item.className="thumb-item";item.dataset.index=String(index);
-    item.setAttribute("role","listitem");item.setAttribute("aria-label","الانتقال إلى الصفحة "+(index+1));
+    const row=document.createElement("div");row.className="thumb-row";
+    const item=document.createElement("button");item.type="button";item.className="thumb-item";
+    item.dataset.index=String(index);item.dataset.pageKey=String(pg.d)+":"+String(pg.i);
+    item.dataset.generation=String(token);item.draggable=true;
+    item.setAttribute("role","listitem");
+    item.setAttribute("aria-label","الانتقال إلى الصفحة "+(index+1)+"، اسحب لإعادة الترتيب");
     const canvas=document.createElement("canvas");canvas.setAttribute("aria-hidden","true");
     const label=document.createElement("span");label.textContent="صفحة "+(index+1);
     item.append(canvas,label);
     item.onclick=()=>{
-      const target=document.querySelectorAll("#main .card")[index];
+      const target=document.querySelectorAll("#main .card")[Number(item.dataset.index)];
       if(target)target.scrollIntoView({behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start"});
       thumbsList.querySelectorAll(".thumb-item").forEach(el=>el.classList.remove("active"));
       item.classList.add("active");
     };
-    thumbsList.append(item);
+    item.addEventListener("dragstart",event=>{
+      event.dataTransfer?.setData("text/plain",String(item.dataset.index));
+      if(event.dataTransfer)event.dataTransfer.effectAllowed="move";
+      item.classList.add("dragging");
+    });
+    item.addEventListener("dragend",()=>{
+      item.classList.remove("dragging");
+      thumbsList.querySelectorAll(".drop-target").forEach(el=>el.classList.remove("drop-target"));
+    });
+    item.addEventListener("dragover",event=>{
+      event.preventDefault();
+      if(event.dataTransfer)event.dataTransfer.dropEffect="move";
+      item.classList.add("drop-target");
+    });
+    item.addEventListener("dragleave",()=>item.classList.remove("drop-target"));
+    item.addEventListener("drop",event=>{
+      event.preventDefault();item.classList.remove("drop-target");
+      if(token!==thumbsGeneration||!item.isConnected)return;
+      const from=Number(event.dataTransfer?.getData("text/plain"));
+      const to=Number(item.dataset.index);
+      if(!Number.isInteger(from)||from<0||from>=pages.length||!Number.isInteger(to)||to<0||to>=pages.length||from===to)return;
+      const moved=pages.splice(from,1)[0];pages.splice(to,0,moved);
+      render();toast("تم تغيير ترتيب الصفحات. احفظ الملف لتنزيل الترتيب الجديد.");
+    });
+    const controls=document.createElement("div");controls.className="thumb-reorder";
+    const up=document.createElement("button");up.type="button";up.textContent="↑";up.title="نقل الصفحة للأعلى";
+    up.setAttribute("aria-label","نقل الصفحة "+(index+1)+" للأعلى");up.disabled=index===0;
+    const down=document.createElement("button");down.type="button";down.textContent="↓";down.title="نقل الصفحة للأسفل";
+    down.setAttribute("aria-label","نقل الصفحة "+(index+1)+" للأسفل");down.disabled=index===pages.length-1;
+    const moveBy=delta=>{
+      const from=Number(item.dataset.index),to=from+delta;
+      if(token!==thumbsGeneration||to<0||to>=pages.length)return;
+      const moved=pages.splice(from,1)[0];pages.splice(to,0,moved);
+      render();toast("تم تغيير ترتيب الصفحات. احفظ الملف لتنزيل الترتيب الجديد.");
+    };
+    up.onclick=event=>{event.stopPropagation();moveBy(-1)};
+    down.onclick=event=>{event.stopPropagation();moveBy(1)};
+    controls.append(up,down);row.append(item,controls);thumbsList.append(row);
   });
   if("IntersectionObserver" in window){
     const observer=new IntersectionObserver(entries=>entries.forEach(entry=>{
@@ -2974,6 +3076,31 @@ function updateUI(){
   $("zv").textContent=Math.round(zoom*100)+"%";
 }
 const zoomTo=z=>{const old=zoom;zoom=Math.min(3,Math.max(.4,z));if(zoom===old)return;const r=zoom/old,m=$("main"),H=m.offsetTop+16,cx=innerWidth/2,cy=innerHeight/2;window.__pend={x:(m.scrollLeft+cx)*r-cx,y:H+(scrollY+cy-H)*r-cy};render()};
+function setViewerZoom(percent){
+  const value=Number(percent);
+  if(!Number.isFinite(value))return;
+  zoomTo(Math.min(3,Math.max(.4,value/100)));
+}
+async function fitPage(){
+  if(!pages.length){render();return}
+  const cards=[...$("main").querySelectorAll(".card")];
+  const visible=cards.findIndex(card=>{
+    const rect=card.getBoundingClientRect();
+    return rect.bottom>0&&rect.top<innerHeight;
+  });
+  const pg=pages[Math.max(0,visible)];
+  const page=await docs[pg.d].pdf.getPage(pg.i);
+  const viewport=page.getViewport({scale:1,rotation:(pg.nat+pg.rot)%360});
+  const headerHeight=document.querySelector("header")?.getBoundingClientRect().height||100;
+  const availableWidth=Math.max(240,innerWidth-32);
+  const availableHeight=Math.max(260,innerHeight-headerHeight-116);
+  zoomTo(Math.min(3,Math.max(.4,Math.min(availableWidth/viewport.width,availableHeight/viewport.height))));
+}
+window.AlfalqiViewer={
+  fitWidth:fitW,fitPage,actualSize:()=>setViewerZoom(100),
+  setZoomPercent:setViewerZoom,getZoomPercent:()=>Math.round(zoom*100),
+  getPageCount:()=>pages.length
+};
 $("zi").onclick=()=>zoomTo(zoom*1.2);$("zo").onclick=()=>zoomTo(zoom/1.2);$("zv").onclick=()=>fitW();$("zv").title="اضغط لملاءمة عرض الصفحة";
 (function(){const m=$("main");let pz=null;
 const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
@@ -3060,11 +3187,18 @@ $("sgok").onclick=()=>{
 const HU=[],HR=[];let hLast=null,hP=null;
 const hJ=()=>JSON.stringify(pages.map(p=>[p.d,p.i,p.rot,p.nat,p.ov.filter(o=>o.t.trim()||o.cover),(p.img||[]).map(({b,u,fresh,...r})=>r),p.an||[]]));
 const hC=()=>pages.map(p=>({...p,sel:false,ov:JSON.parse(JSON.stringify(p.ov.filter(o=>o.t.trim()||o.cover))),img:(p.img||[]).map(im=>({...im,fresh:0})),an:JSON.parse(JSON.stringify(p.an||[]))}));
-const updUR=()=>{$("ud").disabled=!HU.length;$("rd").disabled=!HR.length};
+const updUR=()=>{$("ud").disabled=!HU.length&&!pdfObjectWorkflow?.can_undo;$("rd").disabled=!HR.length&&!pdfObjectWorkflow?.can_redo};
 function track(){const j=hJ();if(j===hLast){if(typeof window.scheduleAutosave==="function")window.scheduleAutosave();return}if(hLast!==null){HU.push({j:hLast,p:hP});if(HU.length>100)HU.shift()}hLast=j;hP=hC();HR.length=0;updUR();if(typeof window.scheduleAutosave==="function")window.scheduleAutosave()}
 function hApply(s){pages=s.p.map(p=>({...p,sel:false,ov:JSON.parse(JSON.stringify(p.ov)),img:p.img.map(im=>({...im})),an:JSON.parse(JSON.stringify(p.an||[]))}));hLast=s.j;hP=hC();cur=null;render();updUR()}
-function undo(){track();if(!HU.length)return;HR.push({j:hLast,p:hP});hApply(HU.pop())}
-function redo(){if(!HR.length)return;HU.push({j:hLast,p:hP});hApply(HR.pop())}
+function undo(){
+  track();
+  if(HU.length){HR.push({j:hLast,p:hP});hApply(HU.pop());return}
+  if(pdfObjectWorkflow?.can_undo)applyPdfWorkflowHistory("undo").catch(error=>toast(error.message||"تعذّر التراجع عن إصدار PDF."));
+}
+function redo(){
+  if(HR.length){HU.push({j:hLast,p:hP});hApply(HR.pop());return}
+  if(pdfObjectWorkflow?.can_redo)applyPdfWorkflowHistory("redo").catch(error=>toast(error.message||"تعذّرت إعادة إصدار PDF."));
+}
 $("ud").onclick=undo;$("rd").onclick=redo;
 ["pointerup","click","change","focusout"].forEach(ev=>addEventListener(ev,()=>setTimeout(track,60),true));
 let hT;addEventListener("input",()=>{clearTimeout(hT);hT=setTimeout(track,700)},true);
@@ -3402,11 +3536,11 @@ $("aiAuthClose").onclick=closeAi;
 $("aiSignOut").onclick=async()=>{
  const token=aiAuthState.accessToken;
  try{if(token)await aiAuthRequest("logout",{},token)}catch(e){}
- clearAiSession();$("aiAuthStatus").textContent="تم تسجيل الخروج من حساب الفلقي.";
+ clearPersonalAiKey();clearAiSession();$("aiAuthStatus").textContent="تم تسجيل الخروج من حساب الفلقي.";
 };
 restoreAiSession();renderAiAuthState();
 function openAi(){if(!pages.length)return toast("افتح ملف PDF أولًا.");aiModal.classList.add("on");aiModal.setAttribute("aria-hidden","false");renderAiAuthState();if(aiAuthState.accessToken)$("aiQuestion").focus();else $("aiAuthEmail").focus()}
-function closeAi(){aiModal.classList.remove("on");aiModal.setAttribute("aria-hidden","true")}
+function closeAi(){clearPersonalAiKey();aiModal.classList.remove("on");aiModal.setAttribute("aria-hidden","true")}
 function openCompress(){if(!pages.length)return toast("افتح ملف PDF أولًا.");compressModal.classList.add("on");compressModal.setAttribute("aria-hidden","false");$("cpStatus").textContent=apiBase()?"يمكنك اختيار الضغط على الخادم أو تركه فارغًا للمعالجة المحلية." :"لا يوجد خادم ضغط متصل؛ ستتم محاولة التحسين المحلي دون فقد جودة. خيارات تقليل جودة الصور تحتاج ربط الخادم."}
 function closeCompress(){compressModal.classList.remove("on");compressModal.setAttribute("aria-hidden","true")}
 $("ai").onclick=openAi;$("aiClose").onclick=closeAi;$("compress").onclick=openCompress;$("cpClose").onclick=closeCompress;
@@ -3478,9 +3612,24 @@ $("pdfFillApply").onclick=async()=>{
   for(const item of pdfFillFields){const {field,input,kind}=item;if(kind==="text"){if(input.value.trim())field.setText(input.value)}else if(kind==="check"){input.checked?field.check():field.uncheck()}else if((kind==="select"||kind==="radio")&&input.value){field.select(input.value)}}
   pdfFillDoc.form.updateFieldAppearances();pdfFillDoc.form.flatten();
   const bytes=await pdfFillDoc.pdf.save(),idx=pdfFillDoc.docIndex;
-  const newPdf=await pdfjsLib.getDocument({data:bytes.slice()}).promise;
-  docs[idx].bytes=bytes;docs[idx].pdf=newPdf;
-  track();closePdfFill();await render();toast("تمت تعبئة الحقول وتثبيت القيم داخل نسخة PDF. يمكنك تنزيلها الآن.");
+  const pendingOverlays=hasPendingBrowserOverlayChanges(false,idx);
+  let shared=false;
+  const base=apiBase();
+  if(pdfObjectWorkflow){
+    if(pendingOverlays)throw new Error("احفظ إضافات محرر الصفحات أولًا قبل اعتماد تعبئة النموذج في الجلسة المشتركة.");
+    if(pdfObjectWorkflow.documentIndex!==idx)throw new Error("جلسة التحرير المفتوحة تخص ملفًا آخر.");
+    await commitPdfBytesToWorkflow(base,bytes,"pdf_form_fill",safeName()+".pdf");
+    shared=true;
+  }else if(!pendingOverlays&&base&&new Set(pages.map(page=>page.d)).size===1&&confirm("هل تريد إضافة تعبئة النموذج إلى جلسة PDF المشتركة؟ سيُرسل الملف الناتج إلى خادم الفلقي لتتمكن بقية المحررات من متابعة العمل عليه.")){
+    await commitPdfBytesToWorkflow(base,bytes,"pdf_form_fill",safeName()+".pdf");
+    shared=true;
+  }
+  if(!shared){
+    const newPdf=await pdfjsLib.getDocument({data:bytes.slice()}).promise;
+    docs[idx].bytes=bytes;docs[idx].pdf=newPdf;
+  }
+  track();closePdfFill();await render();
+  toast(shared?"تمت تعبئة النموذج واعتمادها في جلسة الملف المشتركة.":"تمت تعبئة الحقول محليًا داخل نسخة PDF.");
  }catch(error){console.error("PDF form fill failed",error);$("pdfFillStatus").textContent="تعذّر التطبيق: "+(error.message||"تحقق من قيم الحقول")}
  finally{button.disabled=false}
 };
@@ -3519,6 +3668,30 @@ async function runPdfSearch(){
   $("pdfSearchStatus").textContent=total?"عُثر على "+total+" نتيجة في "+results.children.length+" صفحة من أصل "+checked+" صفحة مفحوصة.":"لم يُعثر على العبارة في النص المتاح. إذا كانت الصفحة صورة، شغّل OCR ثم أعد البحث.";
 }
 $("pdfSearchGo").onclick=runPdfSearch;
+function aiRequestHeaders(accessToken,base){
+  const headers={"Content-Type":"application/json","Authorization":"Bearer "+accessToken};
+  if($("aiUsePersonalKey").checked){
+    const key=$("aiPersonalKey").value.trim();
+    if(!key||/\s/.test(key))throw new Error("أدخل مفتاح API صالحًا دون مسافات، أو ألغِ اختيار المفتاح الشخصي.");
+    const endpoint=new URL(base||location.href,location.href);
+    if(endpoint.protocol!=="https:"&&!["localhost","127.0.0.1","::1"].includes(endpoint.hostname))
+      throw new Error("لا يُرسل المفتاح الشخصي إلا عبر HTTPS.");
+    headers["X-User-OpenAI-Key"]=key;
+  }
+  return headers;
+}
+function clearPersonalAiKey(){
+  const key=$("aiPersonalKey"),enabled=$("aiUsePersonalKey");
+  if(key)key.value="";
+  if(enabled)enabled.checked=false;
+  if(key)key.disabled=true;
+}
+$("aiUsePersonalKey").onchange=()=>{
+  const enabled=$("aiUsePersonalKey").checked;
+  $("aiPersonalKey").disabled=!enabled;
+  if(enabled)$("aiPersonalKey").focus();
+  else clearPersonalAiKey();
+};
 async function extractLocalDocumentText(){
   const chosen=pages.some(p=>p.sel)?pages.map((p,i)=>p.sel?i:-1).filter(i=>i>=0):pages.map((p,i)=>i);
   const chunks=[];let total=0;
@@ -3561,14 +3734,14 @@ $("aiAsk").onclick=async()=>{
     const documentText=await extractLocalDocumentText();
     if(!documentText)throw new Error("لم أجد نصًا قابلًا للاستخراج. إذا كان الملف صورًا ممسوحة، شغّل OCR على صفحاته أولًا.");
     $("aiStatus").textContent="تم استخراج النص محليًا. جارٍ إرسال النص فقط إلى المساعد…";
-    const accessToken=await getAiAccessToken();const response=await fetch(base+"/api/assistant/chat",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+accessToken},body:JSON.stringify({document_text:documentText,question})});
+    const accessToken=await getAiAccessToken();const response=await fetch(base+"/api/assistant/chat",{method:"POST",headers:aiRequestHeaders(accessToken,base),body:JSON.stringify({document_text:documentText,question})});
     const result=await response.json().catch(()=>({}));
     if(response.status===401){clearAiSession();$("aiAuthStatus").textContent="انتهت جلسة الدخول. سجّل الدخول مجددًا.";renderAiAuthState()}
     if(!response.ok)throw new Error(result.detail||"تعذّر الاتصال بخدمة الذكاء الاصطناعي.");
     $("aiAnswer").textContent=result.answer||"لم تصل إجابة قابلة للعرض.";
-    $("aiStatus").textContent="اكتملت الإجابة. راجع أرقام الصفحات في الاستشهادات.";
+    $("aiStatus").textContent=(result.assistant_mode==="personal"?"تم استخدام مفتاحك الشخصي لهذه العملية فقط. ":"تم استخدام خدمة الفلقي الأساسية. ")+"اكتملت الإجابة. راجع أرقام الصفحات في الاستشهادات.";
   }catch(error){$("aiStatus").textContent=error.message||"حدث خطأ أثناء التحليل."}
-  finally{btn.disabled=false}
+  finally{clearPersonalAiKey();btn.disabled=false}
 };
 $("aiExtract").onclick=async()=>{
   const btn=$("aiExtract"),base=apiBase();
@@ -3579,7 +3752,7 @@ $("aiExtract").onclick=async()=>{
     const documentText=await extractLocalDocumentText();
     if(!documentText)throw new Error("لم أجد نصًا قابلًا للاستخراج. شغّل OCR للصفحات المصوّرة أولًا.");
     $("aiStatus").textContent="جارٍ استخراج الأسماء والتواريخ والمبالغ…";
-    const accessToken=await getAiAccessToken();const response=await fetch(base+"/api/assistant/extract",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+accessToken},body:JSON.stringify({document_text:documentText})});
+    const accessToken=await getAiAccessToken();const response=await fetch(base+"/api/assistant/extract",{method:"POST",headers:aiRequestHeaders(accessToken,base),body:JSON.stringify({document_text:documentText})});
     const result=await response.json().catch(()=>({}));
     if(response.status===401){clearAiSession();$("aiAuthStatus").textContent="انتهت جلسة الدخول. سجّل الدخول مجددًا.";renderAiAuthState()}
     if(!response.ok)throw new Error(result.detail||"تعذّر استخراج البيانات.");
@@ -3591,9 +3764,9 @@ $("aiExtract").onclick=async()=>{
     const csv=["النوع,القيمة,رقم الصفحة,الدليل",...rows.map(x=>[labels[x.type]||x.type,x.value,x.page,x.evidence].map(csvCell).join(","))].join("\r\n");
     const blob=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"});
     const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="alfalqi-extracted-data.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-    $("aiStatus").textContent="اكتمل استخراج "+rows.length+" معلومة. تم تنزيل ملف CSV؛ راجع النتائج وأرقام الصفحات قبل اعتمادها.";
+    $("aiStatus").textContent="اكتمل استخراج "+rows.length+" معلومة باستخدام "+(result.assistant_mode==="personal"?"مفتاحك الشخصي":"خدمة الفلقي الأساسية")+". تم تنزيل ملف CSV؛ راجع النتائج وأرقام الصفحات قبل اعتمادها.";
   }catch(error){$("aiStatus").textContent=error.message||"حدث خطأ أثناء استخراج البيانات."}
-  finally{btn.disabled=false}
+  finally{clearPersonalAiKey();btn.disabled=false}
 };
 async function optimizePdfLocally(bytes){
   const document=await PDFLib.PDFDocument.load(bytes,{updateMetadata:false});
@@ -3657,13 +3830,41 @@ $("cpBatchGo").onclick=async()=>{
 const safeName=()=>(($("fn").value.trim().replace(/[\\/:*?"<>|]+/g,"-").replace(/\.pdf$/i,""))||"document");
 $("save").onclick=async()=>{
   const sel=pages.filter(p=>p.sel),list=sel.length?sel:pages;
-  try{toast("جارٍ تجهيز الملف…");const bytes=await buildPdf(list);await window.saveFile(safeName()+".pdf",bytes);$("toast").style.display="none"}
-  catch(e){if(e&&e.code==="declined")return;console.error(e);toast("تعذّر إنشاء الملف: "+((e&&e.message)||e))}
+  try{
+    toast("جارٍ تجهيز الملف…");
+    const bytes=await buildPdf(list);
+    const allPages=list.length===pages.length&&list.every((page,index)=>page===pages[index]);
+    const oneDocument=allPages&&new Set(list.map(page=>page.d)).size===1;
+    if(oneDocument&&confirm("يمكن حفظ هذه التعديلات داخل جلسة PDF المشتركة حتى تتابع محررات النص والصور وOCR على النسخة نفسها. سيؤدي ذلك إلى تثبيت النصوص والصور والعلامات المضافة كجزء من PDF، ويمكن التراجع عن خطوة التثبيت من سجل الملف. هل توافق على إرسال النسخة الناتجة إلى خادم الفلقي؟")){
+      try{
+        const base=apiBase(),documentIndex=pdfWorkflowDocumentIndex();
+        await commitPdfBytesToWorkflow(base,bytes,"browser_overlay_export",safeName()+".pdf",false);
+        pages=pages.map((page,index)=>({...page,d:documentIndex,i:index+1,sel:false,ov:[],img:[],an:[],rot:0}));
+        await adoptPdfWorkflowPdfBytes(bytes);
+        if(typeof WM==="object"&&WM)WM.t="";
+        HU.length=0;HR.length=0;hLast=hJ();hP=hC();
+        render();
+        await refreshPdfWorkflowState(base);
+        updUR();
+        await window.saveFile(safeName()+".pdf",bytes);
+        toast("تم حفظ الملف داخل الجلسة المشتركة. أصبحت الإضافات جزءًا من PDF، ويمكن التراجع عن خطوة الحفظ من زر التراجع.");
+        return;
+      }catch(syncError){
+        console.error("Shared PDF save failed:",syncError);
+        await window.saveFile(safeName()+".pdf",bytes);
+        toast("تم تنزيل الملف محليًا، لكن لم تُزامَن النسخة مع الجلسة المشتركة: "+(syncError.message||"تعذّر الاتصال بالخادم."));
+        return;
+      }
+    }
+    await window.saveFile(safeName()+".pdf",bytes);
+    $("toast").style.display="none";
+  }catch(e){if(e&&e.code==="declined")return;console.error(e);toast("تعذّر إنشاء الملف: "+((e&&e.message)||e))}
 };
 $("searchablePdf").onclick=async()=>{
   const base=apiBase();
   if(!pages.length)return toast("افتح ملف PDF أولًا.");
   if(!base)return toast("خادم الفلقي غير متصل. اضبط عنوان API في config.js ثم أعد نشر الخادم.");
+  try{assertBrowserOverlayCheckpoint()}catch(error){return toast(error.message)}
   if($("ocrReview").classList.contains("on")&&!ocrReviewSaveCurrent())return;
   const selected=pages.some(p=>p.sel)?pages.filter(p=>p.sel):pages.slice();
   const entries=[];
@@ -3671,23 +3872,29 @@ $("searchablePdf").onclick=async()=>{
     if(!Array.isArray(pg.ocr)||!pg.ocr.length)return;
     const lines=pg.ocr.map(line=>({text:String(line.t||"").trim(),bbox:[Number(line.x0),Number(line.y0),Number(line.x1),Number(line.y1)]}))
       .filter(line=>line.text&&line.bbox.every(Number.isFinite));
-    if(lines.length)entries.push({page:index+1,lines});
+    if(lines.length)entries.push({page:pg.i,lines});
   });
   if(!entries.length)return toast("حلّل النصوص أولًا من شريط الصفحات، ثم أعد المحاولة.");
-  if(!window.confirm("سيتم إرسال نسخة PDF الحالية وبيانات OCR المصححة إلى خادم الفلقي لإنشاء طبقة نص قابلة للبحث. تابع فقط إذا كنت موافقًا على إرسال هذه النسخة."))return;
+  if(!window.confirm("سيتم إرسال نسخة PDF الحالية وبيانات OCR المصححة إلى خادم الفلقي لإنشاء طبقة نص قابلة للبحث ضمن جلسة الملف المشتركة. تابع فقط إذا كنت موافقًا على إرسال هذه النسخة."))return;
+  if(pdfObjectWorkflow&&pdfObjectWorkflow.selectionKey!==pdfWorkflowSelectionKey())pdfObjectWorkflow=null;
   const btn=$("searchablePdf");btn.disabled=true;
   try{
     toast("جارٍ تجهيز نسخة PDF مع التعديلات الحالية…");
-    const source=await buildPdf(selected);
+    const documentIndex=pdfWorkflowDocumentIndex();
+    const source=docs[documentIndex].bytes;
+    await ensurePdfWorkflowSession(base,source);
     const form=new FormData();
-    form.append("file",new Blob([source],{type:"application/pdf"}),safeName()+".pdf");
+    form.append("expected_revision",String(pdfObjectWorkflow.revision));
     form.append("ocr_data",JSON.stringify({pages:entries}));
-    toast("جارٍ إنشاء طبقة النص المخفية…");
-    const response=await fetch(base+"/api/pdf/searchable",{method:"POST",body:form});
+    toast("جارٍ إنشاء طبقة النص المخفية ضمن جلسة الملف…");
+    const response=await fetch(base+"/api/pdf/workflow/session/"+encodeURIComponent(pdfObjectWorkflow.session_id)+"/searchable",{method:"POST",body:form});
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر إنشاء PDF قابل للبحث.")}
+    pdfObjectWorkflow.revision=Number(response.headers.get("X-Workflow-Revision")||pdfObjectWorkflow.revision);
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-searchable.pdf",output);
-    toast("تم إنشاء PDF قابل للبحث. اختبر البحث داخل قارئ PDF.");
+    await refreshPdfWorkflowState(base);
+    toast("أُضيفت طبقة OCR إلى نسخة الملف المشتركة ويمكن التراجع عنها من سجل الجلسة.");
   }catch(error){console.error(error);toast(error.message||"حدث خطأ أثناء إنشاء PDF قابل للبحث.")}
   finally{btn.disabled=false}
 };
@@ -3695,6 +3902,7 @@ $("secureRedactPdf").onclick=async()=>{
   const base=apiBase();
   if(!pages.length)return toast("افتح ملف PDF أولًا.");
   if(!base)return toast("خادم الفلقي غير متصل. لا يمكن تطبيق الحجب النهائي دون الخادم.");
+  try{assertBrowserOverlayCheckpoint(true)}catch(error){return toast(error.message)}
   const selected=pages.some(p=>p.sel)?pages.filter(p=>p.sel):pages.slice();
   const regions=[];
   selected.forEach((pg,index)=>{
@@ -3707,24 +3915,30 @@ $("secureRedactPdf").onclick=async()=>{
       else if(rotation===180)rect=[1-right,1-bottom,1-left,1-top];
       else if(rotation===270)rect=[1-bottom,left,1-top,right];
       else rect=[left,top,right,bottom];
-      regions.push({page:index+1,rect});
+      regions.push({page:pg.i,rect});
     });
   });
   if(!regions.length)return toast("ارسم مستطيلًا واحدًا على الأقل بأداة «حجب بصري» فوق البيانات المراد إزالتها.");
-  if(!window.confirm("سيُرسل ملف PDF المحدد ومناطق الحجب إلى خادم الفلقي لتطبيق إزالة دائمة للنصوص والصور والرسوم داخل المستطيلات. ستُنشأ نسخة جديدة ولن يتغير الملف الأصلي. تابع فقط إذا كنت توافق على الإرسال."))return;
+  if(!window.confirm("سيُرسل ملف PDF المحدد ومناطق الحجب إلى خادم الفلقي لتطبيق إزالة دائمة للنصوص والصور والرسوم داخل المستطيلات ضمن جلسة الملف المشتركة. ستُنشأ نسخة جديدة ولن يتغير الملف الأصلي. تابع فقط إذا كنت توافق على الإرسال."))return;
+  if(pdfObjectWorkflow&&pdfObjectWorkflow.selectionKey!==pdfWorkflowSelectionKey())pdfObjectWorkflow=null;
   const btn=$("secureRedactPdf");btn.disabled=true;
   try{
     toast("جارٍ تجهيز نسخة PDF ومناطق الحجب…");
-    const source=await buildPdf(selected);
+    const documentIndex=pdfWorkflowDocumentIndex();
+    const source=docs[documentIndex].bytes;
+    await ensurePdfWorkflowSession(base,source);
     const form=new FormData();
-    form.append("file",new Blob([source],{type:"application/pdf"}),safeName()+".pdf");
+    form.append("expected_revision",String(pdfObjectWorkflow.revision));
     form.append("regions",JSON.stringify({regions}));
-    toast("جارٍ تطبيق الحجب الدائم والتحقق من الملف…");
-    const response=await fetch(base+"/api/pdf/redact",{method:"POST",body:form});
+    toast("جارٍ تطبيق الحجب الدائم داخل جلسة الملف المشتركة…");
+    const response=await fetch(base+"/api/pdf/workflow/session/"+encodeURIComponent(pdfObjectWorkflow.session_id)+"/redact",{method:"POST",body:form});
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر تطبيق الحجب النهائي.")}
+    pdfObjectWorkflow.revision=Number(response.headers.get("X-Workflow-Revision")||pdfObjectWorkflow.revision);
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-redacted.pdf",output);
-    toast("اكتمل الحجب النهائي في نسخة جديدة. اختبر الملف الناتج قبل مشاركته.");
+    await refreshPdfWorkflowState(base);
+    toast(editAssistSuccessMessage(response,"اكتمل الحجب النهائي كنسخة مشتركة قابلة للتراجع داخل الجلسة الحالية. احتفظ بنسخة مستقلة قبل المشاركة."));
   }catch(error){console.error(error);toast(error.message||"حدث خطأ أثناء تطبيق الحجب النهائي.")}
   finally{btn.disabled=false}
 };
@@ -3818,6 +4032,44 @@ async function pdfToDocxLayout(){
   }catch(error){console.error(error);toast(error.message||"فشل تحويل PDF إلى Word.");}
   finally{button.disabled=false}
 }
+
+function closePdfProtect(){
+  const modal=$("pdfProtectModal");
+  modal.classList.remove("on");modal.setAttribute("aria-hidden","true");
+  $("pdfProtectUser").value="";$("pdfProtectOwner").value="";
+  $("pdfProtectStatus").textContent="";
+}
+$("pdfProtectOpen").onclick=()=>{
+  if(!pages.length)return toast("افتح ملف PDF أولًا.");
+  $("pdfProtectModal").classList.add("on");$("pdfProtectModal").setAttribute("aria-hidden","false");
+  $("pdfProtectUser").focus();
+};
+$("pdfProtectClose").onclick=$("pdfProtectCancel").onclick=closePdfProtect;
+$("pdfProtectApply").onclick=async()=>{
+  if(!pages.length)return toast("افتح ملف PDF أولًا.");
+  const userPassword=$("pdfProtectUser").value,ownerPassword=$("pdfProtectOwner").value;
+  const status=$("pdfProtectStatus"),button=$("pdfProtectApply");
+  if(userPassword.length<8||ownerPassword.length<8)return status.textContent="كلتا كلمتي المرور يجب أن تكونا 8 أحرف على الأقل.";
+  if(userPassword===ownerPassword)return status.textContent="استخدم كلمتي مرور مختلفتين.";
+  const base=apiBase();if(!base)return status.textContent="خادم الفلقي غير متصل؛ لم يتم إرسال الملف.";
+  if(!confirm("سيتم إرسال نسخة PDF الحالية إلى خادم الفلقي لتشفيرها. لا تتابع إذا كان الملف يحتوي على بيانات لا تريد إرسالها."))return;
+  button.disabled=true;status.textContent="جارٍ تشفير نسخة PDF…";
+  try{
+    const selected=pages.filter(page=>page.sel),list=selected.length?selected:pages;
+    const bytes=await buildPdf(list),form=new FormData();
+    form.append("file",new Blob([bytes],{type:"application/pdf"}),safeName()+".pdf");
+    form.append("user_password",userPassword);form.append("owner_password",ownerPassword);
+    const response=await fetch(base+"/api/pdf/protect",{method:"POST",body:form});
+    if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر تشفير PDF.");}
+    const output=new Uint8Array(await response.arrayBuffer());
+    await saveFile(safeName()+"-protected.pdf",output,"application/pdf");
+    status.textContent="تم إنشاء نسخة مشفّرة. احتفظ بكلمتي المرور في مكان آمن.";
+    toast("اكتمل تشفير PDF باستخدام AES-256.");
+    $("pdfProtectUser").value="";$("pdfProtectOwner").value="";
+  }catch(error){console.error("PDF protection failed",error);status.textContent=error.message||"تعذّر تشفير الملف.";}
+  finally{button.disabled=false;}
+};
+
 $("pdfToDocxLayout").onclick=pdfToDocxLayout;
 async function runPaddleVl(exportDocx=false){
   if(!pages.length)return toast("افتح ملف PDF أولًا.");
@@ -3956,6 +4208,175 @@ comparePicker.onchange=async()=>{
  finally{button.disabled=false}
 };
 
+const nativeEditorLink=$("openNativePdfEditor");
+if(nativeEditorLink)nativeEditorLink.addEventListener("click",event=>{
+  if(hasPendingBrowserOverlayChanges()){
+    event.preventDefault();
+    toast("لديك إضافات محلية غير محفوظة. اضغط «حفظ» أولًا لضمّها إلى الملف قبل فتح محرر PDFium.");
+    return;
+  }
+  if(pdfObjectWorkflow)nativeEditorLink.href="./edit-pdf-text.html?workflow_session="+encodeURIComponent(pdfObjectWorkflow.session_id);
+});
+function pdfWorkflowDocumentIndex(){
+  const documentIndexes=[...new Set(pages.map(p=>p.d))];
+  if(documentIndexes.length!==1)throw new Error("جلسة التحرير المشتركة تعمل على ملف PDF واحد في كل مرة. افتح الملف المطلوب وحده ثم أعد المحاولة.");
+  return documentIndexes[0];
+}
+function hasPendingBrowserOverlayChanges(ignoreRedactionMarks=false,documentIndex=null){
+  return pages.some(page=>{
+    if(documentIndex!==null&&page.d!==documentIndex)return false;
+    const hasText=(page.ov||[]).some(item=>String(item.t||"").trim()||item.cover);
+    const hasImages=(page.img||[]).length>0;
+    const hasMarks=(page.an||[]).some(item=>!(ignoreRedactionMarks&&item.t==="bk"));
+    return Number(page.rot||0)!==0||hasText||hasImages||hasMarks;
+  });
+}
+function assertBrowserOverlayCheckpoint(ignoreRedactionMarks=false){
+  if(hasPendingBrowserOverlayChanges(ignoreRedactionMarks)){
+    throw new Error("لديك تعديلات محلية غير محفوظة (نصوص أو صور أو علامات). اضغط «حفظ» أولًا لضمّها إلى جلسة الملف، ثم أعد العملية.");
+  }
+}
+function pdfWorkflowSelectionKey(){
+  return "document:"+pdfWorkflowDocumentIndex();
+}
+async function ensurePdfWorkflowSession(base,bytes){
+  const selectionKey=pdfWorkflowSelectionKey();
+  if(pdfObjectWorkflow&&pdfObjectWorkflow.selectionKey===selectionKey)return pdfObjectWorkflow;
+  if(pdfObjectWorkflow&&pdfObjectWorkflow.selectionKey!==selectionKey)throw new Error("تغيّر نطاق الصفحات بعد فتح جلسة التحرير؛ أعد فحص الملف لبدء جلسة جديدة.");
+
+  const form=new FormData();
+  form.append("file",new Blob([bytes],{type:"application/pdf"}),safeName()+".pdf");
+  const response=await fetch(base+"/api/pdf/workflow/session/open",{method:"POST",body:form});
+  if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر فتح جلسة التحرير المشتركة.");}
+  pdfObjectWorkflow=await response.json();
+  pdfObjectWorkflow.selectionKey=selectionKey;
+  pdfObjectWorkflow.documentIndex=pdfWorkflowDocumentIndex();
+  return pdfObjectWorkflow;
+}
+async function refreshPdfWorkflowState(base){
+  if(!pdfObjectWorkflow)return;
+  const response=await fetch(base+"/api/pdf/workflow/session/"+encodeURIComponent(pdfObjectWorkflow.session_id));
+  if(!response.ok)throw new Error("انتهت جلسة التحرير المشتركة؛ أعد فتح الملف.");
+  const state=await response.json();
+  Object.assign(pdfObjectWorkflow,state);
+  const undo=$("pdfWorkflowUndo"),redo=$("pdfWorkflowRedo");
+  if(undo)undo.disabled=!state.can_undo;
+  if(redo)redo.disabled=!state.can_redo;
+  if(typeof updUR==="function")updUR();
+}
+async function getPdfWorkflowBytes(base){
+  if(!pdfObjectWorkflow)throw new Error("لا توجد جلسة تحرير مشتركة مفتوحة.");
+  if(pdfObjectWorkflow.selectionKey!==pdfWorkflowSelectionKey())throw new Error("تغيّر نطاق الصفحات؛ أعد فحص الملف لبدء جلسة تحرير متوافقة.");
+  await refreshPdfWorkflowState(base);
+  const response=await fetch(base+"/api/pdf/workflow/session/"+encodeURIComponent(pdfObjectWorkflow.session_id)+"/download");
+  if(!response.ok)throw new Error("انتهت جلسة التحرير المشتركة؛ أعد فتح الملف.");
+  pdfObjectWorkflow.revision=Number(response.headers.get("X-Workflow-Revision")||pdfObjectWorkflow.revision);
+  return new Uint8Array(await response.arrayBuffer());
+}
+async function applyPdfWorkflowHistory(action){
+  const base=apiBase();if(!base)return toast("خادم الفلقي غير متصل.");
+  if(!pdfObjectWorkflow)return toast("لا توجد جلسة تحرير مشتركة مفتوحة.");
+  const form=new FormData();form.append("expected_revision",String(pdfObjectWorkflow.revision));
+  const response=await fetch(base+"/api/pdf/workflow/session/"+encodeURIComponent(pdfObjectWorkflow.session_id)+"/"+action,{method:"POST",body:form});
+  if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر تنفيذ "+action);}
+  pdfObjectWorkflow.revision=Number(response.headers.get("X-Workflow-Revision")||pdfObjectWorkflow.revision);
+  const output=new Uint8Array(await response.arrayBuffer());
+  await adoptPdfWorkflowPdfBytes(output);
+  await saveFile(safeName()+"-workflow-"+action+".pdf",output,"application/pdf");
+  await refreshPdfWorkflowState(base);
+  updUR();
+  if($("pdfObjectInspector")?.style.display==="flex")await inspectPdfObjects(true);
+}
+
+async function adoptPdfWorkflowPdfBytes(bytes){
+  if(!pdfObjectWorkflow)throw new Error("لا توجد جلسة تحرير مشتركة مفتوحة.");
+  const documentIndex=pdfWorkflowDocumentIndex();
+  if(documentIndex!==pdfObjectWorkflow.documentIndex)throw new Error("تغيّر الملف النشط؛ افتح جلسة جديدة قبل متابعة التحرير.");
+  const output=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes);
+  const pdf=await pdfjsLib.getDocument({data:output.slice()}).promise;
+  docs[documentIndex].bytes=output;
+  docs[documentIndex].pdf=pdf;
+  const documentPages=pages.filter(page=>page.d===documentIndex);
+  if(documentPages.length!==pdf.numPages||documentPages.some((page,index)=>page.i!==index+1)){
+    // Page deletion/reordering is a valid browser-overlay operation. Rebuild
+    // the visible page model when shared undo/redo restores a different count.
+    pages=Array.from({length:pdf.numPages},(_,index)=>({
+      d:documentIndex,i:index+1,rot:0,nat:0,sel:false,ov:[],img:[],an:[]
+    }));
+  }
+  for(const page of pages)if(page.d===documentIndex){
+    const sourcePage=await pdf.getPage(page.i);
+    page.nat=sourcePage.rotate||0;
+    page.rot=0;
+    // The committed PDF now contains these objects; clear their transient
+    // browser representations to prevent duplicate rendering/export.
+    page.ov=[];
+    page.img=[];
+    page.an=[];
+  }
+  // A committed revision becomes the new undo baseline. Subsequent undo/redo
+  // must travel through the shared byte-level journal, not stale local overlays.
+  HU.length=0;
+  HR.length=0;
+  hLast=null;
+  hP=null;
+  render();
+  updUR();
+}
+async function commitPdfBytesToWorkflow(base,bytes,operation,fileName,adoptOutput=true){
+  const documentIndex=pdfWorkflowDocumentIndex();
+  await ensurePdfWorkflowSession(base,docs[documentIndex].bytes);
+  const form=new FormData();
+  form.append("expected_revision",String(pdfObjectWorkflow.revision));
+  form.append("operation",operation);
+  form.append("file",new Blob([bytes],{type:"application/pdf"}),fileName||safeName()+".pdf");
+  const response=await fetch(base+"/api/pdf/workflow/session/"+encodeURIComponent(pdfObjectWorkflow.session_id)+"/commit-client",{method:"POST",body:form});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(payload.detail||"تعذّر اعتماد التعديل في جلسة الملف المشتركة.");
+  pdfObjectWorkflow={...payload,selectionKey:"document:"+documentIndex,documentIndex};
+  if(adoptOutput)await adoptPdfWorkflowPdfBytes(bytes);
+  await refreshPdfWorkflowState(base);
+  return payload;
+}
+async function submitPdfObjectWorkflowEdit(base,form){
+  if(!pdfObjectWorkflow)throw new Error("ابدأ فحص عناصر الملف لفتح جلسة التحرير المشتركة.");
+  form.append("expected_revision",String(pdfObjectWorkflow.revision));
+  const response=await fetch(base+"/api/pdf/workflow/session/"+encodeURIComponent(pdfObjectWorkflow.session_id)+"/apply",{method:"POST",body:form});
+  if(response.ok){
+    const revision=Number(response.headers.get("X-Workflow-Revision"));
+    if(Number.isInteger(revision))pdfObjectWorkflow.revision=revision;
+  }
+  return response;
+}
+function editAssistStyleNotice(response){
+  try{
+    const encoded=response.headers.get("X-Edit-Assist-Report");
+    if(!encoded)return "";
+    const normalized=encoded.replace(/-/g,"+").replace(/_/g,"/");
+    const padded=normalized.padEnd(Math.ceil(normalized.length/4)*4,"=");
+    const binary=atob(padded);
+    const bytes=Uint8Array.from(binary,char=>char.charCodeAt(0));
+    const report=JSON.parse(new TextDecoder().decode(bytes));
+    const summaries=Array.isArray(report.style_analysis)?report.style_analysis:[];
+    const ocrPages=Array.isArray(report.ocr_pages)?report.ocr_pages:[];
+    const handwriting=summaries.reduce((sum,item)=>sum+Number(item.handwriting_candidate_count||0),0);
+    const decorative=summaries.reduce((sum,item)=>sum+Number(item.decorative_candidate_count||0),0);
+    const unresolved=ocrPages.filter(item=>item.status==="ocr_failed"||item.status==="no_text_recognized"||Number(item.line_count||0)===0);
+    if(!handwriting&&!decorative&&!unresolved.length)return "";
+    let notice="";
+    if(handwriting||decorative)notice+=" تحليل بصري احتمالي: "+handwriting+" مرشح كتابة يدوية و"+decorative+" مرشح خط زخرفي؛ هذه مؤشرات تحتاج مراجعة وليست تحديدًا مؤكدًا للخط.";
+    if(unresolved.length)notice+=" حاول OCR قراءة "+ocrPages.length+" صفحة مصوّرة، لكنه لم يستخرج نصًا من "+unresolved.length+" صفحة؛ أبقينا صورها كما هي دون اختلاق نص. يمكنك مراجعتها أو إعادة المحاولة.";
+    return notice;
+  }catch(_){return ""}
+}
+function editAssistSuccessMessage(response,fallback){
+  const status=response.headers.get("X-Edit-Assist-Status");
+  let message=fallback;
+  if(status==="partial-ocr-recovery")message="تعذّر تعديل بعض العناصر الأصلية؛ أُضيف نص OCR للصفحات المصوّرة فقط. راجع النص المستخرج والملف الناتج.";
+  else if(status==="ocr-recovered")message="لم تكن هناك عملية تحرير أصلية مطلوبة؛ أُضيفت طبقة OCR قابلة للبحث للصفحات المصوّرة. راجع دقة النص.";
+  else if(status==="native-edit-failed")message="لم ينجح تعديل العنصر الأصلي، لذلك لم نغيّر ذلك العنصر. احتفظنا بمحتوى الملف كما هو.";
+  return message+editAssistStyleNotice(response);
+}
 async function deletePdfVectorObject(item){
   if(!item||item.type!=="vector")return;
   if(!confirm("سيُحذف هذا الرسم المتجهي فقط من نسخة PDF جديدة. سيرفض الخادم العملية إذا تداخل الرسم مع نص أو صورة أو رسم آخر. سيبقى ملفك الأصلي دون تغيير. هل تريد المتابعة؟"))return;
@@ -3965,11 +4386,14 @@ async function deletePdfVectorObject(item){
     const selected=pages.filter(p=>p.sel),bytes=await buildPdf(selected.length?selected:pages),form=new FormData();
     form.append("file",new Blob([bytes],{type:"application/pdf"}),safeName()+".pdf");
     form.append("operations",JSON.stringify([{page:item.page,object_id:item.id,rect:item.rect,action:"delete"}]));
-    const response=await fetch(base+"/api/pdf/objects/edit",{method:"POST",body:form});
+    const response=await submitPdfObjectWorkflowEdit(base,form);
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر حذف الرسم.")}
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-vector-edited.pdf",output,"application/pdf");
-    toast("أُنشئت نسخة جديدة بعد حذف الرسم المحدد.");
+    await inspectPdfObjects(true);
+    await refreshPdfWorkflowState(base);
+    toast(editAssistSuccessMessage(response,"أُنشئت نسخة جديدة بعد حذف الرسم المحدد."));
   }catch(error){console.error(error);toast(error.message||"تعذّر تعديل الرسم.")}
   finally{button.disabled=false}
 }
@@ -3982,11 +4406,13 @@ async function deletePdfTextObject(item){
     const selected=pages.filter(p=>p.sel),bytes=await buildPdf(selected.length?selected:pages),form=new FormData();
     form.append("file",new Blob([bytes],{type:"application/pdf"}),safeName()+".pdf");
     form.append("operations",JSON.stringify({page:item.page,object_id:item.id,rect:item.rect,text_hash:item.text_hash,action:"delete"}));
-    const response=await fetch(base+"/api/pdf/objects/edit",{method:"POST",body:form});
+    const response=await submitPdfObjectWorkflowEdit(base,form);
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر حذف النص.")}
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-text-edited.pdf",output,"application/pdf");
-    toast("أُنشئت نسخة جديدة بعد حذف مقطع النص المحدد.");
+    await inspectPdfObjects(true);
+    toast(editAssistSuccessMessage(response,"أُنشئت نسخة جديدة بعد حذف مقطع النص المحدد."));
   }catch(error){console.error(error);toast(error.message||"تعذّر تعديل النص.")}
   finally{button.disabled=false}
 }
@@ -4001,11 +4427,13 @@ async function replacePdfTextObject(item){
     const selected=pages.filter(p=>p.sel),bytes=await buildPdf(selected.length?selected:pages),form=new FormData();
     form.append("file",new Blob([bytes],{type:"application/pdf"}),safeName()+".pdf");
     form.append("operations",JSON.stringify({page:item.page,object_id:item.id,rect:item.rect,text_hash:item.text_hash,action:"replace",replacement:replacement.trim()}));
-    const response=await fetch(base+"/api/pdf/objects/edit",{method:"POST",body:form});
+    const response=await submitPdfObjectWorkflowEdit(base,form);
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر استبدال النص.")}
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-text-replaced.pdf",output,"application/pdf");
-    toast("أُنشئت نسخة جديدة بالنص البديل.");
+    await inspectPdfObjects(true);
+    toast(editAssistSuccessMessage(response,"أُنشئت نسخة جديدة بالنص البديل."));
   }catch(error){console.error(error);toast(error.message||"تعذّر استبدال النص.")}
   finally{button.disabled=false}
 }
@@ -4021,11 +4449,13 @@ async function replacePdfArabicTextObject(item){
     const selected=pages.filter(p=>p.sel),bytes=await buildPdf(selected.length?selected:pages),form=new FormData();
     form.append("file",new Blob([bytes],{type:"application/pdf"}),safeName()+".pdf");
     form.append("operations",JSON.stringify({page:item.page,object_id:item.id,rect:item.rect,text_hash:item.text_hash,action:"replace_ar",replacement:replacement.trim()}));
-    const response=await fetch(base+"/api/pdf/objects/edit",{method:"POST",body:form});
+    const response=await submitPdfObjectWorkflowEdit(base,form);
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر استبدال النص العربي.")}
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-arabic-text-replaced.pdf",output,"application/pdf");
-    toast("أُنشئت نسخة جديدة بالنص العربي البديل.");
+    await inspectPdfObjects(true);
+    toast(editAssistSuccessMessage(response,"أُنشئت نسخة جديدة بالنص العربي البديل."));
   }catch(error){console.error(error);toast(error.message||"تعذّر استبدال النص العربي.")}
   finally{button.disabled=false}
 }
@@ -4048,11 +4478,13 @@ async function movePdfVectorObject(item){
     const selected=pages.filter(p=>p.sel),bytes=await buildPdf(selected.length?selected:pages),form=new FormData();
     form.append("file",new Blob([bytes],{type:"application/pdf"}),safeName()+".pdf");
     form.append("operations",JSON.stringify({page:item.page,object_id:item.id,rect:item.rect,action:"move",dx,dy}));
-    const response=await fetch(base+"/api/pdf/objects/edit",{method:"POST",body:form});
+    const response=await submitPdfObjectWorkflowEdit(base,form);
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر نقل الرسم.")}
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-vector-moved.pdf",output,"application/pdf");
-    toast("أُنشئت نسخة جديدة بموضع الرسم المحدّث.");
+    await inspectPdfObjects(true);
+    toast(editAssistSuccessMessage(response,"أُنشئت نسخة جديدة بموضع الرسم المحدّث."));
   }catch(error){console.error(error);toast(error.message||"تعذّر نقل الرسم.")}
   finally{button.disabled=false}
 }
@@ -4071,11 +4503,13 @@ async function restylePdfVectorObject(item){
     const selected=pages.filter(p=>p.sel),bytes=await buildPdf(selected.length?selected:pages),form=new FormData();
     form.append("file",new Blob([bytes],{type:"application/pdf"}),safeName()+".pdf");
     form.append("operations",JSON.stringify({page:item.page,object_id:item.id,rect:item.rect,action:"restyle",line_width,opacity}));
-    const response=await fetch(base+"/api/pdf/objects/edit",{method:"POST",body:form});
+    const response=await submitPdfObjectWorkflowEdit(base,form);
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر تعديل تنسيق الرسم.")}
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-vector-styled.pdf",output,"application/pdf");
-    toast("أُنشئت نسخة جديدة بتنسيق الرسم المحدّث.");
+    await inspectPdfObjects(true);
+    toast(editAssistSuccessMessage(response,"أُنشئت نسخة جديدة بتنسيق الرسم المحدّث."));
   }catch(error){console.error(error);toast(error.message||"تعذّر تعديل التنسيق.")}
   finally{button.disabled=false}
 }
@@ -4092,11 +4526,13 @@ async function scalePdfVectorObject(item){
     const selected=pages.filter(p=>p.sel),bytes=await buildPdf(selected.length?selected:pages),form=new FormData();
     form.append("file",new Blob([bytes],{type:"application/pdf"}),safeName()+".pdf");
     form.append("operations",JSON.stringify({page:item.page,object_id:item.id,rect:item.rect,action:"scale",scale}));
-    const response=await fetch(base+"/api/pdf/objects/edit",{method:"POST",body:form});
+    const response=await submitPdfObjectWorkflowEdit(base,form);
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر تغيير حجم الرسم.")}
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-vector-resized.pdf",output,"application/pdf");
-    toast("أُنشئت نسخة جديدة بحجم الرسم المحدّث.");
+    await inspectPdfObjects(true);
+    toast(editAssistSuccessMessage(response,"أُنشئت نسخة جديدة بحجم الرسم المحدّث."));
   }catch(error){console.error(error);toast(error.message||"تعذّر تغيير الحجم.")}
   finally{button.disabled=false}
 }
@@ -4114,24 +4550,35 @@ async function recolorPdfVectorObject(item){
     const selected=pages.filter(p=>p.sel),bytes=await buildPdf(selected.length?selected:pages),form=new FormData();
     form.append("file",new Blob([bytes],{type:"application/pdf"}),safeName()+".pdf");
     form.append("operations",JSON.stringify({page:item.page,object_id:item.id,rect:item.rect,action:"recolor",stroke_color:stroke.trim()||null,fill_color:fill.trim()||null}));
-    const response=await fetch(base+"/api/pdf/objects/edit",{method:"POST",body:form});
+    const response=await submitPdfObjectWorkflowEdit(base,form);
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر تغيير لون الرسم.")}
     const output=new Uint8Array(await response.arrayBuffer());
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-vector-recolored.pdf",output,"application/pdf");
-    toast("أُنشئت نسخة جديدة بلون الرسم المحدّث.");
+    await inspectPdfObjects(true);
+    toast(editAssistSuccessMessage(response,"أُنشئت نسخة جديدة بلون الرسم المحدّث."));
   }catch(error){console.error(error);toast(error.message||"تعذّر تغيير اللون.")}
   finally{button.disabled=false}
 }
-async function inspectPdfObjects(){
+async function inspectPdfObjects(reuseSession=false){
   if(!pages.length)return toast("افتح ملف PDF أولًا.");
   const base=apiBase();if(!base)return toast("خادم الفلقي غير متصل.");
-  if(!confirm("سيتم إرسال نسخة PDF الحالية إلى خادم الفلقي لفهرسة النصوص والصور والرسومات والتعليقات. تابع فقط إذا كنت توافق."))return;
+  if(!reuseSession&&pdfObjectWorkflow&&pdfObjectWorkflow.selectionKey!==pdfWorkflowSelectionKey())pdfObjectWorkflow=null;
+  if(!reuseSession&&!confirm("سيتم إرسال نسخة PDF الحالية إلى خادم الفلقي لفهرسة النصوص والصور والرسومات والتعليقات وفتح جلسة تحرير مشتركة. تابع فقط إذا كنت توافق."))return;
   const button=$("pdfObjectInspect");button.disabled=true;
   const modal=$("pdfObjectInspector");modal.style.display="flex";
   $("pdfObjectStatus").textContent="جارٍ فحص عناصر الملف…";
   $("pdfObjectWarnings").replaceChildren();$("pdfObjectList").replaceChildren();
   try{
-    const selected=pages.filter(p=>p.sel),bytes=await buildPdf(selected.length?selected:pages),form=new FormData();
+    const documentIndex=pdfWorkflowDocumentIndex();
+    let bytes;
+    if(pdfObjectWorkflow){
+      bytes=await getPdfWorkflowBytes(base);
+    }else{
+      bytes=docs[documentIndex].bytes;
+      await ensurePdfWorkflowSession(base,bytes);
+    }
+    const form=new FormData();
     form.append("file",new Blob([bytes],{type:"application/pdf"}),safeName()+".pdf");
     const response=await fetch(base+"/api/pdf/objects/inspect",{method:"POST",body:form});
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر فحص عناصر PDF.");}
@@ -4191,6 +4638,8 @@ async function inspectPdfObjects(){
 }
 $("pdfObjectInspect").onclick=inspectPdfObjects;
 $("pdfObjectClose").onclick=()=>$("pdfObjectInspector").style.display="none";
+$("pdfWorkflowUndo").onclick=()=>applyPdfWorkflowHistory("undo").catch(error=>toast(error.message||"تعذّر التراجع."));
+$("pdfWorkflowRedo").onclick=()=>applyPdfWorkflowHistory("redo").catch(error=>toast(error.message||"تعذّرت إعادة التعديل."));
 $("pdfObjectInspector").addEventListener("click",e=>{if(e.target===$("pdfObjectInspector"))$("pdfObjectInspector").style.display="none"});
 
 let pdfImageItems=[];
@@ -4212,14 +4661,22 @@ function renderPdfImageItems(){
   }
   $("pdfImageApply").disabled=!pdfImageItems.length;
 }
-async function analyzePdfImages(){
+async function analyzePdfImages(reuseSession=false){
   if(!pages.length)return toast("افتح ملف PDF أولًا.");
   const base=apiBase();if(!base)return toast("خادم الفلقي غير متصل.");
-  if(!confirm("سيتم إرسال نسخة PDF الحالية إلى خادم الفلقي لتحليل الصور المضمنة وإرجاع معايناتها. تابع فقط إذا كنت توافق."))return;
+  if(!reuseSession&&!confirm("سيتم إرسال نسخة PDF الحالية إلى خادم الفلقي لتحليل الصور المضمنة وإرجاع معايناتها ضمن جلسة التحرير المشتركة. تابع فقط إذا كنت توافق."))return;
+  if(!reuseSession&&pdfObjectWorkflow&&pdfObjectWorkflow.selectionKey!==pdfWorkflowSelectionKey())pdfObjectWorkflow=null;
   const button=$("pdfImageAnalyze");button.disabled=true;
   $("pdfImageManager").style.display="flex";$("pdfImageStatus").textContent="جارٍ تحليل الصور…";$("pdfImageList").replaceChildren();pdfImageItems=[];
   try{
-    const selected=pages.filter(p=>p.sel),bytes=await buildPdf(selected.length?selected:pages),form=new FormData();
+    const documentIndex=pdfWorkflowDocumentIndex();
+    let bytes;
+    if(pdfObjectWorkflow)bytes=await getPdfWorkflowBytes(base);
+    else{
+      bytes=docs[documentIndex].bytes;
+      await ensurePdfWorkflowSession(base,bytes);
+    }
+    const form=new FormData();
     form.append("file",new Blob([bytes],{type:"application/pdf"}),safeName()+".pdf");
     const response=await fetch(base+"/api/pdf/images/list",{method:"POST",body:form});
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر تحليل الصور.");}
@@ -4258,14 +4715,20 @@ $("pdfImageApply").onclick=async()=>{
   if(!confirm("سيتم تطبيق التغييرات على نسخة PDF جديدة. هل تريد المتابعة؟"))return;
   const button=$("pdfImageApply");button.disabled=true;
   try{
-    const selected=pages.filter(p=>p.sel),bytes=await buildPdf(selected.length?selected:pages),form=new FormData();
-    form.append("file",new Blob([bytes],{type:"application/pdf"}),safeName()+".pdf");form.append("operations",JSON.stringify(operations));
-    const response=await fetch(base+"/api/pdf/images/edit",{method:"POST",body:form});
+    assertBrowserOverlayCheckpoint();
+    if(!pdfObjectWorkflow)throw new Error("ابدأ تحليل صور الملف لفتح جلسة التحرير المشتركة.");
+    const form=new FormData();
+    form.append("expected_revision",String(pdfObjectWorkflow.revision));
+    form.append("operations",JSON.stringify(operations));
+    const response=await fetch(base+"/api/pdf/workflow/session/"+encodeURIComponent(pdfObjectWorkflow.session_id)+"/images",{method:"POST",body:form});
     if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.detail||"تعذّر تعديل الصور.");}
+    pdfObjectWorkflow.revision=Number(response.headers.get("X-Workflow-Revision")||pdfObjectWorkflow.revision);
     const output=new Uint8Array(await response.arrayBuffer());
-    $("pdfImageManager").style.display="none";
+    await adoptPdfWorkflowPdfBytes(output);
     await saveFile(safeName()+"-images-edited.pdf",output,"application/pdf");
-    toast("تم إنشاء نسخة PDF بتعديلات الصور. الملف الأصلي لم يتغير.");
+    $("pdfImageStatus").textContent="تم حفظ تعديل الصور في جلسة الملف المشتركة؛ يمكنك متابعة تحرير العناصر الأخرى على النسخة نفسها.";
+    await analyzePdfImages(true);
+    toast(editAssistSuccessMessage(response,"تم تطبيق تعديلات الصور على نسخة الملف المشتركة."));
   }catch(error){console.error(error);toast(error.message||"تعذّر تعديل الصور.");}
   finally{button.disabled=false}
 };
@@ -4308,7 +4771,7 @@ $("qrev").onclick=()=>{pages=pages.slice().reverse();$("tlm").classList.remove("
 $("qsel").onclick=()=>{const all=pages.every(p=>p.sel);pages.forEach(p=>p.sel=!all);$("tlm").classList.remove("on");render()};
 $("qdel").onclick=()=>{const n=pages.filter(p=>p.sel).length;if(!n)return toast("حدّد صفحات بالمربعات أولًا.");pages=pages.filter(p=>!p.sel);$("tlm").classList.remove("on");render();toast("تم حذف "+n+" صفحة. يمكنك التراجع.")};
 
-$("ocg").onclick=async()=>{const L=pages.filter(p=>!p.ocr);if(!L.length)return toast("كل الصفحات حُلّلت بالفعل. امسح تحليل صفحة لإعادته.");const blocked=L.filter(p=>!window.AlFaqiOverlayGeometry.canPlaceOnPage(p));if(blocked.length)return toast("تخطّيت OCR الجماعي: أعد الصفحات المُدارة إلى وضع 0° أولًا.");$("tlm").classList.remove("on");for(const p of L){if(!window.imgOcr)break;await window.imgOcr(p,$("ocl").value)}};
+$("ocg").onclick=async()=>{const L=pages.filter(p=>!p.ocr);if(!L.length)return toast("كل الصفحات حُلّلت بالفعل. امسح تحليل صفحة لإعادته.");const blocked=L.filter(p=>!window.AlFaqiOverlayGeometry.canPlaceOnPage(p));if(blocked.length)return toast("تخطّيت OCR الجماعي: أعد الصفحات المُدارة إلى وضع 0° أولًا.");$("tlm").classList.remove("on");for(const p of L){if(!window.imgOcr)break;await window.imgOcr(p,$("ocl").value,false,$("oce").value)}};
 // ===== باركود =====
 function loadBc(){if(window.bcOpen)return;const s=document.createElement("script");s.textContent=$("bcmod").textContent;document.head.append(s)}
 $("bcb").onclick=()=>{if(!pages.length)return toast("افتح ملف PDF أولًا.");try{loadBc();bcOpen()}catch(e){toast("تعذّر تشغيل الباركود: "+e.message)}};
@@ -4870,7 +5333,8 @@ function engineInspectionReports(){
         inspectedAt:doc.engineInspectionTimestamp||"",
         summary:reportApi.summarizeInspection(
           doc.engineInspection,doc.engineInspectionBrowserTextCount
-        )
+        ),
+        workflowPlan:doc.engineWorkflowPlan||null
       };
     }catch(error){
       console.warn("Alfalqi inspection report could not summarize a document:",error);
@@ -4887,7 +5351,8 @@ function downloadEngineInspectionReport(reports){
     documents:reports.map(report=>({
       file_name:report.fileName||"PDF",
       inspected_at:report.inspectedAt||null,
-      summary:report.summary
+      summary:report.summary,
+      workflow_plan:report.workflowPlan
     }))
   };
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json;charset=utf-8"});
@@ -4981,6 +5446,36 @@ function showEngineInspectionReport(reports){
       "تعليقات ونماذج وروابط وعناصر أخرى"
     );
     section.append(stats);
+    if(report.workflowPlan&&Array.isArray(report.workflowPlan.steps)){
+      const workflow=engineReportElement("section","engine-report-workflow");
+      workflow.append(engineReportElement("h4","","مسار التحرير الموحد"));
+      workflow.append(engineReportElement("p","engine-report-note",
+        "الأولوية لتحرير النص الأصلي المدعوم؛ يُستخدم OCR للمناطق التي ينقصها النص، وتُستخدم الطبقة المرئية الاحتياطية فقط عند تعذر التحرير الأصلي، ثم يُعاد فتح الملف للتحقق."
+      ));
+      workflow.append(engineReportElement("p","engine-report-meta",
+        "حالة التخطيط: "+String(report.workflowPlan.status||"غير محددة")+" · المحركات المرشحة: "+(report.workflowPlan.selected_engines||[]).join("، ")
+      ));
+      const steps=engineReportElement("ol","engine-report-workflow-steps");
+      for(const step of report.workflowPlan.steps){
+        const item=engineReportElement("li","");
+        item.append(
+          engineReportElement("strong","",step.purpose||step.id),
+          engineReportElement("span","engine-report-meta",
+            (step.engine||"")+" · "+(step.when||"always")
+          )
+        );
+        steps.append(item);
+      }
+      workflow.append(steps);
+      if(report.workflowPlan.specialist_candidates){
+        const candidates=Object.entries(report.workflowPlan.specialist_candidates)
+          .map(([name,item])=>name+": "+(item.runtime_available?"متاح حسب فحص التشغيل":"اختياري / يحتاج إعدادًا"));
+        workflow.append(engineReportElement("p","engine-report-note","المحركات التخصصية: "+candidates.join(" · ")));
+      }
+      section.append(workflow);
+    }else{
+      section.append(engineReportElement("p","engine-report-note","تعذّر إنشاء خطة التحرير الموحد لهذا الملف؛ بقي تقرير فحص البنية متاحًا."));
+    }
     if(summary.matching.inconsistentCounts){
       section.append(engineReportElement(
         "p","engine-report-note",
@@ -5059,6 +5554,29 @@ if(engineInspectButton){
         doc.engineInspection=result;
         doc.engineInspectionBrowserTextCount=browserTextObjects;
         doc.engineInspectionTimestamp=new Date().toLocaleString("ar-SA");
+        const nativeTextPages=(result.pages||[]).filter(page=>Number(page.counts?.text)>0).length;
+        const imageOnlyPages=(result.pages||[]).filter(page=>page.content_type==="possible_scan"||(
+          Number(page.counts?.text)===0&&Number(page.counts?.image)>0
+        )).length;
+        try{
+          const workflowResponse=await fetch(base+"/api/pdf/operations/plan",{
+            method:"POST",
+            headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({
+              operations:["edit_document"],
+              context:{
+                has_sufficient_native_text:nativeTextPages===(result.pages||[]).length,
+                native_text_pages:nativeTextPages,
+                image_only_or_scan_pages:imageOnlyPages
+              }
+            })
+          });
+          const workflowPayload=await workflowResponse.json().catch(()=>({}));
+          doc.engineWorkflowPlan=workflowResponse.ok?workflowPayload:null;
+        }catch(workflowError){
+          console.warn("Unified PDF edit workflow plan unavailable:",workflowError);
+          doc.engineWorkflowPlan=null;
+        }
         matched+=Number(result.metadata?.reconciliation?.matched_text_objects)||0;
         completed++;
       }
@@ -5081,6 +5599,28 @@ if(engineInspectButton){
 
 
 render();
+(async()=>{
+  const sessionId=new URLSearchParams(location.search).get("workflow_session");
+  if(!sessionId)return;
+  try{
+    const base=apiBase();
+    const stateResponse=await fetch(base+"/api/pdf/workflow/session/"+encodeURIComponent(sessionId));
+    const state=await stateResponse.json().catch(()=>({}));
+    if(!stateResponse.ok)throw new Error(state.detail||"انتهت جلسة الملف المشتركة.");
+    const fileResponse=await fetch(base+"/api/pdf/workflow/session/"+encodeURIComponent(sessionId)+"/download");
+    if(!fileResponse.ok)throw new Error("تعذّر استعادة نسخة PDF الحالية من الجلسة.");
+    const revision=Number(fileResponse.headers.get("X-Workflow-Revision")||state.revision);
+    const bytes=new Uint8Array(await fileResponse.arrayBuffer());
+    const file=new File([bytes],"alfalqi-workflow.pdf",{type:"application/pdf"});
+    await load([file],false);
+    pdfObjectWorkflow={...state,revision,selectionKey:"document:0",documentIndex:0};
+    await refreshPdfWorkflowState(base);
+    toast("استُعيد الملف من جلسة التحرير المشتركة. يمكن متابعة التعديل في الأدوات المختلفة.");
+  }catch(error){
+    console.error("Shared PDF workflow restore failed:",error);
+    toast(error.message||"تعذّر استعادة جلسة التحرير المشتركة.");
+  }
+})();
 </script>
 <script src="./viewer-upgrade.js" defer></script>
 <script src="./experience-toolbar.js" defer></script>
