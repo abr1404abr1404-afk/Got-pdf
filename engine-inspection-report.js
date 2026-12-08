@@ -95,6 +95,19 @@
       ? Math.round((matched / browserCount) * 1000) / 10
       : null;
 
+    if (metadata.analysis_mode === "local_only" || metadata.analysis_mode === "local_only_upload_declined") {
+      for (let index = 0; index < pageCounts.length; index += 1) {
+        const local = snapshot.pages[index] && snapshot.pages[index].metadata &&
+          snapshot.pages[index].metadata.local_analysis;
+        if (!local) continue;
+        // Local PDF.js operator counts are estimates for routing, not editable-object proof.
+        pageCounts[index].counts.image = Math.max(pageCounts[index].counts.image,
+          nonNegativeInteger(local.image_ops, 0));
+        pageCounts[index].counts.path = Math.max(pageCounts[index].counts.path,
+          nonNegativeInteger(local.vector_ops, 0));
+      }
+    }
+
     for (const page of pageCounts) {
       const text = page.counts.text;
       const images = page.counts.image;
