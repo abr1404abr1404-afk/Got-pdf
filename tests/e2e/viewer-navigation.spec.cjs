@@ -11,6 +11,7 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(base, { waitUntil: "domcontentloaded" });
+    await page.locator("#hybrid-tab-view").click();
     await page.locator("#file").setInputFiles(path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"));
     await page.locator(".wrap").first().waitFor({ state: "visible", timeout: 90000 });
 
