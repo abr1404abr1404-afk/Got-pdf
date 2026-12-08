@@ -133,3 +133,27 @@ def should_retry_ocr_quality(assessment: dict[str, Any], timed_out: bool = False
         "very_little_text", "arabic_script_not_detected",
         "very_low_page_coverage",
     }))
+
+
+
+def has_weak_retry_spatial_corroboration(fusion_info: dict[str, Any] | None) -> bool:
+    """Reject retry fusion dominated by isolated regions with almost no cross-engine overlap.
+
+    This is a conservative regression guard, not an OCR accuracy estimator. It
+    targets pathological page-level fragmentation: nearly every input detection
+    survives as a separate output region, while very few regions contain a
+    cross-engine conflict/alternative that could corroborate the retry.
+    """
+    if not isinstance(fusion_info, dict):
+        return False
+    try:
+        input_lines = int(fusion_info.get("input_lines", 0))
+        output_regions = int(fusion_info.get("output_regions", 0))
+        conflicts = int(fusion_info.get("conflicting_regions", 0))
+    except (TypeError, ValueError, OverflowError):
+        return False
+    if input_lines < 100 or output_regions < 100 or input_lines <= 0:
+        return False
+    output_ratio = output_regions / input_lines
+    conflict_ratio = conflicts / max(1, output_regions)
+    return output_ratio >= 0.90 and conflict_ratio <= 0.03
