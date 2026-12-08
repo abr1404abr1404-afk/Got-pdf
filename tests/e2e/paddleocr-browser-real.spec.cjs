@@ -116,19 +116,16 @@ function band(cer) {
         cer: paddleUsed ? cer : null,
         fallback_cer: reviewVisible && !paddleUsed ? cer : null,
         quality_band: paddleUsed ? band(cer) : "fallback_or_no_result",
-        extracted_text: extracted.slice(0, 5000)
+        extracted_text: extracted.slice(0, 5000),
+        quality_gate_pass: !sample.mustUsePaddle || (paddleUsed && cer !== null && cer <= 0.20)
       };
       results.push(result);
       await page.close();
-      if (sample.mustUsePaddle && !paddleUsed) {
-        throw new Error("The printed Arabic sample did not use the Paddle model: " + JSON.stringify(result));
-      }
-      if (sample.mustUsePaddle && (cer === null || cer > 0.20)) {
-        throw new Error("PaddleOCR failed the printed-Arabic quality gate (CER must be <= 0.20): " + JSON.stringify(result));
-      }
     }
+    const qualityGatePass = results.every(result => result.quality_gate_pass !== false);
     const report = {
-      status: "completed",
+      status: qualityGatePass ? "completed" : "completed_with_quality_gate_failures",
+      quality_gate: { threshold_cer: 0.20, pass: qualityGatePass },
       engine: "ppu-paddle-ocr 6.7.1",
       models: {
         arabic: "V5_ARABIC_MOBILE_MODEL",
@@ -143,6 +140,12 @@ function band(cer) {
     fs.writeFileSync("paddleocr-browser-real-results.json", JSON.stringify(report, null, 2));
     console.log(JSON.stringify(report, null, 2));
     if (browserErrors.length) throw new Error("Browser page errors: " + browserErrors.join(" | "));
+    if (!qualityGatePass) {
+      const failed = results.filter(result => result.quality_gate_pass === false);
+      throw new Error("PaddleOCR quality gate failed for " + failed.length + " required sample(s): " + JSON.stringify(failed.map(result => ({
+        category: result.category, cer: result.cer, engine_used: result.engine_used
+      }))));
+    }
   } finally {
     await context.close();
     await browser.close();
