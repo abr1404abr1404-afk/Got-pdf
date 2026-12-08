@@ -735,7 +735,7 @@ window.imgOcr=async function(pg,lang,auto,engine){
           });
           const mx=dw/Math.max(1,c.width),my=dh/Math.max(1,c.height);
           raw=(result.lines||[]).map(line=>({
-            t:(line.text||"").trim().replace(/\\s+/g," "),
+            t:(line.text||"").trim().replace(/\s+/g," "),
             c:Number(line.confidence)||0,
             x0:ox+line.bbox[0]*mx,x1:ox+line.bbox[2]*mx,
             y0:oy+line.bbox[1]*my,y1:oy+line.bbox[3]*my,
