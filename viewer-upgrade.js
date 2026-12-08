@@ -50,7 +50,6 @@
   }
   function watchCards() {
     if (observer) observer.disconnect();
-    if (cardsObserver) cardsObserver.disconnect();
     const list = cards();
     update();
     if (!("IntersectionObserver" in window) || !list.length) return;
