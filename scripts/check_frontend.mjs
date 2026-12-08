@@ -432,7 +432,12 @@ for (const feature of [
   "page.ov=[];", "page.img=[];", "page.an=[];",
   "HU.length=0;", "HR.length=0;",
   "applyPdfWorkflowHistory(action)",
-  "workflow_session="
+  "workflow_session=",
+  "function hasPendingBrowserOverlayChanges",
+  "assertBrowserOverlayCheckpoint()",
+  "assertBrowserOverlayCheckpoint(true)",
+  "hasPendingBrowserOverlayChanges(false,idx)",
+  "اضغط «حفظ» أولًا"
 ]) {
   if (!html.includes(feature)) failures.push("Shared PDF workflow integration is incomplete: " + feature);
 }
