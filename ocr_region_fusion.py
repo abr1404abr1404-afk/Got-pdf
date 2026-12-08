@@ -56,6 +56,17 @@ def _similarity(a: Any, b: Any) -> float:
     return difflib.SequenceMatcher(None, left, right).ratio()
 
 
+def _engine_family(value: Any) -> str:
+    """Normalize retry labels so one OCR engine cannot corroborate itself."""
+    name = re.sub(r"[-_:](?:quality[-_:]?)?retry(?:[-_:].*)?$", "", str(value or "").strip().lower())
+    aliases = {
+        "paddle": "paddleocr",
+        "paddle-ocr": "paddleocr",
+        "tesseract-ocr": "tesseract",
+    }
+    return aliases.get(name, name or "unknown")
+
+
 def _arabic_ratio(text: str) -> float:
     letters = [ch for ch in text if unicodedata.category(ch).startswith("L")]
     if not letters:
@@ -150,7 +161,8 @@ def fuse_ocr_regions(
         # substantially similar text for the same spatial region. A disagreement
         # is useful review metadata, but it is not evidence of agreement.
         corroborated = any(
-            str(left.get("engine", "unknown")) != str(right.get("engine", "unknown"))
+            _engine_family(left.get("engine", "unknown"))
+            != _engine_family(right.get("engine", "unknown"))
             and _similarity(left.get("text"), right.get("text")) >= 0.82
             for index, left in enumerate(compact)
             for right in compact[index + 1:]
