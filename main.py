@@ -263,8 +263,6 @@ def _assistant_api_key(request: Request) -> tuple[str, str]:
 
 async def _guard_assistant_daily_budget(request: Request) -> None:
     """Reserve a platform-funded daily call through the authenticated Supabase RPC."""
-    if not ASSISTANT_DAILY_BUDGET_ENABLED:
-        return
     token = _extract_bearer_token(request.headers.get("authorization"))
     if not SUPABASE_URL or not SUPABASE_ANON_KEY:
         raise HTTPException(503, "حدود الاستخدام اليومية غير مهيأة؛ أُوقف الطلب لحماية ميزانية الخدمة.")
