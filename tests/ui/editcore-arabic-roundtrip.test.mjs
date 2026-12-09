@@ -209,6 +209,11 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     });
     assert.equal(selectedFormatting.selectedText.length, 5,
       "The formatting regression must select exactly five characters.");
+    await page.locator("#fFamily").selectOption("Amiri");
+    await page.waitForFunction(() =>
+      [...document.fonts].some(face =>
+        face.family.replace(/["']/g, "") === "Amiri" && face.status === "loaded"
+      ), null, { timeout: 30000 });
     await page.locator("#fColor").evaluate(input => {
       input.focus();
       input.value = "#12ab34";
@@ -222,6 +227,7 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
       [...ed.querySelectorAll("span[data-src]")].flatMap(span =>
         [...span.textContent].map(ch => ({
           ch,
+          family: span.dataset.family,
           color: Number(span.dataset.rgba) >>> 0,
           size: Number(span.dataset.size)
         }))
@@ -230,8 +236,8 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     assert.equal(formattedChars.length, "تم تعديل النص العربي بنجاح".length,
       "Formatting must preserve all edited characters.");
     assert.ok(formattedChars.slice(0, 5).every(ch =>
-      ch.color === 0x12ab34ff && Math.round(ch.size) === 21
-    ), "Only the selected five characters should receive the requested color and size: " +
+      ch.family === "Amiri" && ch.color === 0x12ab34ff && Math.round(ch.size) === 21
+    ), "Only the selected five characters should receive the requested font, color, and size: " +
       JSON.stringify(formattedChars));
     assert.ok(formattedChars.slice(5).every(ch =>
       ch.color !== 0x12ab34ff && Math.round(ch.size) !== 21
