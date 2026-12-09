@@ -2362,19 +2362,23 @@
   }
 }
 
-
-/* Mobile editing usability: larger touch targets without changing PDF geometry. */
+/* Mobile editing usability: enlarge touch targets without changing PDF geometry. */
 @media (pointer: coarse) {
   #text-editor-app .obj-handle::after,
   #text-editor-app .rot-handle::after,
   #text-editor-app .para-handle::after,
   #text-editor-app .edit-move::after {
-    inset: -16px;
+    content: '';
+    position: absolute;
+    inset: -18px;
+    border-radius: 50%;
+    pointer-events: auto;
   }
 
   #text-editor-app .obj-handle,
   #text-editor-app .para-handle,
-  #text-editor-app .rot-handle {
+  #text-editor-app .rot-handle,
+  #text-editor-app .edit-move {
     touch-action: none;
   }
 
@@ -2387,28 +2391,32 @@
 }
 
 @media (max-width: 768px) {
-  #text-editor-app #inspector .dslot select,
-  #text-editor-app #inspector .dslot input,
-  #text-editor-app #inspector .dslot button {
-    min-height: 44px;
-  }
-
-  #text-editor-app #inspector .dslot #fColor,
-  #text-editor-app #inspector .dslot #fStrokeColor,
-  #text-editor-app #inspector .dslot #pStrokeColor {
-    min-width: 44px;
-    min-height: 44px;
-  }
-
-  #text-editor-app .dockslots {
-    max-height: min(52vh, 440px);
+  #text-editor-app #inspector .dockbody {
+    max-height: min(48dvh, 420px);
+    overflow-y: auto;
     overscroll-behavior-y: contain;
     -webkit-overflow-scrolling: touch;
+  }
+
+  #text-editor-app #inspector .dockbody select,
+  #text-editor-app #inspector .dockbody input,
+  #text-editor-app #inspector .dockbody button,
+  #text-editor-app #inspector .dockbody .dfrow,
+  #text-editor-app #inspector .dockbody .dchip,
+  #text-editor-app #inspector .dockbody .dstep,
+  #text-editor-app #inspector .dockbody .dscopebtn {
+    min-height: 44px;
+  }
+
+  #text-editor-app #inspector .dockbody #fColor,
+  #text-editor-app #inspector .dockbody #fStrokeColor,
+  #text-editor-app #inspector .dockbody #pStrokeColor {
+    min-width: 44px;
+    min-height: 44px;
   }
 
   #text-editor-app .para-box,
   #text-editor-app .sel-para {
     touch-action: manipulation;
   }
-
 }
