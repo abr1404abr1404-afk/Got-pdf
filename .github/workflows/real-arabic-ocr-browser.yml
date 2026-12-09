@@ -4,6 +4,9 @@ on:
     branches: [main, "feature/**", "work/**"]
     paths:
       - "index.html"
+      - "edit-pdf-text.html"
+      - "vendor/bentopdf-editcore/editcore/**"
+      - "tests/e2e/mobile-editcore-controls.spec.cjs"
       - "viewer-upgrade.js"
       - "main.py"
       - "paddle-worker/**"
