@@ -2361,3 +2361,54 @@
     z-index: 55;
   }
 }
+
+
+/* Mobile editing usability: larger touch targets without changing PDF geometry. */
+@media (pointer: coarse) {
+  #text-editor-app .obj-handle::after,
+  #text-editor-app .rot-handle::after,
+  #text-editor-app .para-handle::after,
+  #text-editor-app .edit-move::after {
+    inset: -16px;
+  }
+
+  #text-editor-app .obj-handle,
+  #text-editor-app .para-handle,
+  #text-editor-app .rot-handle {
+    touch-action: none;
+  }
+
+  #text-editor-app .editor > [contenteditable] {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+    caret-color: #111827;
+  }
+}
+
+@media (max-width: 768px) {
+  #text-editor-app #inspector .dslot select,
+  #text-editor-app #inspector .dslot input,
+  #text-editor-app #inspector .dslot button {
+    min-height: 44px;
+  }
+
+  #text-editor-app #inspector .dslot #fColor,
+  #text-editor-app #inspector .dslot #fStrokeColor,
+  #text-editor-app #inspector .dslot #pStrokeColor {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  #text-editor-app .dockslots {
+    max-height: min(52vh, 440px);
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  #text-editor-app .para-box,
+  #text-editor-app .sel-para {
+    touch-action: manipulation;
+  }
+
+}
