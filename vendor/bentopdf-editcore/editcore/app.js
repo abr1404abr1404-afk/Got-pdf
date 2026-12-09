@@ -1290,7 +1290,10 @@ async function runRepro() {
     const domAfter = (es.editable.textContent || '').replace(/\u200B/g, '');
     endEdit(true);
     refreshModel();
-    const want = before.slice(0, -1);
+    const want = before.slice(
+      0,
+      lockedGraphemeOffset(es.editable, before.length, -1)
+    );
     const cand = state.paragraphs
       .map((q) => q.runs.map((r) => r.text).join(''))
       .filter((t) => RTL.test(t));
