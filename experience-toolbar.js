@@ -6,7 +6,7 @@
     toolbar.dataset.hybridReady = "1";
 
     const groups = [
-      { id: "file", label: "ملف", icon: '<path d="M4 4h10l6 6v10H4z"/><path d="M14 4v6h6M8 15h8M8 18h5"/>', shortcut: "Alt+Shift+1", ids: ["ud","rd","dshare","save","file","fimg","fcam","camfinish","camclear","cammodewrap","imgfit","info"] },
+      { id: "file", label: "ملف", icon: '<path d="M4 4h10l6 6v10H4z"/><path d="M14 4v6h6M8 15h8M8 18h5"/>', shortcut: "Alt+Shift+1", ids: ["ud","rd","dshare","save","smartEditPdf","file","fimg","fcam","camfinish","camclear","cammodewrap","imgfit","info"] },
       { id: "edit", label: "تحرير", icon: '<path d="m4 16-.8 4.8L8 20l11-11-4-4z"/><path d="m13.5 6.5 4 4M4 4h6"/>', shortcut: "Alt+Shift+2", ids: ["txt","edt","img","sig"] },
       { id: "view", label: "عرض", icon: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>', shortcut: "Alt+Shift+3", ids: ["zo","zv","zi","thumbs"] },
       { id: "pages", label: "الصفحات", icon: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>', shortcut: "Alt+Shift+4", ids: ["pn","spl","mrg"] },
