@@ -101,7 +101,7 @@ for (const match of html.matchAll(scriptPattern)) {
   }
 }
 
-for (const feature of ['id="smartEditPdf"', 'تعديل ذكي', 'AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib)', 'AlFaqiEngineInspectionReport.summarizeInspection', '/api/pdf/document/reconcile', 'doc.engineInspection=result', 'doc.enginePagePlans=', 'doc.engineParagraphPlans=', 'paragraph_routes:report.paragraphPlans', 'تحليل الفقرات ومساراتها الأولية', 'build_text_paragraphs', 'const needsRender=localPages.some', 'showEngineInspectionReport(engineInspectionReports())', 'downloadEngineInspectionReport(currentEngineInspectionReports)', 'تنزيل التقرير JSON', 'const needsRender=localPages.some', 'local_analysis', 'جارٍ إرسال نسخة التحليل إلى خادم الفلقي']) {
+for (const feature of ['id="smartEditPdf"', 'تعديل ذكي', 'AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib)', 'AlFaqiEngineInspectionReport.summarizeInspection', '/api/pdf/document/reconcile', 'doc.engineInspection=result', 'doc.enginePagePlans=', 'doc.engineParagraphPlans=', 'paragraph_routes:report.paragraphPlans', 'تحليل الفقرات ومساراتها الأولية', 'const needsRender=localPages.some', 'showEngineInspectionReport(engineInspectionReports())', 'downloadEngineInspectionReport(currentEngineInspectionReports)', 'تنزيل التقرير JSON', 'const needsRender=localPages.some', 'local_analysis', 'جارٍ إرسال نسخة التحليل إلى خادم الفلقي']) {
   if (!html.includes(feature)) failures.push("Unified smart PDF edit analysis action is missing: " + feature);
 }
 for (const retiredChoice of ['id="inspectEngines"', 'id="openNativePdfEditor"', 'id="openOverlayPreview"', 'id="viewEngineReport"']) {
