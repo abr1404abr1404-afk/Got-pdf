@@ -5486,7 +5486,7 @@ function showEngineInspectionReport(reports){
       if(event.target===overlay)closeEngineInspectionReport();
     });
     document.addEventListener("keydown",event=>{
-      if(event.key==="Escape"&&overlay.classList.contains("on"))closeEngineInspectionReport();
+      if(event.key==="Escape"&&overlay.classList.contains("on")&&!activeNativeEditorOverlay)closeEngineInspectionReport();
     });
     document.body.append(overlay);
   }
