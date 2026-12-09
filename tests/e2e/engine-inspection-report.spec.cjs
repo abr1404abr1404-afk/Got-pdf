@@ -159,7 +159,7 @@ function syntheticReconciliation(browserSnapshot) {
       throw new Error("The inspection report dialog title is missing: " + title);
     }
     const reportText = await page.locator("#engineInspectionReport").innerText();
-    for (const expected of ["مقاطع نص PyMuPDF", "نسبة مطابقة نص PDF.js", "العناصر المتجهية", "الأبعاد (نقطة)"]) {
+    for (const expected of ["مقاطع النص المكتشفة", "نسبة مطابقة النص بين المحركات", "العناصر المتجهية", "الأبعاد (نقطة)"]) {
       if (!reportText.includes(expected)) throw new Error("Inspection report is missing: " + expected);
     }
     if (!reportText.includes("real-dubai-law.pdf")) {
