@@ -190,6 +190,54 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     const editor = page.locator("#overlay .editor [contenteditable=true]");
     await editor.waitFor({ state: "visible", timeout: 15000 });
     await editor.fill("تم تعديل النص العربي بنجاح");
+
+    // Regression: formatting controls may steal the browser selection. The
+    // color and size changes must remain scoped to the selected five chars.
+    const selectedFormatting = await editor.evaluate(ed => {
+      const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+      let node = walker.nextNode();
+      while (node && !node.textContent.length) node = walker.nextNode();
+      if (!node || node.textContent.length < 6) return { error: "editable text node is too short" };
+      const range = document.createRange();
+      range.setStart(node, 0);
+      range.setEnd(node, 5);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+      return { selectedText: range.toString() };
+    });
+    assert.equal(selectedFormatting.selectedText.length, 5,
+      "The formatting regression must select exactly five characters.");
+    await page.locator("#fColor").evaluate(input => {
+      input.focus();
+      input.value = "#12ab34";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await page.locator("#fSize").evaluate(input => {
+      input.value = "21";
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const formattedChars = await editor.evaluate(ed =>
+      [...ed.querySelectorAll("span[data-src]")].flatMap(span =>
+        [...span.textContent].map(ch => ({
+          ch,
+          color: Number(span.dataset.rgba) >>> 0,
+          size: Number(span.dataset.size)
+        }))
+      )
+    );
+    assert.equal(formattedChars.length, "تم تعديل النص العربي بنجاح".length,
+      "Formatting must preserve all edited characters.");
+    assert.ok(formattedChars.slice(0, 5).every(ch =>
+      ch.color === 0x12ab34ff && Math.round(ch.size) === 21
+    ), "Only the selected five characters should receive the requested color and size: " +
+      JSON.stringify(formattedChars));
+    assert.ok(formattedChars.slice(5).every(ch =>
+      ch.color !== 0x12ab34ff && Math.round(ch.size) !== 21
+    ), "Unselected characters must retain their original color and size: " +
+      JSON.stringify(formattedChars));
+
     await editor.press("Tab");
     await page.waitForFunction(() => !document.querySelector("#save").disabled, null, { timeout: 15000 });
 
@@ -208,6 +256,15 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     ], { encoding: "utf8" });
     assert.ok(extracted.includes("تم تعديل النص العربي بنجاح"),
       "Saved PDF text extraction/search must preserve the edited Arabic phrase: " + extracted);
+    const styleProbe = JSON.parse(execFileSync("python", ["-c",
+      "import fitz,json,sys; d=fitz.open(sys.argv[1]); print(json.dumps([{'text':s.get('text',''),'size':s.get('size',0),'color':s.get('color',0)} for p in d for b in p.get_text('dict')['blocks'] if 'lines' in b for l in b['lines'] for s in l['spans']], ensure_ascii=False))",
+      savedPath
+    ], { encoding: "utf8" }));
+    assert.ok(styleProbe.some(span =>
+      span.text.includes("تم تعد") && Math.abs(span.size - 21) < 0.75 &&
+      span.color === 0x12ab34
+    ), "Saved searchable PDF must retain the selected word's font size and color: " +
+      JSON.stringify(styleProbe));
     const compactUnicode = value => value.normalize("NFKC")
       .replace(/\s+/gu, "")
       .replace(/\p{M}/gu, "");
