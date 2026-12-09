@@ -227,6 +227,7 @@ const engineReady = new Promise((resolve) => {
         state.editing?.locked ? lockedCaretGet(state.editing.editable) : -1,
       commit: () => endEdit(true),
       cancel: () => endEdit(false),
+      save: () => saveFile(),
       textFor: (id) =>
         state.paragraphs.find((p) => p.id === id)?.runs.map((r) => r.text).join('') ?? null,
     };
