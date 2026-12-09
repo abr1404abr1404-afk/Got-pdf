@@ -190,11 +190,12 @@ function syntheticReconciliation(browserSnapshot) {
     // the product-owned PDFium editor inside the Alfalqi interface.
     await page.locator("#engineInspectionReport .engine-report-native-edit").click();
     const nativeEditor = page.frameLocator("#nativePdfEditorFrame");
-    await nativeEditor.locator("#text-editor-app").waitFor({ state: "visible", timeout: 120000 });
-    await nativeEditor.locator("#docName").waitFor({ state: "visible", timeout: 120000 });
-    const openedName = await nativeEditor.locator("#docName").textContent();
-    if (!String(openedName || "").includes("real-dubai-law.pdf")) {
-      throw new Error("Native editor did not receive the inspected PDF: " + openedName);
+    const editorApp = nativeEditor.locator("#text-editor-app");
+    await editorApp.waitFor({ state: "visible", timeout: 120000 });
+    await nativeEditor.locator("#editor-entry").waitFor({ state: "hidden", timeout: 120000 });
+    const openedName = await editorApp.getAttribute("data-opened-file-name");
+    if (openedName !== "real-dubai-law.pdf") {
+      throw new Error("Native editor did not confirm opening the inspected PDF: " + openedName);
     }
     if (embeddedEditorApiRequests.length) {
       throw new Error("Embedded local editor unexpectedly called the Alfalqi API: " + embeddedEditorApiRequests.join(", "));
