@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 import json
 import math
+import re
 from typing import Iterable
 
 from document_model import DocumentObject, DocumentSnapshot, Rect
@@ -193,4 +194,104 @@ def build_text_paragraphs(
     return tuple(result)
 
 
-__all__ = ["TextLine", "TextParagraph", "build_text_paragraphs"]
+def paragraph_native_editability_evidence(
+    paragraph: TextParagraph,
+    native_objects: Iterable[dict],
+    *,
+    page_number: int,
+    page_width: float,
+    page_height: float,
+) -> dict:
+    """Return conservative evidence for a single isolated native Latin span.
+
+    A candidate is not marked editable. The operation descriptor is only a
+    preflight hint; the native edit adapter must revalidate the source hash,
+    text fingerprint, geometry, font reuse and overlap constraints at apply
+    time. Multi-span paragraphs remain review-only.
+    """
+    base = {
+        "candidate": False,
+        "route": "manual_review",
+        "reason": "يلزم فحص كل مقطع على حدة قبل السماح بتعديله.",
+    }
+    if len(paragraph.span_ids) != 1:
+        base["reason"] = "تتكون الفقرة من عدة مقاطع نصية؛ لا يوجد مسار آمن موحد لها بعد."
+        return base
+    if (
+        isinstance(page_number, bool) or not isinstance(page_number, int) or page_number < 1
+        or not math.isfinite(float(page_width)) or not math.isfinite(float(page_height))
+        or page_width <= 0 or page_height <= 0
+    ):
+        return base
+
+    matches = [
+        item for item in native_objects
+        if isinstance(item, dict)
+        and item.get("type") == "text"
+        and item.get("page") == page_number
+        and str(item.get("text", "")).strip() == paragraph.text.strip()
+    ]
+    if len(matches) != 1:
+        base["reason"] = (
+            "تعذر ربط الفقرة بمقطع أصلي واحد دون التباس؛ يلزم فحص يدوي."
+            if matches else "لم يُعثر على تطابق وحيد مع فهرس النص الأصلي."
+        )
+        return base
+
+    item = matches[0]
+    editability = item.get("editability")
+    if not isinstance(editability, dict) or editability.get("candidate") is not True:
+        note = editability.get("note") if isinstance(editability, dict) else None
+        base["reason"] = str(note or "لم يجتز المقطع فحوص الخطوط والتداخل الأولية.")
+        return base
+
+    object_id = str(item.get("id", ""))
+    text_hash = str(item.get("text_hash", ""))
+    rect = item.get("rect")
+    if (
+        item.get("truncated") is True
+        or not re.fullmatch(rf"p{page_number}-text-[1-9][0-9]*", object_id)
+        or not re.fullmatch(r"[0-9a-f]{64}", text_hash)
+        or not isinstance(rect, (list, tuple)) or len(rect) != 4
+    ):
+        base["reason"] = "بيانات مرشح التحرير ناقصة أو غير صالحة؛ يلزم إعادة الفهرسة."
+        return base
+    try:
+        normalized = [float(value) for value in rect]
+        expected = [
+            paragraph.bounds.x0 / page_width,
+            paragraph.bounds.y0 / page_height,
+            paragraph.bounds.x1 / page_width,
+            paragraph.bounds.y1 / page_height,
+        ]
+    except (TypeError, ValueError, OverflowError):
+        return base
+    if (
+        not all(math.isfinite(value) for value in normalized + expected)
+        or any(abs(left - right) > 0.01 for left, right in zip(normalized, expected))
+        or normalized[0] < 0 or normalized[1] < 0
+        or normalized[2] > 1 or normalized[3] > 1
+        or normalized[2] <= normalized[0] or normalized[3] <= normalized[1]
+    ):
+        base["reason"] = "حدود المقطع لا تطابق حدود الفقرة؛ لن يُقترح تعديل آلي."
+        return base
+
+    return {
+        "candidate": True,
+        "route": "native_text_candidate",
+        "reason": str(editability.get("note") or "اجتاز المقطع فحوص المرشح الأولية."),
+        "strategy": str(editability.get("strategy") or "native_pdf_text_object"),
+        "preview_operation": {
+            "action": "replace",
+            "page": page_number,
+            "object_id": object_id,
+            "text_hash": text_hash,
+            "rect": normalized,
+        },
+    }
+
+
+__all__ = [
+    "TextLine", "TextParagraph", "build_text_paragraphs",
+    "paragraph_native_editability_evidence",
+]

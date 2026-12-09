@@ -2119,6 +2119,38 @@ async function runRepro() {
             );
             ital.click();
           }
+          // Regression: the browser can collapse the DOM selection when the
+          // native color input receives focus. Formatting must still target
+          // the last selected characters, not every run in the paragraph.
+          {
+            const colorRange = document.createRange();
+            colorRange.setStart(textNode, 0);
+            colorRange.setEnd(textNode, 5);
+            const colorSelection = window.getSelection();
+            colorSelection.removeAllRanges();
+            colorSelection.addRange(colorRange);
+            state.editing.lastSel = state.editing.locked
+              ? lockedSelRange(ed)
+              : editorSelectionRange(ed);
+            const collapsed = document.createRange();
+            collapsed.setStart(textNode, 1);
+            collapsed.collapse(true);
+            colorSelection.removeAllRanges();
+            colorSelection.addRange(collapsed);
+            $('fColor').focus();
+            document.dispatchEvent(new Event('selectionchange'));
+            $('fColor').value = '#12ab34';
+            $('fColor').dispatchEvent(new Event('input'));
+            const colored = parseEditor(ed, state.editing.para.runs);
+            const greenChars = colored
+              .filter((r) => rgbaToHex(r.rgba >>> 0) === '#12ab34')
+              .reduce((n, r) => n + r.text.length, 0);
+            say(
+              'color picker focus preserves word selection: ' +
+                greenChars +
+                ' chars recolored (want 5, not whole paragraph)'
+            );
+          }
           window.getSelection().removeAllRanges();
           $('fSize').value = '21';
           $('fSize').dispatchEvent(new Event('change'));
@@ -9455,11 +9487,20 @@ function wireUI() {
       !e.editable.contains(r.endContainer)
     )
       return;
-    e.lastSel = sel.isCollapsed
-      ? null
-      : e.locked
-        ? lockedSelRange(e.editable)
-        : editorSelectionRange(e.editable);
+    // Keep the last non-collapsed range while focus is temporarily in a
+    // formatting control (notably the native color picker). Browsers may
+    // collapse the document selection during that focus transition; clearing
+    // lastSel here would make the next style change affect the whole paragraph.
+    if (sel.isCollapsed) {
+      const editorOwnsFocus =
+        e.editable === document.activeElement ||
+        e.editable.contains(document.activeElement);
+      if (editorOwnsFocus) e.lastSel = null;
+      return;
+    }
+    e.lastSel = e.locked
+      ? lockedSelRange(e.editable)
+      : editorSelectionRange(e.editable);
   });
 
   $('file').addEventListener('change', (e) => {

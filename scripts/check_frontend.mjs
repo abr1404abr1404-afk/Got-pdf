@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { execFileSync } from "node:child_process";
 
 const root = process.cwd();
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
@@ -100,11 +101,14 @@ for (const match of html.matchAll(scriptPattern)) {
   }
 }
 
-for (const feature of ['id="inspectEngines"', 'id="openNativePdfEditor"', 'id="openOverlayPreview"', 'href="./pdf-overlay-editor.html"', 'id="viewEngineReport"', 'AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib)', 'AlFaqiEngineInspectionReport.summarizeInspection', '/api/pdf/document/reconcile', 'doc.engineInspection=result', 'showEngineInspectionReport(engineInspectionReports())', 'downloadEngineInspectionReport(currentEngineInspectionReports)', 'تنزيل التقرير JSON', 'يتطلب فحص المحركات إرسال نسخة من ملفات PDF المحددة إلى خادم الفلقي']) {
-  if (!html.includes(feature)) failures.push("Explicit cross-engine PDF inspection action is missing or incomplete: " + feature);
+for (const feature of ['id="smartEditPdf"', 'تعديل ذكي', 'AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib)', 'AlFaqiEngineInspectionReport.summarizeInspection', '/api/pdf/document/reconcile', 'doc.engineInspection=result', 'doc.enginePagePlans=', 'doc.engineParagraphPlans=', 'paragraph_routes:report.paragraphPlans', 'تحليل الفقرات ومساراتها الأولية', 'const needsRender=localPages.some', 'showEngineInspectionReport(engineInspectionReports())', 'downloadEngineInspectionReport(currentEngineInspectionReports)', 'تنزيل التقرير JSON', 'const needsRender=localPages.some', 'local_analysis', 'جارٍ إرسال نسخة التحليل إلى خادم الفلقي']) {
+  if (!html.includes(feature)) failures.push("Unified smart PDF edit analysis action is missing: " + feature);
+}
+for (const retiredChoice of ['id="inspectEngines"', 'id="openNativePdfEditor"', 'id="openOverlayPreview"', 'id="viewEngineReport"']) {
+  if (html.includes(retiredChoice)) failures.push("The main toolbar should not expose competing editor choices: " + retiredChoice);
 }
 
-for (const id of ["main", "file", "fn", "info", "toast", "fcam", "camfinish", "camclear", "cammode", "cammodewrap", "viewEngineReport"]) {
+for (const id of ["main", "file", "fn", "info", "toast", "fcam", "camfinish", "camclear", "cammode", "cammodewrap", "smartEditPdf"]) {
   if (!html.includes('id="' + id + '"') && !html.includes("id='" + id + "'")) {
     failures.push("Required application element is missing: #" + id);
   }
@@ -390,6 +394,7 @@ const nativeEditorPath = path.join(root, "edit-pdf-text.html");
 try {
   const nativeEditor = fs.readFileSync(nativeEditorPath, "utf8");
   const editorAssets = [
+    "pdf-editor-engine.js",
     "vendor/bentopdf-editcore/editcore/app.js",
     "vendor/bentopdf-editcore/editcore/core.js",
     "vendor/bentopdf-editcore/editcore/engine-loader.js",
@@ -398,17 +403,43 @@ try {
   for (const asset of editorAssets) {
     if (!fs.existsSync(path.join(root, asset))) failures.push("Native PDF editor asset is missing: " + asset);
   }
+  const engineBoundary = fs.readFileSync(path.join(root, "pdf-editor-engine.js"), "utf8");
+  try {
+    execFileSync(process.execPath, ["--input-type=module", "--check"], { input: engineBoundary, stdio: ["pipe", "pipe", "pipe"] });
+  } catch (error) {
+    failures.push("Alfalqi PDF editor engine boundary has invalid module syntax: " + (error.stderr?.toString() || error.message));
+  }
+  const moduleScript = nativeEditor.match(/<script type="module">([\s\S]*?)<\/script>/i);
+  if (!moduleScript) {
+    failures.push("Alfalqi PDF editor entry module is missing.");
+  } else {
+    const executableModule = moduleScript[1].replace(/^\s*import\s+[^;]+;\s*$/gm, "");
+    try {
+      new vm.Script(executableModule, { filename: "edit-pdf-text.html:inline-module" });
+    } catch (error) {
+      failures.push("Alfalqi PDF editor entry module has invalid syntax: " + error.message);
+    }
+  }
   for (const feature of [
     'id="pdf-source"', 'id="text-editor-app"', 'id="save"',
-    'import { openFile, engineReady, setOnSaved } from "./vendor/bentopdf-editcore/editcore/app.js";',
-    'await engineReady', 'await openFile(file, null, knownBytes)', '/commit-client',
-    'workflow-consent', 'يحرر PDFium النصوص الأصلية محلياً',
-    'دعم العربية وRTL قيد التحقق'
+    'import { openFile, engineReady, setOnSaved } from "./pdf-editor-engine.js";',
+    'await engineReady', 'await openFile(file)', 'editor-local-status',
+    'لا يتم رفع المستند', 'محرك التحرير ومصادره',
+    'دعم العربية واتجاه RTL'
   ]) {
     if (!nativeEditor.includes(feature)) failures.push("Native PDF text editor entry is incomplete: " + feature);
   }
-  if (!html.includes('id="openNativePdfEditor"') || !html.includes('href="./edit-pdf-text.html"')) {
-    failures.push("The main toolbar must link to the real native PDF text editor.");
+  if (nativeEditor.includes("\\n.engine-disclosure") || !nativeEditor.includes("\n.engine-disclosure")) {
+    failures.push("Native editor disclosure styles must start on a real CSS line, not a literal escaped newline.");
+  }
+  if (!engineBoundary.includes('from "./vendor/bentopdf-editcore/editcore/app.js"')) {
+    failures.push("The Alfalqi editor engine boundary must expose the current isolated engine implementation.");
+  }
+  if (/workflow-consent|openWorkflowSession|syncWorkflowExport|\/commit-client/.test(nativeEditor)) {
+    failures.push("The standalone native editor must not upload PDFs or create backend workflow sessions.");
+  }
+  if (!html.includes('id="smartEditPdf"') || html.includes('href="./edit-pdf-text.html"')) {
+    failures.push("The main toolbar must route editing through the unified smart editor action, not expose a separate engine.");
   }
 } catch (error) {
   failures.push("Native PDF text editor entry is missing or invalid: " + error.stack);

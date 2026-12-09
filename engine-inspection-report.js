@@ -80,20 +80,37 @@
       }
     }
 
-    const reportedMatched = nonNegativeInteger(
+    const localOnly = metadata.analysis_mode === "local_only" ||
+      metadata.analysis_mode === "local_only_upload_declined";
+    // Local preflight is not a cross-engine reconciliation. Ignore any stale
+    // server reconciliation counts and report every browser text object as unmatched.
+    const reportedMatched = localOnly ? 0 : nonNegativeInteger(
       reconciliation.matched_text_objects, matchedTextObjects
     );
-    const unmatched = nonNegativeInteger(
+    const unmatched = localOnly ? 0 : nonNegativeInteger(
       reconciliation.unmatched_secondary_objects, 0
     );
     const inferredBrowserCount = reportedMatched + unmatched;
     const browserCount = nonNegativeInteger(browserTextObjectCount, inferredBrowserCount);
     // Never let inconsistent server counts produce a misleading percentage
     // above 100%. Preserve the raw count and flag the discrepancy for audit.
-    const matched = Math.min(reportedMatched, browserCount);
-    const matchPercent = browserCount > 0
+    const matched = localOnly ? 0 : Math.min(reportedMatched, browserCount);
+    const matchPercent = !localOnly && browserCount > 0
       ? Math.round((matched / browserCount) * 1000) / 10
       : null;
+
+    if (metadata.analysis_mode === "local_only" || metadata.analysis_mode === "local_only_upload_declined") {
+      for (let index = 0; index < pageCounts.length; index += 1) {
+        const local = snapshot.pages[index] && snapshot.pages[index].metadata &&
+          snapshot.pages[index].metadata.local_analysis;
+        if (!local) continue;
+        // Local PDF.js operator counts are estimates for routing, not editable-object proof.
+        pageCounts[index].counts.image = Math.max(pageCounts[index].counts.image,
+          nonNegativeInteger(local.image_ops, 0));
+        pageCounts[index].counts.path = Math.max(pageCounts[index].counts.path,
+          nonNegativeInteger(local.vector_ops, 0));
+      }
+    }
 
     for (const page of pageCounts) {
       const text = page.counts.text;

@@ -50,9 +50,11 @@ test("inspects a PDF into read-only canonical text objects without mutating byte
     },
     getTextContent: async () => ({
       items: [{ str: "مرحبا", transform: [12, 0, 0, 12, 30, 100], width: 40, dir: "rtl", fontName: "F1", hasEOL: true }]
-    })
+    }),
+    getOperatorList: async () => ({ fnArray: [1, 2, 3] })
   };
   const pdfjs = {
+    OPS: { paintImageXObject: 1, constructPath: 2, stroke: 3 },
     getDocument: ({ data }) => {
       assert.notEqual(data, bytes);
       return { promise: Promise.resolve({
@@ -71,6 +73,9 @@ test("inspects a PDF into read-only canonical text objects without mutating byte
   assert.equal(snapshot.pages.length, 1);
   assert.deepEqual(snapshot.pages[0].crop_box, { x0: 0, y0: 0, x1: 200, y1: 300 });
   assert.equal(snapshot.pages[0].rotation, 90);
+  assert.deepEqual(snapshot.pages[0].metadata.local_analysis, {
+    text_items: 1, image_ops: 1, vector_ops: 2, operator_analysis_available: true
+  });
   assert.equal(snapshot.objects.length, 1);
   assert.equal(snapshot.objects[0].text, "مرحبا");
   assert.equal(snapshot.objects[0].editable, false);
