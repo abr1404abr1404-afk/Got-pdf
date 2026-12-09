@@ -67,7 +67,7 @@ jobs:
           from pathlib import Path
           import re
           html = Path("edit-pdf-text.html").read_text(encoding="utf-8")
-          match = re.search(r'<script\\s+type=["\\']module["\\']\\s*>(.*?)</script>', html, re.S | re.I)
+          match = re.search(r"""<script\s+type=["']module["']\s*>(.*?)</script>""", html, re.S | re.I)
           if not match:
               raise SystemExit("EditCore inline module script not found")
           Path("/tmp/edit-pdf-text-inline.mjs").write_text(match.group(1), encoding="utf-8")
