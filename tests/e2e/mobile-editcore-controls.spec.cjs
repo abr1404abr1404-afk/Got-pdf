@@ -49,8 +49,10 @@ function graphemeBoundaries(value) {
       await page.waitForFunction(() => {
         const app = document.getElementById("text-editor-app");
         const status = document.getElementById("editor-status")?.textContent || "";
+        const toast = document.getElementById("toast")?.textContent || "";
         return (app && !app.hidden) ||
           status.includes("تعذر فتح الملف") ||
+          toast.includes("Failed to load the WASM engine") ||
           document.title.startsWith("JSERROR:") ||
           document.title.startsWith("UNHANDLED:");
       }, null, { timeout: 90000 });
@@ -58,6 +60,8 @@ function graphemeBoundaries(value) {
       const diagnostic = await page.evaluate(() => ({
         title: document.title,
         status: document.getElementById("editor-status")?.textContent || "",
+        toast: document.getElementById("toast")?.textContent || "",
+        bodyText: document.body.innerText.slice(-1800),
         entryHidden: !!document.getElementById("editor-entry")?.hidden,
         editorHidden: !!document.getElementById("text-editor-app")?.hidden,
         appScripts: [...document.scripts].map(script => script.src || "inline module"),
