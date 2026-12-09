@@ -5480,7 +5480,7 @@ function showEngineInspectionReport(reports){
       const paragraphList=engineReportElement("ol","engine-report-workflow-steps");
       for(const plan of report.paragraphPlans){
         const item=engineReportElement("li","");
-        const preview=String(plan.text||"").replace(/\\s+/g," ").slice(0,180);
+        const preview=String(plan.text||"").replace(/\s+/g," ").slice(0,180);
         item.append(
           engineReportElement("strong","","صفحة "+String(plan.pageNumber||"—")+" · "+String(plan.label||"مراجعة")),
           engineReportElement("span","engine-report-meta",preview+" · مقاطع: "+String(plan.spanCount||0)),
