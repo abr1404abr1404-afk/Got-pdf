@@ -62,7 +62,7 @@ jobs:
           python -m unittest discover -s tests -p "test_pdf_image_tools.py" -v
       - name: Syntax-check EditCore browser modules before launching Chromium
         run: |
-          node --check vendor/bentopdf-editcore/editcore/app.js
+          find vendor/bentopdf-editcore -type f -name "*.js" -print0 | xargs -0 -n1 node --check
           python - <<'PY'
           from pathlib import Path
           import re
