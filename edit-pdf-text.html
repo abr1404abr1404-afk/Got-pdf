@@ -991,6 +991,7 @@ async function openEditorFile(file) {
   if (!ready) throw new Error("تعذر تهيئة محرك PDFium.");
   editor.hidden = false;
   await openFile(file);
+  editor.dataset.openedFileName = file.name;
   entry.hidden = true;
 }
 picker.addEventListener("change", async () => {
