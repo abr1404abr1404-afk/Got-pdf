@@ -975,6 +975,9 @@ window.addEventListener("message", async event => {
     window.parent.postMessage({ type: "ALFALQI_EDITOR_ERROR", message }, location.origin);
   }
 });
+if (embeddedMode) {
+  window.parent.postMessage({ type: "ALFALQI_EDITOR_READY" }, location.origin);
+}
 
 // Saving always exports a local PDF. This editor entry point never opens a
 // backend workflow session and never uploads the source or exported document.
