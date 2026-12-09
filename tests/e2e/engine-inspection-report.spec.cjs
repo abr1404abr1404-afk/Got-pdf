@@ -192,7 +192,7 @@ function syntheticReconciliation(browserSnapshot) {
     const nativeEditor = page.frameLocator("#nativePdfEditorFrame");
     const editorApp = nativeEditor.locator("#text-editor-app");
     await editorApp.waitFor({ state: "visible", timeout: 120000 });
-    await editorApp.locator("[data-opened-file-name=\"real-dubai-law.pdf\"]").waitFor({ state: "attached", timeout: 120000 });
+    await nativeEditor.locator("#text-editor-app[data-opened-file-name=\"real-dubai-law.pdf\"]").waitFor({ state: "visible", timeout: 120000 });
     const openedName = await editorApp.getAttribute("data-opened-file-name");
     if (openedName !== "real-dubai-law.pdf") {
       throw new Error("Native editor did not confirm opening the inspected PDF: " + openedName);
