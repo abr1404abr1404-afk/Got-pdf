@@ -5323,6 +5323,73 @@ function closeEngineInspectionReport(){
   overlay.classList.remove("on");
   overlay.setAttribute("aria-hidden","true");
 }
+let activeNativeEditorOverlay=null;
+function closeNativeEditorOverlay(){
+  const active=activeNativeEditorOverlay;
+  if(!active)return;
+  activeNativeEditorOverlay=null;
+  window.removeEventListener("message",active.onMessage);
+  document.removeEventListener("keydown",active.onKeydown);
+  active.overlay.remove();
+}
+function openNativeEditorForDocument(documentIndex){
+  const doc=docs[documentIndex];
+  if(!doc||!doc.bytes){
+    toast("تعذّر العثور على نسخة PDF المحلية لهذا المستند؛ أعد فتح الملف ثم حاول مجددًا.");
+    return;
+  }
+  closeNativeEditorOverlay();
+  const overlay=engineReportElement("div","native-pdf-editor-overlay");
+  overlay.id="nativePdfEditorOverlay";
+  overlay.setAttribute("role","dialog");
+  overlay.setAttribute("aria-modal","true");
+  overlay.setAttribute("aria-label","محرر الفلقي للنص الأصلي داخل PDF");
+  overlay.style.cssText="position:fixed;inset:0;z-index:10080;background:rgba(5,12,22,.78);display:flex;align-items:center;justify-content:center;padding:clamp(6px,2vw,20px);";
+  const card=engineReportElement("section","native-pdf-editor-card");
+  card.style.cssText="display:flex;flex-direction:column;width:100%;height:100%;max-width:1600px;max-height:100%;overflow:hidden;border:1px solid var(--line);border-radius:16px;background:var(--panel);box-shadow:0 24px 80px rgba(0,0,0,.42);";
+  const bar=engineReportElement("div","native-pdf-editor-bar");
+  bar.style.cssText="display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 12px;background:var(--panel);border-bottom:1px solid var(--line);color:var(--ink);";
+  const title=engineReportElement("strong","","محرر الفلقي للنص الأصلي · "+String(doc.name||"PDF"));
+  title.style.cssText="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;";
+  const close=engineReportElement("button","hb","إغلاق المحرر");
+  close.type="button";
+  close.id="nativePdfEditorOverlayClose";
+  close.addEventListener("click",closeNativeEditorOverlay);
+  bar.append(title,close);
+  const frame=engineReportElement("iframe","native-pdf-editor-frame");
+  frame.id="nativePdfEditorFrame";
+  frame.title="محرر الفلقي للنص الأصلي داخل PDF";
+  frame.setAttribute("referrerpolicy","same-origin");
+  frame.style.cssText="display:block;flex:1 1 auto;width:100%;min-height:0;border:0;background:#111827;";
+  const onMessage=event=>{
+    if(event.origin!==location.origin||event.source!==frame.contentWindow)return;
+    const message=event.data||{};
+    if(message.type==="ALFALQI_EDITOR_OPENED"){
+      toast("تم فتح الملف داخل محرر الفلقي المحلي. لم يُرسل ملف التحرير إلى Render.");
+    }else if(message.type==="ALFALQI_EDITOR_ERROR"){
+      toast("تعذّر فتح الملف في محرر الفلقي: "+String(message.message||"خطأ غير معروف"));
+    }
+  };
+  const onKeydown=event=>{
+    if(event.key==="Escape"&&activeNativeEditorOverlay?.overlay===overlay)closeNativeEditorOverlay();
+  };
+  window.addEventListener("message",onMessage);
+  document.addEventListener("keydown",onKeydown);
+  activeNativeEditorOverlay={overlay,onMessage,onKeydown};
+  frame.addEventListener("load",()=>{
+    if(activeNativeEditorOverlay?.overlay!==overlay)return;
+    try{
+      const file=new File([doc.bytes],String(doc.name||"document.pdf"),{type:"application/pdf"});
+      frame.contentWindow.postMessage({type:"ALFALQI_OPEN_PDF",file},location.origin);
+    }catch(error){
+      toast("تعذّر تمرير الملف المحلي إلى المحرر: "+String(error?.message||error));
+    }
+  },{once:true});
+  overlay.append(card);
+  card.append(bar,frame);
+  document.body.append(overlay);
+  frame.src="./edit-pdf-text.html?embedded=1";
+}
 function engineInspectionReports(){
   const reportApi=window.AlFaqiEngineInspectionReport;
   if(!reportApi||typeof reportApi.summarizeInspection!=="function")return [];
@@ -5330,6 +5397,7 @@ function engineInspectionReports(){
     if(!doc||!doc.engineInspection)return null;
     try{
       return {
+        documentIndex:index,
         fileName:doc.name||("PDF "+(index+1)),
         inspectedAt:doc.engineInspectionTimestamp||"",
         usedRender:Boolean(doc.engineInspectionUsedRender),
@@ -5442,6 +5510,13 @@ function showEngineInspectionReport(reports){
       report.inspectedAt?"وقت الفحص: "+report.inspectedAt:""
     ].filter(Boolean);
     section.append(engineReportElement("div","engine-report-meta",metaParts.join(" · ")));
+    const nativeEdit=engineReportElement("button","p","فتح محرر الفلقي للنص الأصلي");
+    nativeEdit.type="button";
+    nativeEdit.classList.add("engine-report-native-edit");
+    nativeEdit.addEventListener("click",()=>openNativeEditorForDocument(report.documentIndex));
+    section.append(nativeEdit,engineReportElement("p","engine-report-note",
+      "يفتح المحرر الداخلي داخل هذه الشاشة. يُعدّل النص الأصلي عندما يسمح محرك PDFium بذلك؛ أما المحتوى غير المدعوم فيبقى دون تغيير. التحرير هنا محلي ولا يرفع نسخة إضافية إلى Render."
+    ));
     const stats=engineReportElement("div","engine-report-stats");
     appendMetric(stats,summary.pageCount,"عدد الصفحات");
     appendMetric(stats,summary.totalObjects,"العناصر المكتشفة");
