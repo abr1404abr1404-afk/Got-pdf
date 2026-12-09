@@ -213,7 +213,7 @@ const engineReady = new Promise((resolve) => {
         return {
           locked: !!e.locked,
           rtl: paraIsRtl(e.para),
-          text: (e.editable.textContent || '').replace(/[\\u200B\\u2060]/g, ''),
+          text: (e.editable.textContent || '').replace(/[\u200B\u2060]/g, ''),
           dir: getComputedStyle(e.editable).direction,
         };
       },
