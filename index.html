@@ -5482,7 +5482,7 @@ function showEngineInspectionReport(reports){
         const item=engineReportElement("li","");
         const preview=String(plan.text||"").replace(/\\s+/g," ").slice(0,180);
         item.append(
-          engineReportElement("strong","","صفحة "+String(plan.pageId||"—")+" · "+String(plan.label||"مراجعة")),
+          engineReportElement("strong","","صفحة "+String(plan.pageNumber||"—")+" · "+String(plan.label||"مراجعة")),
           engineReportElement("span","engine-report-meta",preview+" · مقاطع: "+String(plan.spanCount||0)),
           engineReportElement("span","engine-report-meta",String(plan.reason||""))
         );
@@ -5599,6 +5599,7 @@ if(engineInspectButton){
           return {...page,page_number:page.index+1,counts:{text:textCount,image:imageCount,vector:vectorCount},content_type:contentType,localAnalysisAvailable:operatorKnown};
         });
         const needsRender=localPages.some(page=>
+          Number(page.counts.text)>0 ||
           Number(page.counts.image)>0 ||
           !page.localAnalysisAvailable ||
           Number(page.counts.text)===0 && Number(page.counts.vector)>0
@@ -5607,6 +5608,7 @@ if(engineInspectButton){
         let renderUsed=false;
         if(needsRender){
           const reasons=[];
+          if(localPages.some(page=>Number(page.counts.text)>0))reasons.push("تحليل الفقرات ومقاطع النص عبر محرك المستند");
           if(localPages.some(page=>Number(page.counts.image)>0))reasons.push("صور أو صفحات ممسوحة تحتاج فحص OCR");
           if(localPages.some(page=>Number(page.counts.text)===0))reasons.push("صفحات لا تحتوي طبقة نصية قابلة للاستخراج");
           if(localPages.some(page=>!page.localAnalysisAvailable))reasons.push("فحص محلي غير مكتمل لعناصر الصفحة");
@@ -5639,6 +5641,7 @@ if(engineInspectButton){
           return {
             paragraphId:paragraph.paragraph_id||("paragraph-"+(index+1)),
             pageId:paragraph.page_id||"",
+            pageNumber:((result.pages||[]).findIndex(page=>page.page_id===paragraph.page_id)+1)||"—",
             text:paragraph.text||"",
             bounds,
             spanCount,
