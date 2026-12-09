@@ -3,7 +3,7 @@ import unittest
 from uuid import uuid4
 
 from document_model import DocumentObject, DocumentPage, DocumentSnapshot, EngineObjectRef, Rect, stable_object_id
-from pdf_paragraph_model import build_text_paragraphs
+from pdf_paragraph_model import build_text_paragraphs, paragraph_native_editability_evidence
 
 
 def make_snapshot():
@@ -55,6 +55,86 @@ class ParagraphModelTests(unittest.TestCase):
         ):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 build_text_paragraphs(make_snapshot(), **kwargs)
+
+
+    def test_single_isolated_latin_span_requires_matching_geometry_and_font_evidence(self):
+        paragraph = next(
+            item for item in build_text_paragraphs(make_snapshot())
+            if item.text == "New column"
+        )
+        evidence = paragraph_native_editability_evidence(
+            paragraph,
+            [{
+                "id": "p1-text-4",
+                "type": "text",
+                "page": 1,
+                "text": "New column",
+                "text_hash": "a" * 64,
+                "rect": [0.575, 0.04, 0.775, 0.064],
+                "editability": {
+                    "candidate": True,
+                    "strategy": "native_pdf_text_object",
+                    "note": "isolated reusable-font span",
+                },
+            }],
+            page_number=1,
+            page_width=400,
+            page_height=500,
+        )
+        self.assertTrue(evidence["candidate"])
+        self.assertEqual(evidence["route"], "native_text_candidate")
+        self.assertEqual(evidence["preview_operation"]["object_id"], "p1-text-4")
+        self.assertFalse("editable" in evidence)
+
+    def test_multi_span_paragraph_never_becomes_a_single_native_candidate(self):
+        paragraph = next(
+            item for item in build_text_paragraphs(make_snapshot())
+            if item.text.startswith("First line")
+        )
+        evidence = paragraph_native_editability_evidence(
+            paragraph,
+            [{
+                "id": "p1-text-1",
+                "type": "text",
+                "page": 1,
+                "text": paragraph.text,
+                "text_hash": "b" * 64,
+                "rect": [0.05, 0.04, 0.25, 0.096],
+                "editability": {"candidate": True},
+            }],
+            page_number=1,
+            page_width=400,
+            page_height=500,
+        )
+        self.assertFalse(evidence["candidate"])
+        self.assertEqual(evidence["route"], "manual_review")
+
+    def test_non_candidate_font_and_stale_geometry_remain_read_only(self):
+        paragraph = next(
+            item for item in build_text_paragraphs(make_snapshot())
+            if item.text == "New column"
+        )
+        record = {
+            "id": "p1-text-4",
+            "type": "text",
+            "page": 1,
+            "text": "New column",
+            "text_hash": "c" * 64,
+            "rect": [0.575, 0.04, 0.775, 0.064],
+            "editability": {"candidate": False, "note": "font cannot be reused"},
+        }
+        evidence = paragraph_native_editability_evidence(
+            paragraph, [record], page_number=1, page_width=400, page_height=500
+        )
+        self.assertFalse(evidence["candidate"])
+        self.assertIn("font cannot be reused", evidence["reason"])
+        record["editability"] = {"candidate": True}
+        record["rect"] = [0.1, 0.1, 0.2, 0.2]
+        evidence = paragraph_native_editability_evidence(
+            paragraph, [record], page_number=1, page_width=400, page_height=500
+        )
+        self.assertFalse(evidence["candidate"])
+        self.assertIn("لا تطابق", evidence["reason"])
 
 
 if __name__ == "__main__":
