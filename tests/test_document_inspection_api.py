@@ -21,6 +21,10 @@ def sample_pdf():
 
 class DocumentInspectionApiTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        # Each API test gets an isolated in-process rate-limit window. The
+        # limiter is process-global in production, but sharing its history
+        # across tests makes unrelated endpoint tests order-dependent.
+        main._request_limiter = main.SlidingWindowRateLimiter(max_keys=4096)
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=main.app),
             base_url="http://testserver",
