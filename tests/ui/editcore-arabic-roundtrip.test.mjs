@@ -257,7 +257,7 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     assert.ok(extracted.includes("تم تعديل النص العربي بنجاح"),
       "Saved PDF text extraction/search must preserve the edited Arabic phrase: " + extracted);
     const styleProbe = JSON.parse(execFileSync("python", ["-c",
-      "import fitz,json,sys; d=fitz.open(sys.argv[1]); print(json.dumps([{'text':s.get('text',''),'size':s.get('size',0),'color':s.get('color',0)} for p in d for b in p.get_text('dict')['blocks'] if 'lines' in b for l in b['lines'] for s in l['spans']], ensure_ascii=False))",
+      "import pymupdf as fitz,json,sys; d=fitz.open(sys.argv[1]); print(json.dumps([{'text':s.get('text',''),'size':s.get('size',0),'color':s.get('color',0)} for p in d for b in p.get_text('dict')['blocks'] if 'lines' in b for l in b['lines'] for s in l['spans']], ensure_ascii=False))",
       savedPath
     ], { encoding: "utf8" }));
     assert.ok(styleProbe.some(span =>
