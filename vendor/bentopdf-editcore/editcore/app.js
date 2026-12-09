@@ -190,6 +190,46 @@ const engineReady = new Promise((resolve) => {
   engineReadyResolve(true);
   wireUI();
   const params = new URLSearchParams(location.search);
+  if (params.has('testhooks')) {
+    // Test-only access to the real EditCore document/editing pipeline. This is
+    // intentionally absent from normal production sessions.
+    window.__editCoreTest = {
+      paragraphs: () =>
+        state.paragraphs.map((p) => ({
+          id: p.id,
+          editable: !!p.editable,
+          rtl: paraIsRtl(p),
+          text: p.runs.map((r) => r.text).join(''),
+        })),
+      beginEdit: (id) => {
+        const p = state.paragraphs.find((q) => q.id === id && q.editable);
+        if (!p) throw new Error('Editable paragraph not found: ' + id);
+        beginEdit(p);
+        return window.__editCoreTest.editing();
+      },
+      editing: () => {
+        const e = state.editing;
+        if (!e?.editable) return null;
+        return {
+          locked: !!e.locked,
+          rtl: paraIsRtl(e.para),
+          text: (e.editable.textContent || '').replace(/[\\u200B\\u2060]/g, ''),
+          dir: getComputedStyle(e.editable).direction,
+        };
+      },
+      setCaret: (offset) => {
+        const e = state.editing;
+        if (!e?.editable) throw new Error('No active text editor');
+        if (!e.locked) throw new Error('Test requires the locked PDF text editor');
+        lockedCaretSet(e.editable, offset);
+      },
+      caret: () =>
+        state.editing?.locked ? lockedCaretGet(state.editing.editable) : -1,
+      commit: () => endEdit(true),
+      textFor: (id) =>
+        state.paragraphs.find((p) => p.id === id)?.runs.map((r) => r.text).join('') ?? null,
+    };
+  }
   const trace = params.get('trace')
     ? (m) => {
         document.title = 'TRACE ' + m;
@@ -1304,13 +1344,13 @@ async function runRepro() {
     key('ArrowLeft');
     const afterLeft = lockedCaretGet(ed);
     endEdit(false);
-    const ok = afterRight === 6 && afterLeft === 4;
+    const ok = afterRight === 4 && afterLeft === 6;
     return (
       'rtl arrows: from 5 -> Right ' +
       afterRight +
       ', Left ' +
       afterLeft +
-      (ok ? ' (logical, OK)' : '  MISMATCH want Right 6, Left 4')
+      (ok ? ' (visual RTL, OK)' : '  MISMATCH want Right 4, Left 6')
     );
   };
   const reproFindReplace = () => {
@@ -3949,7 +3989,10 @@ function openEditor(spec, caret) {
     ) {
       const from = lockedCaretGet(ed);
       if (from >= 0) {
-        const step = e.key === 'ArrowRight' ? 1 : -1;
+        // In an RTL paragraph, visual left advances through logical text
+        // and visual right moves back. Keep keyboard navigation aligned with
+        // the browser's bidi caret model instead of reversing it.
+        const step = e.key === 'ArrowRight' ? -1 : 1;
         const to = Math.max(0, from + step);
         if (e.shiftKey) {
           const cur = lockedSelRange(ed);
