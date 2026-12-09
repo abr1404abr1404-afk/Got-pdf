@@ -2411,8 +2411,4 @@
     touch-action: manipulation;
   }
 
-  #text-editor-app .editor > [contenteditable] {
-    font-size: max(16px, 1em);
-    line-height: 1.45;
-  }
 }
