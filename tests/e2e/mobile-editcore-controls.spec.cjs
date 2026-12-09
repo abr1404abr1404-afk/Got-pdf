@@ -152,7 +152,7 @@ function graphemeBoundaries(value) {
     await page.evaluate(length => window.__editCoreTest.setCaret(length), beforeBackspace.length);
     await editor.press("Backspace");
     await page.waitForFunction(expected =>
-      String(window.__editCoreTest.editing()?.text || "").replace(/[\\u200B\\u2060]/g, "") === expected, expectedBackspace);
+      String(window.__editCoreTest.editing()?.text || "").replace(/[\u200B\u2060]/g, "") === expected, expectedBackspace);
     const afterBackspace = clean((await page.evaluate(() => window.__editCoreTest.editing())).text);
 
     // Delete at logical start must remove the first complete grapheme.
@@ -161,7 +161,7 @@ function graphemeBoundaries(value) {
     await page.evaluate(() => window.__editCoreTest.setCaret(0));
     await editor.press("Delete");
     await page.waitForFunction(expected =>
-      String(window.__editCoreTest.editing()?.text || "").replace(/[\\u200B\\u2060]/g, "") === expected, expectedDelete);
+      String(window.__editCoreTest.editing()?.text || "").replace(/[\u200B\u2060]/g, "") === expected, expectedDelete);
     const afterDelete = clean((await page.evaluate(() => window.__editCoreTest.editing())).text);
 
     await page.evaluate(() => window.__editCoreTest.commit());
