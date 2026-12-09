@@ -149,6 +149,39 @@ class DocumentInspectionApiTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(response.status_code, 400)
 
+    async def test_reconcile_reports_only_verified_single_span_native_candidates(self):
+        pdf_bytes = sample_pdf()
+        inspected = await self.client.post(
+            "/api/pdf/document/inspect",
+            files={"file": ("sample.pdf", pdf_bytes, "application/pdf")},
+        )
+        self.assertEqual(inspected.status_code, 200, inspected.text[:300])
+        server = inspected.json()
+        browser_snapshot = {
+            "schema_version": "1.0",
+            "document_id": server["document_id"],
+            "revision": 0,
+            "source_sha256": hashlib.sha256(pdf_bytes).hexdigest(),
+            "pages": server["pages"],
+            "objects": [],
+        }
+        response = await self.client.post(
+            "/api/pdf/document/reconcile",
+            files={"file": ("sample.pdf", pdf_bytes, "application/pdf")},
+            data={"browser_snapshot": json.dumps(browser_snapshot, ensure_ascii=False)},
+        )
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        paragraphs = response.json()["paragraphs"]
+        self.assertEqual(len(paragraphs), 1)
+        paragraph = paragraphs[0]
+        self.assertFalse(paragraph["editable"])
+        self.assertEqual(paragraph["route"], "native_text_candidate")
+        self.assertTrue(paragraph["native_editability"]["candidate"])
+        self.assertEqual(
+            paragraph["native_editability"]["preview_operation"]["action"],
+            "replace",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
