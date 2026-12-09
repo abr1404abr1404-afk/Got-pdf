@@ -98,20 +98,21 @@ function syntheticReconciliation(browserSnapshot) {
       });
     });
 
+    await page.route("**/api/pdf/operations/plan", route => route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ schema_version: "1.0", selected_engine: "test-plan", recommendations: [] })
+    }));
+
     await page.goto(base, { waitUntil: "domcontentloaded" });
-    await page.locator("#hybrid-tab-smart").click();
     await page.locator("#file").setInputFiles(fixture);
     await page.locator(".wrap").first().waitFor({ state: "visible", timeout: 90000 });
-    await page.locator("#hybrid-tab-file").click();
-    const inspectionButton = page.locator("#inspectEngines");
-    await inspectionButton.evaluate(element => {
-      const toolbar = element.closest(".hr2");
-      if (toolbar) toolbar.scrollLeft = 0;
-      element.scrollIntoView({ block: "center", inline: "start" });
-    });
-    // The responsive tab test keeps this toolbar control in a hidden container;
-    // invoke its real DOM click handler to exercise the inspection workflow itself.
-    await inspectionButton.evaluate(element => element.click());
+
+    // The current product exposes one Smart Edit action, not the retired
+    // hybrid tabs or a separate "inspect engines" toolbar button.
+    const smartEditButton = page.locator("#smartEditPdf");
+    await smartEditButton.waitFor({ state: "visible" });
+    await smartEditButton.click();
     await page.locator("#engineInspectionReport.on").waitFor({ state: "visible", timeout: 90000 });
 
     if (mockedRequestCount !== 1) {
