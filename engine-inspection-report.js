@@ -80,19 +80,21 @@
       }
     }
 
-    const reportedMatched = nonNegativeInteger(
+    const localOnly = metadata.analysis_mode === "local_only" ||
+      metadata.analysis_mode === "local_only_upload_declined";
+    // Local preflight is not a cross-engine reconciliation. Ignore any stale
+    // server reconciliation counts and report every browser text object as unmatched.
+    const reportedMatched = localOnly ? 0 : nonNegativeInteger(
       reconciliation.matched_text_objects, matchedTextObjects
     );
-    const unmatched = nonNegativeInteger(
+    const unmatched = localOnly ? 0 : nonNegativeInteger(
       reconciliation.unmatched_secondary_objects, 0
     );
     const inferredBrowserCount = reportedMatched + unmatched;
     const browserCount = nonNegativeInteger(browserTextObjectCount, inferredBrowserCount);
     // Never let inconsistent server counts produce a misleading percentage
     // above 100%. Preserve the raw count and flag the discrepancy for audit.
-    const matched = Math.min(reportedMatched, browserCount);
-    const localOnly = metadata.analysis_mode === "local_only" ||
-      metadata.analysis_mode === "local_only_upload_declined";
+    const matched = localOnly ? 0 : Math.min(reportedMatched, browserCount);
     const matchPercent = !localOnly && browserCount > 0
       ? Math.round((matched / browserCount) * 1000) / 10
       : null;
