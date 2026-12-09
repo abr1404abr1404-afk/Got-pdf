@@ -940,6 +940,41 @@ localStatus.setAttribute("aria-live", "polite");
 localStatus.textContent = "وضع محلي — لا توجد جلسة خادم ولا يتم رفع المستند.";
 editor.prepend(localStatus);
 document.getElementById("return-tools").href = "./index.html";
+const embeddedMode = new URLSearchParams(location.search).has("embedded");
+if (embeddedMode) {
+  document.getElementById("return-tools").hidden = true;
+  document.getElementById("exitEditor").hidden = true;
+}
+let embeddedHandoffConsumed = false;
+window.addEventListener("message", async event => {
+  if (!embeddedMode || event.origin !== location.origin || event.source !== window.parent) return;
+  const payload = event.data;
+  if (!payload || payload.type !== "ALFALQI_OPEN_PDF" || embeddedHandoffConsumed) return;
+  embeddedHandoffConsumed = true;
+  const source = payload.file;
+  if (!(source instanceof Blob) || source.size < 8) {
+    const message = "لم يصل ملف PDF صالح من واجهة الفلقي.";
+    status.textContent = message;
+    window.parent.postMessage({ type: "ALFALQI_EDITOR_ERROR", message }, location.origin);
+    return;
+  }
+  const fileName = typeof source.name === "string" && source.name.trim()
+    ? source.name.trim().slice(0, 180)
+    : "document.pdf";
+  const file = new File([source], fileName, { type: "application/pdf" });
+  status.textContent = "جارٍ فتح الملف داخل محرر الفلقي المحلي…";
+  try {
+    await openEditorFile(file);
+    status.textContent = "تم فتح الملف محلياً. استخدم زر التصدير لتنزيل نسخة PDF معدّلة.";
+    window.parent.postMessage({ type: "ALFALQI_EDITOR_OPENED", fileName }, location.origin);
+  } catch (error) {
+    console.error(error);
+    const message = error && error.message ? error.message : "خطأ غير معروف";
+    status.textContent = "تعذر فتح الملف: " + message;
+    editor.hidden = true;
+    window.parent.postMessage({ type: "ALFALQI_EDITOR_ERROR", message }, location.origin);
+  }
+});
 
 // Saving always exports a local PDF. This editor entry point never opens a
 // backend workflow session and never uploads the source or exported document.
