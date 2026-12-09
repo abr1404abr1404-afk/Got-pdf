@@ -111,7 +111,32 @@ function syntheticReconciliation(browserSnapshot) {
     // The current product exposes one Smart Edit action, not the retired
     // hybrid tabs or a separate "inspect engines" toolbar button.
     const smartEditButton = page.locator("#smartEditPdf");
-    await smartEditButton.waitFor({ state: "visible" });
+    await smartEditButton.waitFor({ state: "attached" });
+    await page.locator("#save:not([disabled])").waitFor({ state: "visible" });
+    await page.locator(".hr2").evaluate(element => {
+      const button = element.querySelector("#smartEditPdf");
+      if (button) button.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    const toolbarState = await smartEditButton.evaluate(element => {
+      const details = [];
+      for (let node = element; node && details.length < 5; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        const rect = node.getBoundingClientRect();
+        details.push({
+          tag: node.tagName,
+          id: node.id,
+          className: String(node.className || ""),
+          display: style.display,
+          visibility: style.visibility,
+          hidden: node.hidden,
+          rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+        });
+      }
+      return details;
+    });
+    if (!(await smartEditButton.isVisible())) {
+      throw new Error("Smart Edit toolbar action is not visible after loading a PDF: " + JSON.stringify(toolbarState));
+    }
     await smartEditButton.click();
     await page.locator("#engineInspectionReport.on").waitFor({ state: "visible", timeout: 90000 });
 
