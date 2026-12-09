@@ -5364,7 +5364,15 @@ function openNativeEditorForDocument(documentIndex){
   const onMessage=event=>{
     if(event.origin!==location.origin||event.source!==frame.contentWindow)return;
     const message=event.data||{};
-    if(message.type==="ALFALQI_EDITOR_OPENED"){
+    if(message.type==="ALFALQI_EDITOR_READY"){
+      if(activeNativeEditorOverlay?.overlay!==overlay)return;
+      try{
+        const file=new File([doc.bytes],String(doc.name||"document.pdf"),{type:"application/pdf"});
+        frame.contentWindow.postMessage({type:"ALFALQI_OPEN_PDF",file},location.origin);
+      }catch(error){
+        toast("تعذّر تمرير الملف المحلي إلى المحرر: "+String(error?.message||error));
+      }
+    }else if(message.type==="ALFALQI_EDITOR_OPENED"){
       toast(doc.engineInspectionUsedRender
         ? "تم فتح الملف في محرر الفلقي المحلي. أُرسلت نسخة التحليل إلى Render سابقًا، أما التحرير فيجري محليًا."
         : "تم فتح الملف في محرر الفلقي المحلي دون رفعه إلى Render.");
@@ -5378,15 +5386,6 @@ function openNativeEditorForDocument(documentIndex){
   window.addEventListener("message",onMessage);
   document.addEventListener("keydown",onKeydown);
   activeNativeEditorOverlay={overlay,onMessage,onKeydown};
-  frame.addEventListener("load",()=>{
-    if(activeNativeEditorOverlay?.overlay!==overlay)return;
-    try{
-      const file=new File([doc.bytes],String(doc.name||"document.pdf"),{type:"application/pdf"});
-      frame.contentWindow.postMessage({type:"ALFALQI_OPEN_PDF",file},location.origin);
-    }catch(error){
-      toast("تعذّر تمرير الملف المحلي إلى المحرر: "+String(error?.message||error));
-    }
-  },{once:true});
   overlay.append(card);
   card.append(bar,frame);
   document.body.append(overlay);
