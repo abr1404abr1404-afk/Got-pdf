@@ -86,6 +86,8 @@ jobs:
         run: node tests/e2e/infographic-ocr.spec.cjs
       - name: Test mobile zoom, floating text toolbar, and bottom-page dragging
         run: node tests/e2e/editor-interaction.spec.cjs
+      - name: Test mobile EditCore font, size, color, and formatting controls
+        run: node tests/e2e/mobile-editcore-controls.spec.cjs
       - name: Verify rotated user overlay PDF.js round-trip
         run: node tests/e2e/overlay-rotation-roundtrip.spec.cjs
       - name: Verify rotated user overlay with PyMuPDF
