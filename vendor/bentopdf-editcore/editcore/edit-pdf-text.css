@@ -2392,6 +2392,24 @@
 }
 
 @media (max-width: 768px) {
+  #text-editor-app #inspector select,
+  #text-editor-app #inspector input:not([type='color']) {
+    min-height: 44px;
+  }
+
+  #text-editor-app #inspector .toggles button,
+  #text-editor-app #inspector #fAlign button,
+  #text-editor-app #inspector #fDir button,
+  #text-editor-app #inspector #fList button,
+  #text-editor-app #inspector #fLevel button {
+    min-height: 44px;
+  }
+
+  #text-editor-app #inspector input[type='color'] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   #text-editor-app #inspector .dockbody {
     max-height: min(48dvh, 420px);
     overflow-y: auto;
