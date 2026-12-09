@@ -175,6 +175,19 @@ function syntheticReconciliation(browserSnapshot) {
       throw new Error("Downloaded report must disclose its structural-only scope.");
     }
 
+    // The report's single editor action must hand the same local PDF bytes to
+    // the product-owned PDFium editor inside the Alfalqi interface.
+    await page.locator("#engineInspectionReport .engine-report-native-edit").click();
+    const nativeEditor = page.frameLocator("#nativePdfEditorFrame");
+    await nativeEditor.locator("#text-editor-app").waitFor({ state: "visible", timeout: 120000 });
+    await nativeEditor.locator("#docName").waitFor({ state: "visible", timeout: 120000 });
+    const openedName = await nativeEditor.locator("#docName").textContent();
+    if (!String(openedName || "").includes("real-dubai-law.pdf")) {
+      throw new Error("Native editor did not receive the inspected PDF: " + openedName);
+    }
+    await page.locator("#nativePdfEditorOverlayClose").click();
+    await page.locator("#nativePdfEditorOverlay").waitFor({ state: "detached" });
+
     await page.locator("#engineInspectionReport button").filter({ hasText: "إغلاق" }).click();
     await page.locator("#engineInspectionReport.on").waitFor({ state: "hidden" });
     if (pageErrors.length) throw new Error("Browser errors: " + pageErrors.join(" | "));
