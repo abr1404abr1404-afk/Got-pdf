@@ -144,6 +144,10 @@ function syntheticReconciliation(browserSnapshot) {
     if (!(await smartEditButton.isVisible())) {
       throw new Error("Smart Edit toolbar action is not visible after loading a PDF: " + JSON.stringify(toolbarState));
     }
+    const smartEditPanel = await smartEditButton.evaluate(element => element.closest(".hybrid-panel")?.id || "");
+    if (smartEditPanel !== "hybrid-panel-file") {
+      throw new Error("Smart Edit must remain in the default File tab, not a hidden secondary panel: " + smartEditPanel);
+    }
     await smartEditButton.click();
     await page.locator("#engineInspectionReport.on").waitFor({ state: "visible", timeout: 90000 });
 
