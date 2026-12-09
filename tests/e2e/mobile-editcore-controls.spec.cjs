@@ -30,23 +30,44 @@ function graphemeBoundaries(value) {
     page.setDefaultTimeout(30000);
     const pageErrors = [];
     const failedRequests = [];
+    const engineResponses = [];
     page.on("pageerror", error => pageErrors.push(error.message));
     page.on("requestfailed", request => failedRequests.push({
       url: request.url(),
       error: request.failure()?.errorText || "request failed",
     }));
+    page.on("response", response => {
+      if (/pdfium|jsdelivr|raw\.githubusercontent/i.test(response.url())) {
+        engineResponses.push({ url: response.url(), status: response.status() });
+      }
+    });
 
     await page.goto(base + "/edit-pdf-text.html?testhooks=1", { waitUntil: "domcontentloaded" });
     await page.locator("#pdf-source").setInputFiles(fixture);
 
-    await page.waitForFunction(() => {
-      const app = document.getElementById("text-editor-app");
-      const status = document.getElementById("editor-status")?.textContent || "";
-      return (app && !app.hidden) ||
-        status.includes("تعذر فتح الملف") ||
-        document.title.startsWith("JSERROR:") ||
-        document.title.startsWith("UNHANDLED:");
-    }, null, { timeout: 180000 });
+    try {
+      await page.waitForFunction(() => {
+        const app = document.getElementById("text-editor-app");
+        const status = document.getElementById("editor-status")?.textContent || "";
+        return (app && !app.hidden) ||
+          status.includes("تعذر فتح الملف") ||
+          document.title.startsWith("JSERROR:") ||
+          document.title.startsWith("UNHANDLED:");
+      }, null, { timeout: 90000 });
+    } catch (error) {
+      const diagnostic = await page.evaluate(() => ({
+        title: document.title,
+        status: document.getElementById("editor-status")?.textContent || "",
+        entryHidden: !!document.getElementById("editor-entry")?.hidden,
+        editorHidden: !!document.getElementById("text-editor-app")?.hidden,
+        appScripts: [...document.scripts].map(script => script.src || "inline module"),
+      }));
+      fs.mkdirSync(artifactDir, { recursive: true });
+      await page.screenshot({ path: path.join(artifactDir, "editcore-boot-timeout.png"), fullPage: true });
+      throw new Error("EditCore boot did not reach a terminal state within 90s: " +
+        JSON.stringify({ diagnostic, pageErrors, failedRequests: failedRequests.slice(-12),
+          engineResponses: engineResponses.slice(-12) }) + " Original: " + error.message);
+    }
 
     const boot = await page.evaluate(() => ({
       editorVisible: !document.getElementById("text-editor-app").hidden,
