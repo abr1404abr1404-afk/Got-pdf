@@ -59,7 +59,7 @@ from ocr_region_fusion import fuse_ocr_regions
 from pdf_engine_planner import build_operation_plan
 from pymupdf_adapter import inspect_pdf_to_snapshot
 from document_reconciliation import reconcile_document_snapshots
-from pdf_paragraph_model import build_text_paragraphs
+from pdf_paragraph_model import build_text_paragraphs, paragraph_native_editability_evidence
 from document_snapshot_codec import snapshot_from_browser_dict, MAX_BROWSER_SNAPSHOT_BYTES
 from pdf_editor_session import PDFEditorSession
 from document_operations import OperationTransaction, MAX_TRANSACTION_PAYLOAD_BYTES
@@ -2393,11 +2393,28 @@ async def reconcile_pdf_document(request: Request):
     except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as exc:
         raise HTTPException(400, str(exc) or "Browser snapshot schema is invalid.") from exc
     response = reconciled.to_dict()
-    # Paragraphs are a conservative, read-only grouping of native text spans.
-    # Never mark imported source text editable based on geometry alone.
+    # Paragraphs remain read-only. A separate native-object inspection may
+    # identify a narrowly scoped Latin span candidate, but it never grants
+    # edit permission; the edit adapter revalidates every operation at apply time.
     paragraphs = await run_in_threadpool(build_text_paragraphs, reconciled)
-    response["paragraphs"] = [
-        {
+    try:
+        native_inventory = await run_in_threadpool(inspect_pdf_objects, raw)
+        native_objects = native_inventory.get("objects", [])
+    except (ValueError, TypeError, RuntimeError):
+        native_objects = []
+    page_by_id = {page.page_id: page for page in reconciled.pages}
+    paragraph_rows = []
+    for item in paragraphs:
+        page = page_by_id.get(item.page_id)
+        page_number = (page.index + 1) if page else 0
+        evidence = paragraph_native_editability_evidence(
+            item,
+            native_objects,
+            page_number=page_number,
+            page_width=page.width if page else 0,
+            page_height=page.height if page else 0,
+        )
+        paragraph_rows.append({
             "paragraph_id": item.paragraph_id,
             "page_id": item.page_id,
             "line_ids": list(item.line_ids),
@@ -2406,10 +2423,10 @@ async def reconcile_pdf_document(request: Request):
             "bounds": item.bounds.to_dict(),
             "editable": False,
             "read_only_reason": item.read_only_reason,
-            "route": "native_text_candidate" if item.span_ids else "manual_review",
-        }
-        for item in paragraphs
-    ]
+            "route": evidence["route"],
+            "native_editability": evidence,
+        })
+    response["paragraphs"] = paragraph_rows
     return response
 
 
