@@ -5337,7 +5337,8 @@ function engineInspectionReports(){
           doc.engineInspection,doc.engineInspectionBrowserTextCount
         ),
         workflowPlan:doc.engineWorkflowPlan||null,
-        pagePlans:Array.isArray(doc.enginePagePlans)?doc.enginePagePlans:[]
+        pagePlans:Array.isArray(doc.enginePagePlans)?doc.enginePagePlans:[],
+        paragraphPlans:Array.isArray(doc.engineParagraphPlans)?doc.engineParagraphPlans:[]
       };
     }catch(error){
       console.warn("Alfalqi inspection report could not summarize a document:",error);
@@ -5358,7 +5359,8 @@ function downloadEngineInspectionReport(reports){
       render_used:Boolean(report.usedRender),
       summary:report.summary,
       workflow_plan:report.workflowPlan,
-      page_routes:report.pagePlans
+      page_routes:report.pagePlans,
+      paragraph_routes:report.paragraphPlans
     }))
   };
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json;charset=utf-8"});
@@ -5468,6 +5470,26 @@ function showEngineInspectionReport(reports){
       }
       pageRoutes.append(routeList);
       section.append(pageRoutes);
+    }
+    if(Array.isArray(report.paragraphPlans)&&report.paragraphPlans.length){
+      const paragraphSection=engineReportElement("section","engine-report-workflow");
+      paragraphSection.append(engineReportElement("h4","","تحليل الفقرات ومساراتها الأولية"));
+      paragraphSection.append(engineReportElement("p","engine-report-note",
+        "استخرج الفلقي الفقرات من مقاطع النص الأصلية عبر PyMuPDF. هذه توصيات أولية وليست إذنًا بتعديل النص؛ تظل الفقرات للقراءة فقط حتى اجتياز اختبار إعادة الكتابة وفتح الملف مجددًا."
+      ));
+      const paragraphList=engineReportElement("ol","engine-report-workflow-steps");
+      for(const plan of report.paragraphPlans){
+        const item=engineReportElement("li","");
+        const preview=String(plan.text||"").replace(/\\s+/g," ").slice(0,180);
+        item.append(
+          engineReportElement("strong","","صفحة "+String(plan.pageId||"—")+" · "+String(plan.label||"مراجعة")),
+          engineReportElement("span","engine-report-meta",preview+" · مقاطع: "+String(plan.spanCount||0)),
+          engineReportElement("span","engine-report-meta",String(plan.reason||""))
+        );
+        paragraphList.append(item);
+      }
+      paragraphSection.append(paragraphList);
+      section.append(paragraphSection);
     }
     if(report.workflowPlan&&Array.isArray(report.workflowPlan.steps)){
       const workflow=engineReportElement("section","engine-report-workflow");
@@ -5609,6 +5631,23 @@ if(engineInspectButton){
         const imageOnlyPages=(result.pages||[]).filter(page=>page.content_type==="possible_scan"||(
           Number(page.counts?.text)===0&&Number(page.counts?.image)>0
         )).length;
+        doc.engineParagraphPlans=(result.paragraphs||[]).map((paragraph,index)=>{
+          const bounds=paragraph.bounds||{};
+          const spanCount=Array.isArray(paragraph.span_ids)?paragraph.span_ids.length:0;
+          const hasUsableText=typeof paragraph.text==="string"&&paragraph.text.trim().length>0;
+          const route=hasUsableText&&spanCount>0?"native_text_candidate":"manual_review";
+          return {
+            paragraphId:paragraph.paragraph_id||("paragraph-"+(index+1)),
+            pageId:paragraph.page_id||"",
+            text:paragraph.text||"",
+            bounds,
+            spanCount,
+            route,
+            editable:false,
+            label:route==="native_text_candidate"?"مرشح لتحرير النص الأصلي":"مراجعة يدوية",
+            reason:paragraph.read_only_reason||"يلزم التحقق من الخطوط والتخطيط قبل تحرير النص الأصلي."
+          };
+        });
         doc.enginePagePlans=(result.pages||[]).map(page=>{
           const textCount=Number(page.counts?.text)||0;
           const imageCount=Number(page.counts?.image)||0;
