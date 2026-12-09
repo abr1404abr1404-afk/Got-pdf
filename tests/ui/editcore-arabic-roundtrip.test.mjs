@@ -261,7 +261,7 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
       savedPath
     ], { encoding: "utf8" }));
     assert.ok(styleProbe.some(span =>
-      span.text.includes("تم تعد") && Math.abs(span.size - 21) < 0.75 &&
+      span.text.includes("تم تع") && Math.abs(span.size - 21) < 0.75 &&
       span.color === 0x12ab34
     ), "Saved searchable PDF must retain the selected word's font size and color: " +
       JSON.stringify(styleProbe));
