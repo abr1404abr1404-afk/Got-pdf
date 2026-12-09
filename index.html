@@ -5712,8 +5712,9 @@ if(engineInspectButton){
         doc.engineParagraphPlans=(result.paragraphs||[]).map((paragraph,index)=>{
           const bounds=paragraph.bounds||{};
           const spanCount=Array.isArray(paragraph.span_ids)?paragraph.span_ids.length:0;
-          const hasUsableText=typeof paragraph.text==="string"&&paragraph.text.trim().length>0;
-          const route=hasUsableText&&spanCount>0?"native_text_candidate":"manual_review";
+          const evidence=paragraph.native_editability||{};
+          const route=evidence.candidate===true&&evidence.route==="native_text_candidate"
+            ?"native_text_candidate":"manual_review";
           return {
             paragraphId:paragraph.paragraph_id||("paragraph-"+(index+1)),
             pageId:paragraph.page_id||"",
@@ -5723,8 +5724,10 @@ if(engineInspectButton){
             spanCount,
             route,
             editable:false,
-            label:route==="native_text_candidate"?"مرشح لتحرير النص الأصلي":"مراجعة يدوية",
-            reason:paragraph.read_only_reason||"يلزم التحقق من الخطوط والتخطيط قبل تحرير النص الأصلي."
+            candidateForPreview:route==="native_text_candidate",
+            previewOperation:evidence.preview_operation||null,
+            label:route==="native_text_candidate"?"مرشح أولي لمعاينة تعديل النص":"مراجعة يدوية",
+            reason:evidence.reason||paragraph.read_only_reason||"يلزم التحقق من الخطوط والتخطيط قبل تحرير النص الأصلي."
           };
         });
         doc.enginePagePlans=(result.pages||[]).map(page=>{
