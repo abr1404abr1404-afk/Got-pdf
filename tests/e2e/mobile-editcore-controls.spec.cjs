@@ -31,7 +31,12 @@ function graphemeBoundaries(value) {
     const pageErrors = [];
     const failedRequests = [];
     const engineResponses = [];
-    page.on("pageerror", error => pageErrors.push(error.message));
+    page.on("pageerror", error => pageErrors.push({ message: error.message, stack: error.stack || "" }));
+    page.on("response", response => {
+      if (/\.m?js(?:\?|$)/i.test(response.url())) {
+        engineResponses.push({ url: response.url(), status: response.status(), contentType: response.headers()["content-type"] || "" });
+      }
+    });
     page.on("requestfailed", request => failedRequests.push({
       url: request.url(),
       error: request.failure()?.errorText || "request failed",
@@ -65,6 +70,7 @@ function graphemeBoundaries(value) {
         entryHidden: !!document.getElementById("editor-entry")?.hidden,
         editorHidden: !!document.getElementById("text-editor-app")?.hidden,
         appScripts: [...document.scripts].map(script => script.src || "inline module"),
+        moduleScripts: [...document.querySelectorAll('script[type="module"]')].map(script => ({ src: script.src, text: script.textContent.slice(0, 500) })),
       }));
       fs.mkdirSync(artifactDir, { recursive: true });
       await page.screenshot({ path: path.join(artifactDir, "editcore-boot-timeout.png"), fullPage: true });
