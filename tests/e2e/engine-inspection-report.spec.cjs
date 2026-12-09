@@ -69,6 +69,13 @@ function syntheticReconciliation(browserSnapshot) {
     page.setDefaultTimeout(60000);
     const pageErrors = [];
     const dialogs = [];
+    const embeddedEditorApiRequests = [];
+    page.on("request", request => {
+      const frameUrl = request.frame()?.url() || "";
+      if (frameUrl.includes("edit-pdf-text.html") && /\/api\//.test(request.url())) {
+        embeddedEditorApiRequests.push(request.url());
+      }
+    });
     page.on("pageerror", error => pageErrors.push(error.message));
     page.on("dialog", async dialog => {
       dialogs.push(dialog.message());
@@ -184,6 +191,9 @@ function syntheticReconciliation(browserSnapshot) {
     const openedName = await nativeEditor.locator("#docName").textContent();
     if (!String(openedName || "").includes("real-dubai-law.pdf")) {
       throw new Error("Native editor did not receive the inspected PDF: " + openedName);
+    }
+    if (embeddedEditorApiRequests.length) {
+      throw new Error("Embedded local editor unexpectedly called the Alfalqi API: " + embeddedEditorApiRequests.join(", "));
     }
     await page.locator("#nativePdfEditorOverlayClose").click();
     await page.locator("#nativePdfEditorOverlay").waitFor({ state: "detached" });
