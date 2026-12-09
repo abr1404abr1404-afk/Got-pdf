@@ -59,6 +59,7 @@ from ocr_region_fusion import fuse_ocr_regions
 from pdf_engine_planner import build_operation_plan
 from pymupdf_adapter import inspect_pdf_to_snapshot
 from document_reconciliation import reconcile_document_snapshots
+from pdf_paragraph_model import build_text_paragraphs
 from document_snapshot_codec import snapshot_from_browser_dict, MAX_BROWSER_SNAPSHOT_BYTES
 from pdf_editor_session import PDFEditorSession
 from document_operations import OperationTransaction, MAX_TRANSACTION_PAYLOAD_BYTES
@@ -2391,7 +2392,25 @@ async def reconcile_pdf_document(request: Request):
         raise HTTPException(400, "Browser snapshot is not valid JSON.") from exc
     except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as exc:
         raise HTTPException(400, str(exc) or "Browser snapshot schema is invalid.") from exc
-    return reconciled.to_dict()
+    response = reconciled.to_dict()
+    # Paragraphs are a conservative, read-only grouping of native text spans.
+    # Never mark imported source text editable based on geometry alone.
+    paragraphs = await run_in_threadpool(build_text_paragraphs, reconciled)
+    response["paragraphs"] = [
+        {
+            "paragraph_id": item.paragraph_id,
+            "page_id": item.page_id,
+            "line_ids": list(item.line_ids),
+            "span_ids": list(item.span_ids),
+            "text": item.text,
+            "bounds": item.bounds.to_dict(),
+            "editable": False,
+            "read_only_reason": item.read_only_reason,
+            "route": "native_text_candidate" if item.span_ids else "manual_review",
+        }
+        for item in paragraphs
+    ]
+    return response
 
 
 @app.post("/api/pdf/operations/plan")
