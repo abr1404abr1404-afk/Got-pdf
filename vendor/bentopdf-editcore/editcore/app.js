@@ -226,6 +226,7 @@ const engineReady = new Promise((resolve) => {
       caret: () =>
         state.editing?.locked ? lockedCaretGet(state.editing.editable) : -1,
       commit: () => endEdit(true),
+      cancel: () => endEdit(false),
       textFor: (id) =>
         state.paragraphs.find((p) => p.id === id)?.runs.map((r) => r.text).join('') ?? null,
     };
@@ -3993,7 +3994,7 @@ function openEditor(spec, caret) {
         // and visual right moves back. Keep keyboard navigation aligned with
         // the browser's bidi caret model instead of reversing it.
         const step = e.key === 'ArrowRight' ? -1 : 1;
-        const to = Math.max(0, from + step);
+        const to = lockedGraphemeOffset(ed, from, step);
         if (e.shiftKey) {
           const cur = lockedSelRange(ed);
           const anchor = cur
@@ -5047,6 +5048,27 @@ function lockedPointOffset(ed, container, contOffset) {
   };
   walk(ed);
   return found;
+}
+
+function lockedGraphemeOffset(ed, offset, direction) {
+  const text = (ed.textContent || '').replace(/\u200B/g, '');
+  const boundaries = [0];
+  if (typeof Intl.Segmenter === 'function') {
+    const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+    for (const part of segmenter.segment(text))
+      boundaries.push(part.index + part.segment.length);
+  } else {
+    let at = 0;
+    for (const cp of Array.from(text)) {
+      at += cp.length;
+      boundaries.push(at);
+    }
+  }
+  if (direction > 0)
+    return boundaries.find((point) => point > offset) ?? text.length;
+  for (let i = boundaries.length - 1; i >= 0; i--)
+    if (boundaries[i] < offset) return boundaries[i];
+  return 0;
 }
 
 function lockedCaretGet(ed) {
