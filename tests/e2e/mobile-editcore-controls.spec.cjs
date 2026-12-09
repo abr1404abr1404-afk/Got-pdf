@@ -31,7 +31,22 @@ function graphemeBoundaries(value) {
     const pageErrors = [];
     const failedRequests = [];
     const engineResponses = [];
-    page.on("pageerror", error => pageErrors.push({ message: error.message, stack: error.stack || "" }));
+    const consoleErrors = [];
+    page.on("pageerror", error => pageErrors.push({
+      message: error.message, stack: error.stack || "",
+      name: error.name,
+    }));
+    page.on("console", message => {
+      if (message.type() === "error") {
+        const location = message.location();
+        consoleErrors.push({
+          text: message.text(),
+          url: location.url || "",
+          lineNumber: location.lineNumber ?? null,
+          columnNumber: location.columnNumber ?? null,
+        });
+      }
+    });
     page.on("response", response => {
       if (/\.m?js(?:\?|$)/i.test(response.url())) {
         engineResponses.push({ url: response.url(), status: response.status(), contentType: response.headers()["content-type"] || "" });
@@ -75,8 +90,8 @@ function graphemeBoundaries(value) {
       fs.mkdirSync(artifactDir, { recursive: true });
       await page.screenshot({ path: path.join(artifactDir, "editcore-boot-timeout.png"), fullPage: true });
       throw new Error("EditCore boot did not reach a terminal state within 90s: " +
-        JSON.stringify({ diagnostic, pageErrors, failedRequests: failedRequests.slice(-12),
-          engineResponses: engineResponses.slice(-12) }) + " Original: " + error.message);
+        JSON.stringify({ diagnostic, pageErrors, consoleErrors: consoleErrors.slice(-20),
+          failedRequests: failedRequests.slice(-12), engineResponses: engineResponses.slice(-12) }) + " Original: " + error.message);
     }
 
     const boot = await page.evaluate(() => ({
