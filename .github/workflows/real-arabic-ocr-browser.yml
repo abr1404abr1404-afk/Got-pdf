@@ -88,6 +88,8 @@ jobs:
         run: node tests/e2e/editor-interaction.spec.cjs
       - name: Test mobile EditCore font, size, color, and formatting controls
         run: node tests/e2e/mobile-editcore-controls.spec.cjs
+      - name: Verify Arabic EditCore text edits survive PDF export
+        run: python tests/e2e/verify_editcore_arabic_roundtrip.py
       - name: Verify rotated user overlay PDF.js round-trip
         run: node tests/e2e/overlay-rotation-roundtrip.spec.cjs
       - name: Verify rotated user overlay with PyMuPDF
@@ -111,6 +113,8 @@ jobs:
             tests/e2e/artifacts/infographic-after-edit.png
             button-audit-results.json
             tests/e2e/artifacts/real-pdf-to-docx-results.json
+            tests/e2e/artifacts/editcore-arabic-roundtrip.json
+            tests/e2e/artifacts/editcore-arabic-roundtrip.pdf
             tests/e2e/fixtures/independent-arabic-pdf-metadata.json
             tests/e2e/artifacts/*.docx
             tests/e2e/artifacts/overlay-rotation-*
