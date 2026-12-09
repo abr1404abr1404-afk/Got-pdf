@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 import json
 import math
+import re
 from typing import Iterable
 
 from document_model import DocumentObject, DocumentSnapshot, Rect
