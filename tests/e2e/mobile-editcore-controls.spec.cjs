@@ -46,7 +46,7 @@ function graphemeBoundaries(value) {
         status.includes("تعذر فتح الملف") ||
         document.title.startsWith("JSERROR:") ||
         document.title.startsWith("UNHANDLED:");
-    }, { timeout: 180000 });
+    }, null, { timeout: 180000 });
 
     const boot = await page.evaluate(() => ({
       editorVisible: !document.getElementById("text-editor-app").hidden,
