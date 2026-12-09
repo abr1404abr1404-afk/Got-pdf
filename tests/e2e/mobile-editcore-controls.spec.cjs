@@ -1,7 +1,20 @@
 const { chromium } = require("playwright");
+const fs = require("node:fs");
 const path = require("node:path");
 
 const base = process.env.APP_URL || "http://127.0.0.1:4173";
+const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf");
+const artifactDir = path.join(process.cwd(), "tests/e2e/artifacts");
+const reportPath = path.join(artifactDir, "editcore-arabic-roundtrip.json");
+const outputPdf = path.join(artifactDir, "editcore-arabic-roundtrip.pdf");
+const invisible = /[\u200B\u2060]/g;
+const clean = value => String(value || "").replace(invisible, "");
+
+function graphemeBoundaries(value) {
+  const text = clean(value);
+  const segmenter = new Intl.Segmenter("ar", { granularity: "grapheme" });
+  return [0, ...Array.from(segmenter.segment(text), part => part.index + part.segment.length)];
+}
 
 (async () => {
   const browser = await chromium.launch({ headless: true });
@@ -11,19 +24,45 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
       deviceScaleFactor: 2,
       isMobile: true,
       hasTouch: true,
+      acceptDownloads: true,
     });
     const page = await context.newPage();
-    page.setDefaultTimeout(90000);
-    const errors = [];
-    page.on("pageerror", error => errors.push(error.message));
+    page.setDefaultTimeout(30000);
+    const pageErrors = [];
+    const failedRequests = [];
+    page.on("pageerror", error => pageErrors.push(error.message));
+    page.on("requestfailed", request => failedRequests.push({
+      url: request.url(),
+      error: request.failure()?.errorText || "request failed",
+    }));
 
-    await page.goto(base + "/edit-pdf-text.html", { waitUntil: "domcontentloaded" });
-    await page.locator("#pdf-source").setInputFiles(
-      path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf")
-    );
-    await page.locator("#text-editor-app").waitFor({ state: "visible" });
+    await page.goto(base + "/edit-pdf-text.html?testhooks=1", { waitUntil: "domcontentloaded" });
+    await page.locator("#pdf-source").setInputFiles(fixture);
+
+    await page.waitForFunction(() => {
+      const app = document.getElementById("text-editor-app");
+      const status = document.getElementById("editor-status")?.textContent || "";
+      return (app && !app.hidden) ||
+        status.includes("تعذر فتح الملف") ||
+        document.title.startsWith("JSERROR:") ||
+        document.title.startsWith("UNHANDLED:");
+    }, { timeout: 180000 });
+
+    const boot = await page.evaluate(() => ({
+      editorVisible: !document.getElementById("text-editor-app").hidden,
+      status: document.getElementById("editor-status")?.textContent || "",
+      title: document.title,
+      hooks: !!window.__editCoreTest,
+    }));
+    if (!boot.editorVisible) {
+      throw new Error("The real PDF editor did not boot: " + JSON.stringify({
+        ...boot, pageErrors, failedRequests: failedRequests.slice(-8),
+      }));
+    }
+
     await page.locator("#pageWrap").waitFor({ state: "visible" });
     await page.locator("#inspector").waitFor({ state: "visible" });
+    await page.waitForFunction(() => window.__editCoreTest?.paragraphs?.().length > 0);
 
     const controls = await page.evaluate(() => {
       const ids = ["fFamily", "fSize", "fColor", "fAlign", "fToggles", "fDir"];
@@ -31,7 +70,7 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
       for (const id of ids) {
         const el = document.getElementById(id);
         if (!el) {
-          result[id] = { missing: true };
+          result[id] = { visible: false, missing: true };
           continue;
         }
         const rect = el.getBoundingClientRect();
@@ -54,23 +93,116 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
         },
       };
     });
-
     for (const [id, state] of Object.entries(controls.controls)) {
-      if (!state.visible) throw new Error("Mobile format control is hidden or has no hit area: " + id + " " + JSON.stringify(state));
+      if (!state.visible) throw new Error("Mobile format control hidden: " + id + " " + JSON.stringify(state));
     }
-    if (controls.inspector.overflowY !== "auto" && controls.inspector.overflowY !== "scroll") {
-      throw new Error("Mobile formatting panel must scroll independently: " + JSON.stringify(controls.inspector));
+    if (!["auto", "scroll"].includes(controls.inspector.overflowY)) {
+      throw new Error("Mobile format panel is not independently scrollable: " + JSON.stringify(controls.inspector));
     }
-    if (errors.length) throw new Error("Browser errors: " + errors.join(" | "));
 
+    const candidates = await page.evaluate(() =>
+      window.__editCoreTest.paragraphs().filter(p =>
+        p.editable && p.rtl && /[\u0600-\u06FF]/.test(p.text) &&
+        !/[A-Za-z]/.test(p.text) && p.text.replace(/[\u200B\u2060\s]/g, "").length >= 8
+      )
+    );
+    let chosen = null;
+    for (const paragraph of candidates) {
+      const editing = await page.evaluate(id => window.__editCoreTest.beginEdit(id), paragraph.id);
+      if (editing?.locked && editing.rtl) {
+        chosen = { paragraph, editing };
+        break;
+      }
+      await page.evaluate(() => window.__editCoreTest.cancel());
+    }
+    if (!chosen) {
+      throw new Error("No real editable RTL Arabic paragraph was found. Candidates: " +
+        JSON.stringify(candidates.slice(0, 8)));
+    }
+
+    const before = clean(chosen.editing.text);
+    const boundaries = graphemeBoundaries(before);
+    if (boundaries.length < 5) throw new Error("Arabic paragraph too short for caret regression test");
+
+    const editor = page.locator(".editor [contenteditable='true']");
+    await editor.waitFor({ state: "visible" });
+
+    // Visual left in an RTL paragraph advances to the next logical grapheme.
+    const arrowStart = boundaries[2];
+    const arrowExpected = boundaries[3];
+    await page.evaluate(offset => window.__editCoreTest.setCaret(offset), arrowStart);
+    await editor.press("ArrowLeft");
+    const afterLeft = await page.evaluate(() => window.__editCoreTest.caret());
+    if (afterLeft !== arrowExpected) {
+      throw new Error("RTL ArrowLeft moved to the wrong logical grapheme: " +
+        JSON.stringify({ arrowStart, afterLeft, arrowExpected, before }));
+    }
+    await editor.press("ArrowRight");
+    const afterRight = await page.evaluate(() => window.__editCoreTest.caret());
+    if (afterRight !== arrowStart) {
+      throw new Error("RTL ArrowRight did not return to the previous grapheme: " +
+        JSON.stringify({ arrowStart, afterRight, before }));
+    }
+
+    // Backspace at logical end must remove the preceding grapheme, not the
+    // visually adjacent character on the wrong side or a partial diacritic.
+    const beforeBackspace = clean((await page.evaluate(() => window.__editCoreTest.editing())).text);
+    const backspaceBoundaries = graphemeBoundaries(beforeBackspace);
+    const expectedBackspace = beforeBackspace.slice(0, backspaceBoundaries[backspaceBoundaries.length - 2]);
+    await page.evaluate(length => window.__editCoreTest.setCaret(length), beforeBackspace.length);
+    await editor.press("Backspace");
+    await page.waitForFunction(expected =>
+      clean(window.__editCoreTest.editing()?.text) === expected, expectedBackspace);
+    const afterBackspace = clean((await page.evaluate(() => window.__editCoreTest.editing())).text);
+
+    // Delete at logical start must remove the first complete grapheme.
+    const deleteBoundaries = graphemeBoundaries(afterBackspace);
+    const expectedDelete = afterBackspace.slice(deleteBoundaries[1]);
+    await page.evaluate(() => window.__editCoreTest.setCaret(0));
+    await editor.press("Delete");
+    await page.waitForFunction(expected =>
+      clean(window.__editCoreTest.editing()?.text) === expected, expectedDelete);
+    const afterDelete = clean((await page.evaluate(() => window.__editCoreTest.editing())).text);
+
+    await page.evaluate(() => window.__editCoreTest.commit());
+    const committed = clean(await page.evaluate(id => window.__editCoreTest.textFor(id), chosen.paragraph.id));
+    if (committed !== afterDelete) {
+      throw new Error("Committed PDF model text differs from the live edited text: " +
+        JSON.stringify({ committed, afterDelete }));
+    }
+
+    fs.mkdirSync(artifactDir, { recursive: true });
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.evaluate(() => window.__editCoreTest.save()),
+    ]);
+    await download.saveAs(outputPdf);
+    fs.writeFileSync(reportPath, JSON.stringify({
+      source: path.basename(fixture),
+      paragraphId: chosen.paragraph.id,
+      before,
+      afterBackspace,
+      afterDelete,
+      committed,
+      outputPdf,
+      controls,
+      rtlArrow: { start: arrowStart, afterLeft, afterRight, expectedLeft: arrowExpected },
+      errors: pageErrors,
+      failedRequests,
+    }, null, 2), "utf8");
+
+    if (pageErrors.length) throw new Error("Browser errors: " + pageErrors.join(" | "));
     console.log(JSON.stringify({
       status: "passed",
-      viewport: page.viewportSize(),
-      font_family_size_color_alignment_style_and_direction_controls_visible: true,
-      formatting_panel_scrollable: true,
-      controls: controls.controls,
-      inspector: controls.inspector,
-      errors,
+      fixture: path.basename(fixture),
+      actualPdfTextEditor: true,
+      rtlCaretNavigation: "passed",
+      backspaceGraphemeDeletion: "passed",
+      deleteGraphemeDeletion: "passed",
+      commitToPdfModel: "passed",
+      savedPdf: outputPdf,
+      mobileFormattingControls: "visible and scrollable",
+      errors: pageErrors,
     }, null, 2));
     await context.close();
   } finally {
