@@ -429,6 +429,9 @@ try {
   ]) {
     if (!nativeEditor.includes(feature)) failures.push("Native PDF text editor entry is incomplete: " + feature);
   }
+  if (nativeEditor.includes("\\n.engine-disclosure") || !nativeEditor.includes("\n.engine-disclosure")) {
+    failures.push("Native editor disclosure styles must start on a real CSS line, not a literal escaped newline.");
+  }
   if (!engineBoundary.includes('from "./vendor/bentopdf-editcore/editcore/app.js"')) {
     failures.push("The Alfalqi editor engine boundary must expose the current isolated engine implementation.");
   }
