@@ -63,7 +63,16 @@ jobs:
       - name: Syntax-check EditCore browser modules before launching Chromium
         run: |
           node --check vendor/bentopdf-editcore/editcore/app.js
-          node --check edit-pdf-text.html 2>/dev/null || true
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("edit-pdf-text.html").read_text(encoding="utf-8")
+          match = re.search(r'<script\\s+type=["\\']module["\\']\\s*>(.*?)</script>', html, re.S | re.I)
+          if not match:
+              raise SystemExit("EditCore inline module script not found")
+          Path("/tmp/edit-pdf-text-inline.mjs").write_text(match.group(1), encoding="utf-8")
+          PY
+          node --check /tmp/edit-pdf-text-inline.mjs
       - name: Install Playwright browser
         run: |
           npm install --no-save playwright@1.58.2
