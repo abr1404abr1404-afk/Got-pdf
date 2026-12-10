@@ -3936,6 +3936,43 @@ function openEditor(spec, caret) {
       !e.altKey
     ) {
       const dir = e.key === 'Backspace' ? -1 : 1;
+      // Native contenteditable deletion is not grapheme-safe in every browser
+      // (and can choose the visually adjacent side in bidi text). Handle the
+      // logical selection ourselves so Arabic base letters and combining marks
+      // are removed as one grapheme in both directions.
+      if (!state.editing.composing) {
+        const current = lockedSelRange(state.editing.editable);
+        const caret = current ? current.end : lockedCaretGet(state.editing.editable);
+        if (caret >= 0) {
+          const from = current
+            ? current.start
+            : dir < 0
+              ? lockedGraphemeOffset(state.editing.editable, caret, -1)
+              : caret;
+          const to = current
+            ? current.end
+            : dir > 0
+              ? lockedGraphemeOffset(state.editing.editable, caret, 1)
+              : caret;
+          if (from !== to) {
+            e.preventDefault();
+            unpristine();
+            lockedSelSet(state.editing.editable, from, to);
+            const selection = window.getSelection();
+            if (selection.rangeCount) {
+              const range = selection.getRangeAt(0);
+              range.deleteContents();
+              range.collapse(true);
+              selection.removeAllRanges();
+              selection.addRange(range);
+            }
+            schedulePreview();
+            return;
+          }
+          e.preventDefault();
+          return;
+        }
+      }
       const INV = /^[\u200B\u2060]*$/;
       const target = (() => {
         const sel = window.getSelection();
