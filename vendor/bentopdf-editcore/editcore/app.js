@@ -230,7 +230,7 @@ const engineReady = new Promise((resolve) => {
       save: () => saveFile(),
       saveFull: () => {
         P()._spliceOk = false;
-        return saveFile();
+        return saveFile({ forceFull: true });
       },
       spliceDiagnostics: () => ({
         pageIndex: P().pageIndex,
@@ -9508,11 +9508,11 @@ async function openFile(file, sourceUrl = null, knownBytes) {
   updateChrome();
 }
 
-async function saveFile() {
+async function saveFile(options = {}) {
   endEdit(true);
-  const incremental = (state.docInfo?.signatures || 0) > 0;
+  const incremental = !options.forceFull && (state.docInfo?.signatures || 0) > 0;
   let bytes = await P().saveSpliced(
-    incremental ? { incremental: true } : undefined
+    options.forceFull ? { forceFull: true } : incremental ? { incremental: true } : undefined
   );
   if (!bytes) {
     toast('Save failed.');
