@@ -272,6 +272,12 @@ function graphemeBoundaries(value) {
 
     fs.mkdirSync(artifactDir, { recursive: true });
     const spliceDiagnostics = await page.evaluate(() => window.__editCoreTest.spliceDiagnostics());
+    // Capture a save without regenerating page content to isolate PDFium's
+    // page-content regeneration from document serialization.
+    const rawBytes = await page.evaluate(() => window.__editCoreTest.saveRawNoRegenForTest());
+    if (!rawBytes?.length) throw new Error("No-regeneration diagnostic save returned no PDF bytes");
+    const rawSavePath = outputPdf.replace(/\.pdf$/i, "-no-regen.pdf");
+    fs.writeFileSync(rawSavePath, Buffer.from(rawBytes));
     // Keep production font-dealiasing enabled for the baseline export test.
     // Each export below starts from the same in-memory document state.
     // Isolate paint normalization while keeping normal font dealiasing active.
@@ -303,6 +309,7 @@ function graphemeBoundaries(value) {
       committed,
       pageTextAfterCommit,
       outputPdf,
+      rawSavePath,
       fullSavePath,
       incrementalSavePath,
       spliceDiagnostics,
