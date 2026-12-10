@@ -75,14 +75,18 @@ normal_path = Path(report.get("outputPdf") or ARTIFACTS / "editcore-arabic-round
 full_path = Path(report.get("fullSavePath") or "")
 if not full_path.is_absolute() and str(full_path):
     full_path = ROOT / full_path
+source_path = ROOT / "tests" / "e2e" / "fixtures" / str(report.get("source") or "")
+source = inspect_pdf(source_path)
 normal = inspect_pdf(normal_path)
 full = inspect_pdf(full_path) if str(full_path) else {"exists": False, "matched": False, "error": "not produced"}
 
 result = {
+    "source_pdf": source,
     "normal_spliced_save": normal,
     "forced_full_save": full,
     "normal_splice_diagnostics": report.get("spliceDiagnostics"),
     "expected_text_length": len(expected),
+    "source_fixture": str(source_path.name),
 }
 print(json.dumps(result, ensure_ascii=False, indent=2))
 
