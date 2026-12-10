@@ -272,9 +272,8 @@ function graphemeBoundaries(value) {
 
     fs.mkdirSync(artifactDir, { recursive: true });
     const spliceDiagnostics = await page.evaluate(() => window.__editCoreTest.spliceDiagnostics());
-    // Set the diagnostic switch BEFORE the first save. The first save generates
-    // page content; later exports reuse that generated content when the page is clean.
-    await page.evaluate(() => window.__editCoreTest.skipFontDealiasForTest());
+    // Keep production font-dealiasing enabled for the baseline export test.
+    // Each export below starts from the same in-memory document state.
     const [download] = await Promise.all([
       page.waitForEvent("download"),
       page.evaluate(() => window.__editCoreTest.save()),
