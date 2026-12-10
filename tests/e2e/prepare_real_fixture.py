@@ -5,7 +5,7 @@ import json
 import requests
 import pymupdf
 
-URL = "https://dlp.dubai.gov.ae/Legislation%20Ar%20Reference/2025/%D9%82%D8%A7%D9%86%D9%88%D9%86%20%D8%B1%D9%82%D9%85%20(7)%20%D9%84%D8%B3%D9%86%D8%A9%202025%20%D8%A8%D8%B4%D8%A3%D9%86%20%D8%AA%D9%86%D8%B8%D9%8A%D9%85%20%D9%85%D8%B2%D8%A7%D9%88%D9%84%D8%A9%20%D8%A3%D9%86%D8%B4%D8%B7%D8%A9%20%D8%A7%D9%84%D9%85%D9%82%D8%A7%D9%88%D9%84%D8%A7%D8%AA.pdf"
+URL = "https://momah.gov.sa/sites/default/files/2022-02/%D9%86%D8%B8%D8%A7%D9%85%20%D8%A7%D9%84%D8%B7%D8%B1%D9%82%20%D9%88%D8%A7%D9%84%D9%85%D8%A8%D8%A7%D9%86%D9%8A%20%D8%A7%D9%84%D9%86%D8%B3%D8%AE%D8%A9%20%D8%A7%D9%84%D9%86%D9%87%D8%A7%D8%A6%D9%8A%D8%A9.pdf"
 OUT = Path("tests/e2e/fixtures")
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -159,9 +159,9 @@ form_doc.close()
 
 doc.close()
 
-# A second independent Arabic PDF from a separate municipal government source.
-# This is a 32-page Roads and Buildings regulation, distinct from the Dubai source.
-SECOND_URL = "https://momah.gov.sa/sites/default/files/2022-02/%D9%86%D8%B8%D8%A7%D9%85%20%D8%A7%D9%84%D8%B7%D8%B1%D9%82%20%D9%88%D8%A7%D9%84%D9%85%D8%A8%D8%A7%D9%86%D9%8A%20%D8%A7%D9%84%D9%86%D8%B3%D8%AE%D8%A9%20%D8%A7%D9%84%D9%86%D9%87%D8%A7%D8%A6%D9%8A%D8%A9.pdf"
+# A second independent Arabic PDF from the Ajman Government Official Gazette.
+# This is the Ajman Official Gazette for January 2020, distinct from the Saudi source.
+SECOND_URL = "https://ajmanlegal.gov.ae/assets/download/30bcbded/%D8%A7%D9%84%D8%AC%D8%B1%D9%8A%D8%AF%D8%A9%20%D8%A7%D9%84%D8%B1%D8%B3%D9%85%D9%8A%D8%A9%20%D9%84%D8%A5%D9%85%D8%A7%D8%B1%D8%A9%20%D8%B9%D8%AC%D9%85%D8%A7%D9%86%20-%20%D9%8A%D9%86%D8%A7%D9%8A%D8%B1%202020.pdf.aspx"
 second_response = requests.get(
     SECOND_URL, timeout=(20, 180),
     headers={
@@ -193,7 +193,7 @@ if sum(len(value) for value in second_page_text) < 300:
     raise RuntimeError("Independent Arabic PDF fixture has insufficient extractable text")
 second_metadata = {
     "source": SECOND_URL,
-    "document": "Roads and Buildings regulation (Arabic), Ministry of Municipal Rural Affairs and Housing",
+    "document": "Ajman Government Official Gazette, January 2020",
     "page_count": second_doc.page_count,
     "tested_pages": len(second_page_text),
     "tested_source_pages": [index + 1 for index in second_page_indices],
