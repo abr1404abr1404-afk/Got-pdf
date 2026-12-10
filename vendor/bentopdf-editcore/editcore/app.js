@@ -228,6 +228,9 @@ const engineReady = new Promise((resolve) => {
       commit: () => endEdit(true),
       cancel: () => endEdit(false),
       save: () => saveFile(),
+      skipFontDealiasForTest: () => {
+        P()._skipFontDealiasForTest = true;
+      },
       saveFull: () => {
         P()._spliceOk = false;
         return saveFile({ forceFull: true });
