@@ -129,6 +129,8 @@ jobs:
             tests/e2e/artifacts/real-pdf-to-docx-results.json
             tests/e2e/artifacts/editcore-arabic-roundtrip.json
             tests/e2e/artifacts/editcore-arabic-roundtrip.pdf
+            tests/e2e/artifacts/editcore-arabic-roundtrip-full-save.pdf
+            tests/e2e/artifacts/editcore-arabic-roundtrip-incremental-save.pdf
             tests/e2e/fixtures/independent-arabic-pdf-metadata.json
             tests/e2e/artifacts/*.docx
             tests/e2e/artifacts/overlay-rotation-*
