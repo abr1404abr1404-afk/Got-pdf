@@ -3958,7 +3958,7 @@ function openEditor(spec, caret) {
                   const start = all.slice(0, index).join('').length;
                   return { segment, index: start };
                 });
-            const hiddenOnly = (value) => /^[\\u200B\\u2060]+$/.test(value);
+            const hiddenOnly = (value) => value.length > 0 && Array.from(value).every(ch => ch === String.fromCharCode(0x200B) || ch === String.fromCharCode(0x2060));
             const adjacent = dir < 0
               ? [...parts].reverse().find(part =>
                   part.index + part.segment.length <= offset && !hiddenOnly(part.segment))
