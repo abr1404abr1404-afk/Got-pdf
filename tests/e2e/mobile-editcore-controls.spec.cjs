@@ -114,6 +114,14 @@ function graphemeBoundaries(value) {
     await page.waitForFunction(() => window.__editCoreTest.pageIndex() === 1);
     await page.waitForFunction(() => window.__editCoreTest.paragraphs().length > 0);
 
+    // Save the untouched source document before entering edit mode. This
+    // separates source-document serialization from edits/commit mutations.
+    const baselineBytes = await page.evaluate(() => window.__editCoreTest.saveRawNoRegenForTest());
+    if (!baselineBytes?.length) throw new Error("Untouched baseline save returned no PDF bytes");
+    fs.mkdirSync(artifactDir, { recursive: true });
+    const baselineSavePath = outputPdf.replace(/\\.pdf$/i, "-untouched-baseline.pdf");
+    fs.writeFileSync(baselineSavePath, Buffer.from(baselineBytes));
+
     const controls = await page.evaluate(() => {
       const ids = ["fFamily", "fSize", "fColor", "fAlign", "fToggles", "fDir"];
       const result = {};
@@ -310,6 +318,7 @@ function graphemeBoundaries(value) {
       pageTextAfterCommit,
       outputPdf,
       rawSavePath,
+      baselineSavePath,
       fullSavePath,
       incrementalSavePath,
       spliceDiagnostics,
