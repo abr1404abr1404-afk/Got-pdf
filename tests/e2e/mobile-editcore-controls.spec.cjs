@@ -278,6 +278,7 @@ function graphemeBoundaries(value) {
       page.evaluate(() => window.__editCoreTest.saveFull()),
     ]);
     await fullDownload.saveAs(fullSavePath);
+    const saveDiagnosticsAfterExports = await page.evaluate(() => window.__editCoreTest.saveDiagnostics());
     fs.writeFileSync(reportPath, JSON.stringify({
       source: path.basename(fixture),
       paragraphId: chosen.paragraph.id,
@@ -288,6 +289,7 @@ function graphemeBoundaries(value) {
       outputPdf,
       fullSavePath,
       spliceDiagnostics,
+      saveDiagnosticsAfterExports,
       controls,
       rtlArrow: { start: arrowStart, afterLeft, afterRight, expectedLeft: arrowExpected },
       errors: pageErrors,
