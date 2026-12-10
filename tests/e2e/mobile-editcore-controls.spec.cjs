@@ -268,9 +268,8 @@ function graphemeBoundaries(value) {
 
     fs.mkdirSync(artifactDir, { recursive: true });
     const spliceDiagnostics = await page.evaluate(() => window.__editCoreTest.spliceDiagnostics());
-    // Isolate font resource dealiasing: the previous baseline showed that both
-    // incremental and forced-full exports lose the same source object refs.
-    // Skip only this normalization step for this diagnostic export run.
+    // Set the diagnostic switch BEFORE the first save. The first save generates
+    // page content; later exports reuse that generated content when the page is clean.
     await page.evaluate(() => window.__editCoreTest.skipFontDealiasForTest());
     const [download] = await Promise.all([
       page.waitForEvent("download"),
