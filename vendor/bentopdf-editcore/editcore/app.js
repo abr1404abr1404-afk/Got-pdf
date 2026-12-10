@@ -5063,7 +5063,7 @@ function paraIsRtl(para) {
 function lockedPointOffset(ed, container, contOffset) {
   let off = 0,
     found = -1;
-  const zw = (t) => t.split('\u200B').length - 1;
+  const zw = (t) => (t.match(/[\u200B\u2060]/g) || []).length;
   const walk = (node) => {
     if (found >= 0) return;
     if (node.nodeType === Node.TEXT_NODE) {
@@ -5079,7 +5079,7 @@ function lockedPointOffset(ed, container, contOffset) {
       let acc = off;
       for (let i = 0; i < contOffset && i < node.childNodes.length; i++) {
         const t = node.childNodes[i].textContent;
-        acc += t.length - (t.split('\u200B').length - 1);
+        acc += t.length - (t.match(/[\u200B\u2060]/g) || []).length;
       }
       found = acc;
       return;
@@ -5092,7 +5092,7 @@ function lockedPointOffset(ed, container, contOffset) {
 }
 
 function lockedGraphemeOffset(ed, offset, direction) {
-  const text = (ed.textContent || '').replace(/\u200B/g, '');
+  const text = (ed.textContent || '').replace(/[\u200B\u2060]/g, '');
   const boundaries = [0];
   if (typeof Intl.Segmenter === 'function') {
     const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -5139,7 +5139,7 @@ function lockedLocate(ed, target) {
     if (hit) return;
     if (node.nodeType === Node.TEXT_NODE) {
       const t = node.textContent;
-      const len = t.length - (t.split('\u200B').length - 1);
+      const len = t.length - (t.match(/[\u200B\u2060]/g) || []).length;
       if (target <= off + len) {
         hit = { node, local: Math.max(0, target - off) };
         return;
