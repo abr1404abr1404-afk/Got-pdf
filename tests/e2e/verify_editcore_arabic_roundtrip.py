@@ -75,15 +75,20 @@ normal_path = Path(report.get("outputPdf") or ARTIFACTS / "editcore-arabic-round
 full_path = Path(report.get("fullSavePath") or "")
 if not full_path.is_absolute() and str(full_path):
     full_path = ROOT / full_path
+incremental_path = Path(report.get("incrementalSavePath") or "")
+if not incremental_path.is_absolute() and str(incremental_path):
+    incremental_path = ROOT / incremental_path
 source_path = ROOT / "tests" / "e2e" / "fixtures" / str(report.get("source") or "")
 source = inspect_pdf(source_path)
 normal = inspect_pdf(normal_path)
 full = inspect_pdf(full_path) if str(full_path) else {"exists": False, "matched": False, "error": "not produced"}
+incremental = inspect_pdf(incremental_path) if str(incremental_path) else {"exists": False, "matched": False, "error": "not produced"}
 
 result = {
     "source_pdf": source,
     "normal_spliced_save": normal,
     "forced_full_save": full,
+    "forced_incremental_save": incremental,
     "normal_splice_diagnostics": report.get("spliceDiagnostics"),
     "save_diagnostics_after_exports": report.get("saveDiagnosticsAfterExports"),
     "expected_text_length": len(expected),
@@ -94,5 +99,6 @@ print(json.dumps(result, ensure_ascii=False, indent=2))
 if not normal.get("matched"):
     raise SystemExit(
         "Arabic paragraph missing from normal exported PDF; "
-        f"forced full-save matched={full.get('matched')}"
+        f"forced full-save matched={full.get('matched')}; "
+        f"forced incremental-save matched={incremental.get('matched')}"
     )
