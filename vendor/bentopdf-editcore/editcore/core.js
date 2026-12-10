@@ -1910,7 +1910,8 @@ export class PdfEngine {
     }
     if (!this._skipFontDealiasForTest && this.session)
       this.M._ec_dealias_page_fonts(this.session, this.page);
-    this.M._ec_normalize_page_paint(this.page);
+    if (!this._skipPaintNormalizeForTest)
+      this.M._ec_normalize_page_paint(this.page);
     const ok = this.M._FPDFPage_GenerateContent(this.page) !== 0;
     this._lastGenerateContent = { pageIndex: this.pageIndex, generated: true, ok };
     if (ok) this._spliceOk = false;
