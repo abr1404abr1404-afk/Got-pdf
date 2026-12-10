@@ -24,7 +24,7 @@ def compact(value: str) -> str:
     return "".join(value.split())
 
 
-def inspect_pdf(path: Path) -> dict:
+def inspect_pdf(path: Path, page_index: int, original_text: str) -> dict:
     if not path.is_file():
         return {"exists": False, "matched": False, "error": "file missing"}
     try:
@@ -53,10 +53,17 @@ def inspect_pdf(path: Path) -> dict:
                         missing_xrefs.append(xref)
                 except Exception:
                     missing_xrefs.append(xref)
-        matched = compact(expected) in compact(extracted)
+        valid_page = 0 <= page_index < len(extracted_pages)
+        target_text = extracted_pages[page_index] if valid_page else ""
+        target_compact = compact(target_text)
+        matched = valid_page and compact(expected) in target_compact
+        original_still_present = bool(original_text) and compact(original_text) in target_compact
         return {
             "exists": True,
             "matched": matched,
+            "target_page": page_index + 1 if valid_page else None,
+            "target_page_characters": len(target_text),
+            "original_text_still_present_on_target_page": original_still_present,
             "pages": page_count,
             "repaired": repaired,
             "xref_length": xref_length,
@@ -79,10 +86,12 @@ incremental_path = Path(report.get("incrementalSavePath") or "")
 if not incremental_path.is_absolute() and str(incremental_path):
     incremental_path = ROOT / incremental_path
 source_path = ROOT / "tests" / "e2e" / "fixtures" / str(report.get("source") or "")
-source = inspect_pdf(source_path)
-normal = inspect_pdf(normal_path)
-full = inspect_pdf(full_path) if str(full_path) else {"exists": False, "matched": False, "error": "not produced"}
-incremental = inspect_pdf(incremental_path) if str(incremental_path) else {"exists": False, "matched": False, "error": "not produced"}
+target_page_index = int((report.get("spliceDiagnostics") or {}).get("pageIndex", 0))
+original = str(report.get("before") or "")
+source = inspect_pdf(source_path, target_page_index, "")
+normal = inspect_pdf(normal_path, target_page_index, original)
+full = inspect_pdf(full_path, target_page_index, original) if str(full_path) else {"exists": False, "matched": False, "error": "not produced"}
+incremental = inspect_pdf(incremental_path, target_page_index, original) if str(incremental_path) else {"exists": False, "matched": False, "error": "not produced"}
 
 result = {
     "source_pdf": source,
@@ -92,13 +101,21 @@ result = {
     "normal_splice_diagnostics": report.get("spliceDiagnostics"),
     "save_diagnostics_after_exports": report.get("saveDiagnosticsAfterExports"),
     "expected_text_length": len(expected),
+    "original_text_length": len(original),
+    "target_page_index": target_page_index,
     "source_fixture": str(source_path.name),
 }
 print(json.dumps(result, ensure_ascii=False, indent=2))
 
-if not normal.get("matched"):
-    raise SystemExit(
-        "Arabic paragraph missing from normal exported PDF; "
-        f"forced full-save matched={full.get('matched')}; "
-        f"forced incremental-save matched={incremental.get('matched')}"
-    )
+for label, result in (("normal", normal), ("full", full), ("incremental", incremental)):
+    if (
+        not result.get("matched")
+        or result.get("original_text_still_present_on_target_page")
+        or result.get("missing_xrefs_sample")
+        or result.get("page_errors")
+        or result.get("repaired")
+    ):
+        raise SystemExit(
+            f"Arabic EditCore {label} export failed target-page/text/xref validation: "
+            + json.dumps(result, ensure_ascii=False)
+        )
