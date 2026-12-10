@@ -194,6 +194,8 @@ const engineReady = new Promise((resolve) => {
     // Test-only access to the real EditCore document/editing pipeline. This is
     // intentionally absent from normal production sessions.
     window.__editCoreTest = {
+      pageIndex: () => P().pageIndex,
+      goToPage: (index) => goToPage(index),
       paragraphs: () =>
         state.paragraphs.map((p) => ({
           id: p.id,
