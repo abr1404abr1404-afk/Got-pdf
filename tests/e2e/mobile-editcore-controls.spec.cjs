@@ -266,11 +266,18 @@ function graphemeBoundaries(value) {
     }
 
     fs.mkdirSync(artifactDir, { recursive: true });
+    const spliceDiagnostics = await page.evaluate(() => window.__editCoreTest.spliceDiagnostics());
     const [download] = await Promise.all([
       page.waitForEvent("download"),
       page.evaluate(() => window.__editCoreTest.save()),
     ]);
     await download.saveAs(outputPdf);
+    const fullSavePath = outputPdf.replace(/\.pdf$/i, "-full-save.pdf");
+    const [fullDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.evaluate(() => window.__editCoreTest.saveFull()),
+    ]);
+    await fullDownload.saveAs(fullSavePath);
     fs.writeFileSync(reportPath, JSON.stringify({
       source: path.basename(fixture),
       paragraphId: chosen.paragraph.id,
@@ -279,6 +286,8 @@ function graphemeBoundaries(value) {
       afterDelete,
       committed,
       outputPdf,
+      fullSavePath,
+      spliceDiagnostics,
       controls,
       rtlArrow: { start: arrowStart, afterLeft, afterRight, expectedLeft: arrowExpected },
       errors: pageErrors,
