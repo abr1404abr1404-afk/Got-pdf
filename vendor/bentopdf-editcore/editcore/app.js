@@ -3966,6 +3966,14 @@ function openEditor(spec, caret) {
             if (adjacent) {
               const start = dir < 0 ? adjacent.index : offset;
               const end = dir > 0 ? adjacent.index + adjacent.segment.length : offset;
+              if (window.__editCoreTest) {
+                window.__editCoreLastDelete = {
+                  dir, raw, offset,
+                  parts: parts.map(part => ({ index: part.index, segment: part.segment })),
+                  adjacent: { index: adjacent.index, segment: adjacent.segment },
+                  start, end, removed: raw.slice(start, end),
+                };
+              }
               if (start < end) {
                 e.preventDefault();
                 unpristine();
