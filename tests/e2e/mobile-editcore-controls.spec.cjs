@@ -254,9 +254,15 @@ function graphemeBoundaries(value) {
 
     await page.evaluate(() => window.__editCoreTest.commit());
     const committed = clean(await page.evaluate(id => window.__editCoreTest.textFor(id), chosen.paragraph.id));
-    if (committed !== afterDelete) {
+    // The editable DOM stores visual soft lines as separate .eline blocks, so
+    // textContent joins them; parseEditor intentionally restores those line
+    // boundaries as newline characters in the committed PDF model.
+    const committedWithoutLineBreaks = committed.replace(/\n/g, "");
+    const originalLineBreaks = (chosen.paragraph.text.match(/\n/g) || []).length;
+    const committedLineBreaks = (committed.match(/\n/g) || []).length;
+    if (committedWithoutLineBreaks !== afterDelete || committedLineBreaks !== originalLineBreaks) {
       throw new Error("Committed PDF model text differs from the live edited text: " +
-        JSON.stringify({ committed, afterDelete }));
+        JSON.stringify({ committed, afterDelete, originalLineBreaks, committedLineBreaks }));
     }
 
     fs.mkdirSync(artifactDir, { recursive: true });
