@@ -228,6 +228,20 @@ const engineReady = new Promise((resolve) => {
       commit: () => endEdit(true),
       cancel: () => endEdit(false),
       save: () => saveFile(),
+      saveFull: () => {
+        P()._spliceOk = false;
+        return saveFile();
+      },
+      spliceDiagnostics: () => ({
+        pageIndex: P().pageIndex,
+        spliceOk: P()._spliceOk,
+        plans: (P()._splicePlans || []).map(({ page, plan }) => ({
+          page,
+          kind: plan?.kind,
+          operationCount: plan?.ops?.length || 0,
+          operations: (plan?.ops || []).map((op) => op.type || op.kind || Object.keys(op)[0]),
+        })),
+      }),
       textFor: (id) =>
         state.paragraphs.find((p) => p.id === id)?.runs.map((r) => r.text).join('') ?? null,
     };
