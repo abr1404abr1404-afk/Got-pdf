@@ -257,6 +257,7 @@ function graphemeBoundaries(value) {
     // The editable DOM stores visual soft lines as separate .eline blocks, so
     // textContent joins them; parseEditor intentionally restores those line
     // boundaries as newline characters in the committed PDF model.
+    const pageTextAfterCommit = await page.evaluate(() => window.__editCoreTest.pageTextSnapshot());
     const committedWithoutLineBreaks = committed.replace(/\n/g, "");
     const originalLineBreaks = (chosen.paragraph.text.match(/\n/g) || []).length;
     const committedLineBreaks = (committed.match(/\n/g) || []).length;
@@ -292,6 +293,7 @@ function graphemeBoundaries(value) {
       afterBackspace,
       afterDelete,
       committed,
+      pageTextAfterCommit,
       outputPdf,
       fullSavePath,
       incrementalSavePath,
