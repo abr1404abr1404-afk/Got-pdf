@@ -389,7 +389,7 @@ full_page_limit = 20
 full_source = pymupdf.open()
 full_source.insert_pdf(source, from_page=0, to_page=min(source.page_count, full_page_limit) - 1)
 full_source_bytes = full_source.tobytes()
-full_reference = "\\n".join(page.get_text("text") or "" for page in full_source)
+full_reference = "\n".join(page.get_text("text") or "" for page in full_source)
 full_page_gate_diagnostics = []
 full_hybrid_diagnostics = []
 native_scale = main.OCR_DPI / 72.0
