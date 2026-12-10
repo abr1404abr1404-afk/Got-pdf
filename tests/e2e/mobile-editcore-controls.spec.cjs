@@ -109,6 +109,10 @@ function graphemeBoundaries(value) {
     await page.locator("#pageWrap").waitFor({ state: "visible" });
     await page.locator("#inspector").waitFor({ state: "visible" });
     await page.waitForFunction(() => window.__editCoreTest?.paragraphs?.().length > 0);
+    // Use a body-text page rather than the cover's unusual embedded-font title.
+    await page.evaluate(() => window.__editCoreTest.goToPage(1));
+    await page.waitForFunction(() => window.__editCoreTest.pageIndex() === 1);
+    await page.waitForFunction(() => window.__editCoreTest.paragraphs().length > 0);
 
     const controls = await page.evaluate(() => {
       const ids = ["fFamily", "fSize", "fColor", "fAlign", "fToggles", "fDir"];
