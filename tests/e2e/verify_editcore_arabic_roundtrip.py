@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify that the real EditCore Arabic text edit survives PDF export."""
+"""Verify Arabic EditCore text in both the normal and full PDF save paths."""
 import json
 import re
 from pathlib import Path
@@ -9,41 +9,55 @@ import pymupdf
 ROOT = Path(__file__).resolve().parents[2]
 ARTIFACTS = ROOT / "tests" / "e2e" / "artifacts"
 REPORT = ARTIFACTS / "editcore-arabic-roundtrip.json"
-PDF = ARTIFACTS / "editcore-arabic-roundtrip.pdf"
 
-if not REPORT.is_file() or not PDF.is_file():
-    raise SystemExit("Missing browser editor round-trip artifacts")
+if not REPORT.is_file():
+    raise SystemExit("Missing browser editor round-trip report")
 
 report = json.loads(REPORT.read_text(encoding="utf-8"))
 expected = str(report.get("committed") or "")
 if len(expected.strip()) < 4:
     raise SystemExit("The committed Arabic paragraph is unexpectedly short")
 
-with pymupdf.open(PDF) as document:
-    extracted = "\n".join(page.get_text("text") or "" for page in document)
 
 def compact(value: str) -> str:
-    # PDF text extractors may omit punctuation or reorder diacritics around
-    # Arabic glyphs. Compare the underlying letter/number stream instead of
-    # requiring identical whitespace and punctuation serialization.
     value = re.sub(r"[\u200B\u200E\u200F\u2060\uFEFF]", "", value)
-    return "".join(
-        ch for ch in value
-        if __import__("unicodedata").category(ch)[0] in {"L", "N"}
-    )
+    return "".join(value.split())
 
-needle = compact(expected)
-haystack = compact(extracted)
-if needle not in haystack:
+
+def inspect_pdf(path: Path) -> dict:
+    if not path.is_file():
+        return {"exists": False, "matched": False, "error": "file missing"}
+    try:
+        with pymupdf.open(path) as document:
+            extracted = "\n".join(page.get_text("text") or "" for page in document)
+        matched = compact(expected) in compact(extracted)
+        return {
+            "exists": True,
+            "matched": matched,
+            "pages": len(document),
+            "extracted_characters": len(extracted),
+            "sample": extracted[:500],
+        }
+    except Exception as exc:
+        return {"exists": True, "matched": False, "error": str(exc)}
+
+
+normal_path = Path(report.get("outputPdf") or ARTIFACTS / "editcore-arabic-roundtrip.pdf")
+full_path = Path(report.get("fullSavePath") or "")
+if not full_path.is_absolute() and str(full_path):
+    full_path = ROOT / full_path
+normal = inspect_pdf(normal_path)
+full = inspect_pdf(full_path) if str(full_path) else {"exists": False, "matched": False, "error": "not produced"}
+
+result = {
+    "normal_spliced_save": normal,
+    "forced_full_save": full,
+    "normal_splice_diagnostics": report.get("spliceDiagnostics"),
+}
+print(json.dumps(result, ensure_ascii=False, indent=2))
+
+if not normal.get("matched"):
     raise SystemExit(
-        "Edited Arabic paragraph was not found in the exported PDF text layer. "
-        f"Expected {expected!r}; extracted sample {extracted[:1200]!r}"
+        "Arabic paragraph missing from normal exported PDF; "
+        f"forced full-save matched={full.get('matched')}"
     )
-
-print(json.dumps({
-    "status": "passed",
-    "exported_pdf": str(PDF),
-    "arabic_edit_survived_pdf_export": True,
-    "expected_characters": len(expected),
-    "extracted_characters": len(extracted),
-}, ensure_ascii=False, indent=2))
