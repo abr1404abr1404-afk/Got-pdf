@@ -85,6 +85,7 @@ result = {
     "normal_spliced_save": normal,
     "forced_full_save": full,
     "normal_splice_diagnostics": report.get("spliceDiagnostics"),
+    "save_diagnostics_after_exports": report.get("saveDiagnosticsAfterExports"),
     "expected_text_length": len(expected),
     "source_fixture": str(source_path.name),
 }
