@@ -196,9 +196,49 @@ function graphemeBoundaries(value) {
     const backspaceBoundaries = graphemeBoundaries(beforeBackspace);
     const expectedBackspace = beforeBackspace.slice(0, backspaceBoundaries[backspaceBoundaries.length - 2]);
     await page.evaluate(length => window.__editCoreTest.setCaret(length), beforeBackspace.length);
+    const caretBeforeBackspace = await page.evaluate(() => {
+      const sel = window.getSelection();
+      const node = sel?.anchorNode;
+      return {
+        logicalCaret: window.__editCoreTest.caret(),
+        anchorOffset: sel?.anchorOffset ?? null,
+        anchorText: node?.textContent ?? null,
+        anchorNodeType: node?.nodeType ?? null,
+        editorText: document.querySelector(".editor [contenteditable='true']")?.textContent ?? null,
+      };
+    });
     await editor.press("Backspace");
-    await page.waitForFunction(expected =>
-      String(window.__editCoreTest.editing()?.text || "").replace(/[\u200B\u2060]/g, "") === expected, expectedBackspace);
+    try {
+      await page.waitForFunction(expected =>
+        String(window.__editCoreTest.editing()?.text || "").replace(/[\\u200B\\u2060]/g, "") === expected, expectedBackspace);
+    } catch (error) {
+      const diagnostic = await page.evaluate(() => {
+        const ed = document.querySelector(".editor [contenteditable='true']");
+        const sel = window.getSelection();
+        const node = sel?.anchorNode;
+        return {
+          liveText: window.__editCoreTest.editing()?.text ?? null,
+          liveTextClean: String(window.__editCoreTest.editing()?.text || "").replace(/[\\u200B\\u2060]/g, ""),
+          logicalCaret: window.__editCoreTest.caret(),
+          selection: {
+            anchorOffset: sel?.anchorOffset ?? null,
+            focusOffset: sel?.focusOffset ?? null,
+            anchorText: node?.textContent ?? null,
+            anchorNodeType: node?.nodeType ?? null,
+            anchorParent: node?.parentElement?.outerHTML?.slice(0, 1000) ?? null,
+            isCollapsed: sel?.isCollapsed ?? null,
+          },
+          editorText: ed?.textContent ?? null,
+          editorHtml: ed?.innerHTML ?? null,
+          editing: window.__editCoreTest.editing(),
+        };
+      });
+      await page.screenshot({ path: path.join(artifactDir, "editcore-backspace-failure.png"), fullPage: true });
+      throw new Error("Arabic Backspace did not remove the preceding grapheme: " +
+        JSON.stringify({ beforeBackspace, expectedBackspace, caretBeforeBackspace, diagnostic,
+          pageErrors, consoleErrors: consoleErrors.slice(-12), failedRequests: failedRequests.slice(-8) }) +
+        " Original: " + error.message);
+    }
     const afterBackspace = clean((await page.evaluate(() => window.__editCoreTest.editing())).text);
 
     // Delete at logical start must remove the first complete grapheme.
