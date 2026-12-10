@@ -29,12 +29,13 @@ def inspect_pdf(path: Path) -> dict:
         return {"exists": False, "matched": False, "error": "file missing"}
     try:
         with pymupdf.open(path) as document:
-            extracted = "\n".join(page.get_text("text") or "" for page in document)
+            page_count = len(document)
+            extracted = "\\n".join(page.get_text("text") or "" for page in document)
         matched = compact(expected) in compact(extracted)
         return {
             "exists": True,
             "matched": matched,
-            "pages": len(document),
+            "pages": page_count,
             "extracted_characters": len(extracted),
             "sample": extracted[:500],
         }
