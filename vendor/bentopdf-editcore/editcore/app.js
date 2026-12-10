@@ -5132,6 +5132,16 @@ function lockedSelRange(ed) {
   return { start: Math.min(a, b), end: Math.max(a, b), locked: true };
 }
 
+function lockedDomOffset(text, logicalOffset) {
+  let logical = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\u200B' || text[i] === '\u2060') continue;
+    if (logical >= logicalOffset) return i;
+    logical++;
+  }
+  return text.length;
+}
+
 function lockedLocate(ed, target) {
   let off = 0,
     hit = null;
@@ -5141,7 +5151,7 @@ function lockedLocate(ed, target) {
       const t = node.textContent;
       const len = t.length - (t.match(/[\u200B\u2060]/g) || []).length;
       if (target <= off + len) {
-        hit = { node, local: Math.max(0, target - off) };
+        hit = { node, local: lockedDomOffset(t, Math.max(0, target - off)) };
         return;
       }
       off += len;
