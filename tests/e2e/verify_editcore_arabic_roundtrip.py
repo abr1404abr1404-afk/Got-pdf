@@ -81,6 +81,7 @@ def inspect_pdf(path: Path, page_index: int, original_text: str, expected_text: 
 
 normal_path = Path(report.get("outputPdf") or ARTIFACTS / "editcore-arabic-roundtrip.pdf")
 raw_path = Path(report.get("rawSavePath") or "")
+baseline_path = Path(report.get("baselineSavePath") or "")
 if not raw_path.is_absolute() and str(raw_path):
     raw_path = ROOT / raw_path
 full_path = Path(report.get("fullSavePath") or "")
@@ -95,12 +96,14 @@ original = str(report.get("before") or "")
 source = inspect_pdf(source_path, target_page_index, "")
 normal = inspect_pdf(normal_path, target_page_index, original)
 raw = inspect_pdf(raw_path, target_page_index, original, expected_text="") if str(raw_path) else {"exists": False, "error": "not produced"}
+baseline = inspect_pdf(baseline_path, target_page_index, "", expected_text="") if str(baseline_path) else {"exists": False, "error": "not produced"}
 full = inspect_pdf(full_path, target_page_index, original) if str(full_path) else {"exists": False, "matched": False, "error": "not produced"}
 incremental = inspect_pdf(incremental_path, target_page_index, original) if str(incremental_path) else {"exists": False, "matched": False, "error": "not produced"}
 
 result = {
     "source_pdf": source,
     "normal_spliced_save": normal,
+    "untouched_baseline_save": baseline,
     "no_regeneration_save": raw,
     "forced_full_save": full,
     "forced_incremental_save": incremental,
@@ -112,6 +115,9 @@ result = {
     "source_fixture": str(source_path.name),
 }
 print(json.dumps(result, ensure_ascii=False, indent=2))
+
+if (not baseline.get("exists") or baseline.get("missing_xrefs_sample") or baseline.get("page_errors") or baseline.get("repaired")):
+    raise SystemExit("Untouched baseline PDF save failed structure validation: " + json.dumps(baseline, ensure_ascii=False))
 
 if (not raw.get("exists") or raw.get("missing_xrefs_sample") or raw.get("page_errors") or raw.get("repaired")):
     raise SystemExit("Arabic EditCore no-regeneration save failed PDF structure validation: " + json.dumps(raw, ensure_ascii=False))
