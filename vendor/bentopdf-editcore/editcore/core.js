@@ -1958,7 +1958,7 @@ export class PdfEngine {
   }
 
   save(opts) {
-    this.renderParagraphLiveEnd();
+    if (!opts?.noLiveEnd) this.renderParagraphLiveEnd();
     if (this._pageDirty && !opts?.noRegen) this.generateContent();
     const M = this.M;
     const sizePtr = M._malloc(4);
