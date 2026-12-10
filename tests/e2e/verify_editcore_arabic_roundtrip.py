@@ -53,7 +53,7 @@ def inspect_pdf(path: Path, page_index: int, original_text: str, expected_text: 
                     # references. Only inspect objects that are in use.
                     if document.xref_is_free(xref):
                         continue
-                    if not document.xref_object(xref):
+                    if not document.xref_object(xref, compressed=True):
                         missing_xrefs.append(xref)
                 except Exception:
                     missing_xrefs.append(xref)
