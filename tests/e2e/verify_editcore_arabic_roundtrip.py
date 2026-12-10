@@ -49,7 +49,11 @@ def strip_pdf_strings(source: str) -> str:
                 i += 1
             out.append(" ")
             continue
-        if char == "<" and not source.startswith("<<", i):
+        if source.startswith("<<", i):
+            out.append("<<")
+            i += 2
+            continue
+        if char == "<":
             close = source.find(">", i + 1)
             i = len(source) if close < 0 else close + 1
             out.append(" ")
