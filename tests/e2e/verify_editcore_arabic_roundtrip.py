@@ -49,6 +49,10 @@ def inspect_pdf(path: Path, page_index: int, original_text: str, expected_text: 
             # structural validator for arbitrary untrusted PDFs.
             for xref in range(1, min(xref_length, 2048)):
                 try:
+                    # Free entries are valid PDF xref slots, not dangling
+                    # references. Only inspect objects that are in use.
+                    if document.xref_is_free(xref):
+                        continue
                     if not document.xref_object(xref, compressed=True):
                         missing_xrefs.append(xref)
                 except Exception:
