@@ -5133,7 +5133,6 @@ function lockedPointOffset(ed, container, contOffset) {
       return;
     }
     node.childNodes.forEach(walk);
-    if (node.classList?.contains('eline') && node.dataset.nl === '1') off += 1;
   };
   walk(ed);
   return found;
@@ -5207,19 +5206,6 @@ function lockedLocate(ed, target) {
     }
     node.childNodes.forEach(walk);
     if (hit) return;
-    if (node.classList?.contains('eline') && node.dataset.nl === '1') {
-      off += 1;
-      if (target <= off) {
-        const nxt = node.nextSibling;
-        const t = nxt && (nxt.firstChild?.firstChild || nxt.firstChild || nxt);
-        if (t)
-          hit =
-            t.nodeType === Node.TEXT_NODE
-              ? { node: t, local: 0 }
-              : { node: nxt, local: 0 };
-        else hit = { node, local: node.childNodes.length };
-      }
-    }
   };
   walk(ed);
   if (hit && hit.node.parentElement?.dataset?.atomic === '1') {
