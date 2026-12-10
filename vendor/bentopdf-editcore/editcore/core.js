@@ -1958,7 +1958,9 @@ export class PdfEngine {
     const sizePtr = M._malloc(4);
     const hasT3 = this._t3seg && Object.keys(this._t3seg).length > 0;
     const incremental =
-      !this._encrypted && ((opts && opts.incremental) || hasT3);
+      !this._encrypted &&
+      !opts?.forceFull &&
+      ((opts && opts.incremental) || hasT3);
     const outPtr = M._ec_save_document(this.doc, incremental ? 1 : 2, sizePtr);
     const size = M.HEAPU32[sizePtr >> 2];
     M._free(sizePtr);
