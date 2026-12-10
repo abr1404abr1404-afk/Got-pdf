@@ -29,15 +29,43 @@ def inspect_pdf(path: Path) -> dict:
         return {"exists": False, "matched": False, "error": "file missing"}
     try:
         with pymupdf.open(path) as document:
-            page_count = len(document)
-            extracted = "\n".join(page.get_text("text") or "" for page in document)
+            page_count = document.page_count
+            repaired = bool(document.is_repaired)
+            extracted_pages = []
+            page_errors = []
+            # Read each page while the owning document is definitely open.
+            # Avoid retaining lazy page iterators/proxies beyond this scope.
+            for index in range(page_count):
+                try:
+                    page = document.load_page(index)
+                    extracted_pages.append(page.get_text("text") or "")
+                except Exception as exc:
+                    page_errors.append({"page": index + 1, "error": str(exc)})
+                    extracted_pages.append("")
+            extracted = "\n".join(extracted_pages)
+            xref_length = document.xref_length()
+            missing_xrefs = []
+            # Check only a bounded prefix; this is diagnostic, not a full
+            # structural validator for arbitrary untrusted PDFs.
+            for xref in range(1, min(xref_length, 2048)):
+                try:
+                    if not document.xref_object(xref, compressed=True):
+                        missing_xrefs.append(xref)
+                except Exception:
+                    missing_xrefs.append(xref)
         matched = compact(expected) in compact(extracted)
         return {
             "exists": True,
             "matched": matched,
             "pages": page_count,
+            "repaired": repaired,
+            "xref_length": xref_length,
+            "missing_xrefs_sample": missing_xrefs[:30],
+            "page_errors": page_errors[:20],
             "extracted_characters": len(extracted),
-            "sample": extracted[:500],
+            "expected_characters": len(expected),
+            "expected_sample": expected[:180],
+            "extracted_sample": extracted[:500],
         }
     except Exception as exc:
         return {"exists": True, "matched": False, "error": str(exc)}
@@ -54,6 +82,7 @@ result = {
     "normal_spliced_save": normal,
     "forced_full_save": full,
     "normal_splice_diagnostics": report.get("spliceDiagnostics"),
+    "expected_text_length": len(expected),
 }
 print(json.dumps(result, ensure_ascii=False, indent=2))
 
