@@ -153,7 +153,7 @@ function graphemeBoundaries(value) {
     const candidates = await page.evaluate(() =>
       window.__editCoreTest.paragraphs().filter(p =>
         p.editable && p.rtl && /[\u0600-\u06FF]/.test(p.text) &&
-        !/[A-Za-z]/.test(p.text) && p.text.replace(/[\u200B\u2060\s]/g, "").length >= 8
+        !/[A-Za-z]/.test(p.text) && p.text.replace(/[\u200B\u2060\s]/g, "").length >= 30
       )
     );
     let chosen = null;
