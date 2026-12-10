@@ -24,6 +24,72 @@ def compact(value: str) -> str:
     return "".join(value.split())
 
 
+def strip_pdf_strings(source: str) -> str:
+    """Remove PDF literal/hex strings and comments before scanning indirect refs."""
+    out = []
+    i = 0
+    while i < len(source):
+        char = source[i]
+        if char == "%":
+            newline = source.find("\n", i)
+            i = len(source) if newline < 0 else newline + 1
+            out.append(" ")
+            continue
+        if char == "(":
+            depth = 1
+            i += 1
+            while i < len(source) and depth:
+                if source[i] == "\\":
+                    i += 2
+                    continue
+                if source[i] == "(":
+                    depth += 1
+                elif source[i] == ")":
+                    depth -= 1
+                i += 1
+            out.append(" ")
+            continue
+        if char == "<" and not source.startswith("<<", i):
+            close = source.find(">", i + 1)
+            i = len(source) if close < 0 else close + 1
+            out.append(" ")
+            continue
+        out.append(char)
+        i += 1
+    return "".join(out)
+
+
+PDF_REF = re.compile(r"(?<![\d.])(\d+)\s+(\d+)\s+R\b")
+
+
+def reachable_missing_xrefs(document) -> list[int]:
+    """Check objects reachable from the trailer, not free xref-table slots."""
+    trailer = document.pdf_trailer()
+    pending = [int(match.group(1)) for match in PDF_REF.finditer(strip_pdf_strings(trailer))]
+    if not pending:
+        raise ValueError("PDF trailer contains no indirect root reference")
+    visited = set()
+    missing = []
+    while pending:
+        xref = pending.pop()
+        if xref <= 0 or xref in visited:
+            continue
+        visited.add(xref)
+        try:
+            obj = document.xref_object(xref, compressed=True)
+            if not obj:
+                missing.append(xref)
+                continue
+        except Exception:
+            missing.append(xref)
+            continue
+        for match in PDF_REF.finditer(strip_pdf_strings(obj)):
+            child = int(match.group(1))
+            if child > 0 and child not in visited:
+                pending.append(child)
+    return sorted(set(missing))
+
+
 def inspect_pdf(path: Path, page_index: int, original_text: str, expected_text: str | None = None) -> dict:
     if not path.is_file():
         return {"exists": False, "matched": False, "error": "file missing"}
@@ -33,8 +99,6 @@ def inspect_pdf(path: Path, page_index: int, original_text: str, expected_text: 
             repaired = bool(document.is_repaired)
             extracted_pages = []
             page_errors = []
-            # Read each page while the owning document is definitely open.
-            # Avoid retaining lazy page iterators/proxies beyond this scope.
             for index in range(page_count):
                 try:
                     page = document.load_page(index)
@@ -44,19 +108,7 @@ def inspect_pdf(path: Path, page_index: int, original_text: str, expected_text: 
                     extracted_pages.append("")
             extracted = "\n".join(extracted_pages)
             xref_length = document.xref_length()
-            missing_xrefs = []
-            # Check only a bounded prefix; this is diagnostic, not a full
-            # structural validator for arbitrary untrusted PDFs.
-            for xref in range(1, min(xref_length, 2048)):
-                try:
-                    # Free entries are valid PDF xref slots, not dangling
-                    # references. Only inspect objects that are in use.
-                    if document.xref_is_free(xref):
-                        continue
-                    if not document.xref_object(xref, compressed=True):
-                        missing_xrefs.append(xref)
-                except Exception:
-                    missing_xrefs.append(xref)
+            missing_xrefs = reachable_missing_xrefs(document)
         valid_page = 0 <= page_index < len(extracted_pages)
         target_text = extracted_pages[page_index] if valid_page else ""
         target_compact = compact(target_text)
@@ -72,7 +124,8 @@ def inspect_pdf(path: Path, page_index: int, original_text: str, expected_text: 
             "pages": page_count,
             "repaired": repaired,
             "xref_length": xref_length,
-            "missing_xrefs_sample": missing_xrefs[:30],
+            "missing_reachable_xrefs_sample": missing_xrefs[:30],
+            "missing_reachable_xref_count": len(missing_xrefs),
             "page_errors": page_errors[:20],
             "extracted_characters": len(extracted),
             "expected_characters": len(text_to_match),
@@ -81,7 +134,6 @@ def inspect_pdf(path: Path, page_index: int, original_text: str, expected_text: 
         }
     except Exception as exc:
         return {"exists": True, "matched": False, "error": str(exc)}
-
 
 normal_path = Path(report.get("outputPdf") or ARTIFACTS / "editcore-arabic-roundtrip.pdf")
 raw_path = Path(report.get("rawSavePath") or "")
