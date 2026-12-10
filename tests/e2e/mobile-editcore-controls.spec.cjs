@@ -232,6 +232,7 @@ function graphemeBoundaries(value) {
           editorHtml: ed?.innerHTML ?? null,
           editing: window.__editCoreTest.editing(),
           lastDelete: window.__editCoreLastDelete || null,
+          deletionProbePresent: !!window.__editCoreLastDelete,
         };
       });
       await page.screenshot({ path: path.join(artifactDir, "editcore-backspace-failure.png"), fullPage: true });
