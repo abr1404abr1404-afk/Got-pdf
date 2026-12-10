@@ -230,6 +230,10 @@ const engineReady = new Promise((resolve) => {
       commit: () => endEdit(true),
       cancel: () => endEdit(false),
       save: () => saveFile(),
+      saveRawNoRegenForTest: () => {
+        const bytes = P().save({ noRegen: true, forceFull: true });
+        return bytes ? Array.from(bytes) : null;
+      },
       skipFontDealiasForTest: () => {
         P()._skipFontDealiasForTest = true;
       },
@@ -269,6 +273,7 @@ const engineReady = new Promise((resolve) => {
         spliceOk: P()._spliceOk ?? null,
         splicePlanCount: P()._splicePlans?.length || 0,
         editedPages: [...(P()._editedPages || [])],
+        regenHostilePages: [...(P()._regenHostile || [])],
         normalizedPages: [...(P()._normalized || [])],
         reencodedPages: [...(P()._reencoded || [])],
         usesPattern: !!P()._usesPattern,
