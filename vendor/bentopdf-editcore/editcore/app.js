@@ -231,7 +231,7 @@ const engineReady = new Promise((resolve) => {
       cancel: () => endEdit(false),
       save: () => saveFile(),
       saveRawNoRegenForTest: () => {
-        const bytes = P().save({ noRegen: true, forceFull: true });
+        const bytes = P().save({ noRegen: true, noLiveEnd: true, forceFull: true });
         return bytes ? Array.from(bytes) : null;
       },
       skipFontDealiasForTest: () => {
