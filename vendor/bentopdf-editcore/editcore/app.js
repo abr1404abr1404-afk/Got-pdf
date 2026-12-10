@@ -242,6 +242,18 @@ const engineReady = new Promise((resolve) => {
           operations: (plan?.ops || []).map((op) => op.type || op.kind || Object.keys(op)[0]),
         })),
       }),
+      saveDiagnostics: () => ({
+        pageIndex: P().pageIndex,
+        pageDirty: !!P()._pageDirty,
+        spliceOk: P()._spliceOk ?? null,
+        splicePlanCount: P()._splicePlans?.length || 0,
+        editedPages: [...(P()._editedPages || [])],
+        normalizedPages: [...(P()._normalized || [])],
+        reencodedPages: [...(P()._reencoded || [])],
+        usesPattern: !!P()._usesPattern,
+        hasType3Segments: !!(P()._t3seg && Object.keys(P()._t3seg).length),
+        documentOpen: !!P().doc,
+      }),
       textFor: (id) =>
         state.paragraphs.find((p) => p.id === id)?.runs.map((r) => r.text).join('') ?? null,
     };
