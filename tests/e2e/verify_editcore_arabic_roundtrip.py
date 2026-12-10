@@ -30,7 +30,7 @@ def inspect_pdf(path: Path) -> dict:
     try:
         with pymupdf.open(path) as document:
             page_count = len(document)
-            extracted = "\\n".join(page.get_text("text") or "" for page in document)
+            extracted = "\n".join(page.get_text("text") or "" for page in document)
         matched = compact(expected) in compact(extracted)
         return {
             "exists": True,
