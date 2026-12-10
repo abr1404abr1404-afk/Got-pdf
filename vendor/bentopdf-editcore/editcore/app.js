@@ -233,6 +233,9 @@ const engineReady = new Promise((resolve) => {
       skipFontDealiasForTest: () => {
         P()._skipFontDealiasForTest = true;
       },
+      skipPaintNormalizeForTest: () => {
+        P()._skipPaintNormalizeForTest = true;
+      },
       saveFull: () => {
         P()._spliceOk = false;
         return saveFile({ forceFull: true });
