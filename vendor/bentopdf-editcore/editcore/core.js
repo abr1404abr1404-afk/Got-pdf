@@ -1895,7 +1895,10 @@ export class PdfEngine {
   }
 
   generateContent() {
-    if (!this._pageDirty) return true;
+    if (!this._pageDirty) {
+      this._lastGenerateContent = { pageIndex: this.pageIndex, generated: false, ok: true, reason: 'clean' };
+      return true;
+    }
     if (this._t3seg && this._t3seg[this.pageIndex]) {
       const st = this._t3readState();
       if (st) {
@@ -1908,6 +1911,7 @@ export class PdfEngine {
     if (this.session) this.M._ec_dealias_page_fonts(this.session, this.page);
     this.M._ec_normalize_page_paint(this.page);
     const ok = this.M._FPDFPage_GenerateContent(this.page) !== 0;
+    this._lastGenerateContent = { pageIndex: this.pageIndex, generated: true, ok };
     if (ok) this._spliceOk = false;
     if (ok && this._usesPattern) this._pageStale = true;
     if (ok) {
