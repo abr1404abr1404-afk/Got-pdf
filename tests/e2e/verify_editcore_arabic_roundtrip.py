@@ -176,17 +176,17 @@ result = {
 }
 print(json.dumps(result, ensure_ascii=False, indent=2))
 
-if (not baseline.get("exists") or baseline.get("missing_xrefs_sample") or baseline.get("page_errors") or baseline.get("repaired")):
+if (not baseline.get("exists") or baseline.get("missing_reachable_xrefs_sample") or baseline.get("page_errors") or baseline.get("repaired")):
     raise SystemExit("Untouched baseline PDF save failed structure validation: " + json.dumps(baseline, ensure_ascii=False))
 
-if (not raw.get("exists") or raw.get("missing_xrefs_sample") or raw.get("page_errors") or raw.get("repaired")):
+if (not raw.get("exists") or raw.get("missing_reachable_xrefs_sample") or raw.get("page_errors") or raw.get("repaired")):
     raise SystemExit("Arabic EditCore no-regeneration save failed PDF structure validation: " + json.dumps(raw, ensure_ascii=False))
 
 for label, result in (("normal", normal), ("full", full), ("incremental", incremental)):
     if (
         not result.get("matched")
         or result.get("original_text_still_present_on_target_page")
-        or result.get("missing_xrefs_sample")
+        or result.get("missing_reachable_xrefs_sample")
         or result.get("page_errors")
         or result.get("repaired")
     ):
