@@ -278,6 +278,12 @@ function graphemeBoundaries(value) {
       page.evaluate(() => window.__editCoreTest.saveFull()),
     ]);
     await fullDownload.saveAs(fullSavePath);
+    const incrementalSavePath = outputPdf.replace(/\.pdf$/i, "-incremental-save.pdf");
+    const [incrementalDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.evaluate(() => window.__editCoreTest.saveIncremental()),
+    ]);
+    await incrementalDownload.saveAs(incrementalSavePath);
     const saveDiagnosticsAfterExports = await page.evaluate(() => window.__editCoreTest.saveDiagnostics());
     fs.writeFileSync(reportPath, JSON.stringify({
       source: path.basename(fixture),
@@ -288,6 +294,7 @@ function graphemeBoundaries(value) {
       committed,
       outputPdf,
       fullSavePath,
+      incrementalSavePath,
       spliceDiagnostics,
       saveDiagnosticsAfterExports,
       controls,
