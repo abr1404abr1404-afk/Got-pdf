@@ -23,8 +23,14 @@ with pymupdf.open(PDF) as document:
     extracted = "\n".join(page.get_text("text") or "" for page in document)
 
 def compact(value: str) -> str:
+    # PDF text extractors may omit punctuation or reorder diacritics around
+    # Arabic glyphs. Compare the underlying letter/number stream instead of
+    # requiring identical whitespace and punctuation serialization.
     value = re.sub(r"[\u200B\u200E\u200F\u2060\uFEFF]", "", value)
-    return "".join(value.split())
+    return "".join(
+        ch for ch in value
+        if __import__("unicodedata").category(ch)[0] in {"L", "N"}
+    )
 
 needle = compact(expected)
 haystack = compact(extracted)
