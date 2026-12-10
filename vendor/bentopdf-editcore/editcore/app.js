@@ -3942,6 +3942,46 @@ function openEditor(spec, caret) {
       // are removed as one grapheme in both directions.
       if (!state.editing.composing) {
         const current = lockedSelRange(state.editing.editable);
+        // If the caret is inside a single text node, build the deletion range
+        // from the browser's actual DOM point. This avoids converting an RTL
+        // logical offset back into a DOM offset at a bidi line boundary.
+        if (!current) {
+          const sel = window.getSelection();
+          const point = sel?.rangeCount ? sel.getRangeAt(0) : null;
+          const node = point?.startContainer;
+          if (point?.collapsed && node?.nodeType === Node.TEXT_NODE) {
+            const raw = node.textContent || '';
+            const offset = point.startOffset;
+            const parts = typeof Intl.Segmenter === 'function'
+              ? Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(raw))
+              : Array.from(raw).map((segment, index, all) => {
+                  const start = all.slice(0, index).join('').length;
+                  return { segment, index: start };
+                });
+            const hiddenOnly = (value) => /^[\\u200B\\u2060]+$/.test(value);
+            const adjacent = dir < 0
+              ? [...parts].reverse().find(part =>
+                  part.index + part.segment.length <= offset && !hiddenOnly(part.segment))
+              : parts.find(part => part.index >= offset && !hiddenOnly(part.segment));
+            if (adjacent) {
+              const start = dir < 0 ? adjacent.index : offset;
+              const end = dir > 0 ? adjacent.index + adjacent.segment.length : offset;
+              if (start < end) {
+                e.preventDefault();
+                unpristine();
+                const range = document.createRange();
+                range.setStart(node, start);
+                range.setEnd(node, end);
+                range.deleteContents();
+                range.collapse(true);
+                sel.removeAllRanges();
+                sel.addRange(range);
+                schedulePreview();
+                return;
+              }
+            }
+          }
+        }
         const caret = current ? current.end : lockedCaretGet(state.editing.editable);
         if (caret >= 0) {
           const from = current
