@@ -382,17 +382,19 @@ if len(normalize(scanned_text)) < 10:
 
 native_docx_render = render_docx_metrics(native_docx, source[0])
 
-# Full-document experiment: opt in to the native editable layout only when every
-# page is searchable, single-column, and free of detected tables/illustrations.
-# Keep this diagnostic separate from the default production setting until the
-# complete real PDF passes page-count and text-coverage gates.
-full_source_bytes = source.tobytes()
-full_reference = "\n".join(page.get_text("text") or "" for page in source)
+# Bounded multi-page experiment: the API accepts at most 20 pages per request.
+# Exercise the largest supported batch and report its scope instead of sending
+# the 32-page source as one invalid request.
+full_page_limit = 20
+full_source = pymupdf.open()
+full_source.insert_pdf(source, from_page=0, to_page=min(source.page_count, full_page_limit) - 1)
+full_source_bytes = full_source.tobytes()
+full_reference = "\\n".join(page.get_text("text") or "" for page in full_source)
 full_page_gate_diagnostics = []
 full_hybrid_diagnostics = []
 native_scale = main.OCR_DPI / 72.0
-for page_index in range(source.page_count):
-    page = source.load_page(page_index)
+for page_index in range(full_source.page_count):
+    page = full_source.load_page(page_index)
     page_result = main._native_pdf_page_result(page, native_scale)
     rejection_reasons = (
         ["native_text_unavailable"]
@@ -458,7 +460,7 @@ with patch.dict(os.environ, {"PDF_DOCX_HYBRID_NATIVE_PAGES": "true", "PDF_DOCX_N
     with TestClient(main.app) as client:
         full_response = client.post(
             "/api/convert/pdf-to-docx",
-            files={"file": ("real-dubai-law-full.pdf", full_source_bytes, "application/pdf")},
+            files={"file": ("real-dubai-law-first-20-pages.pdf", full_source_bytes, "application/pdf")},
         )
 if full_response.status_code != 200:
     raise SystemExit(
@@ -469,7 +471,7 @@ if not full_docx.startswith(b"PK"):
     raise SystemExit("Full-document conversion did not produce a DOCX package.")
 full_text, full_paragraphs, full_images = read_docx(full_docx)
 full_quality = analyze_pdf_docx_quality(full_source_bytes, full_docx)
-full_render = render_docx_metrics(full_docx, source[0])
+full_render = render_docx_metrics(full_docx, full_source[0])
 full_structure = docx_structure_metrics(full_docx, full_reference)
 (OUT / "real-dubai-law-full-document-candidate.docx").write_bytes(full_docx)
 full_document_report = {
@@ -479,7 +481,7 @@ full_document_report = {
     "status": "passed" if (
         full_quality.get("text_coverage_percent", 0) >= 95
         and full_quality.get("text_precision_percent", 0) >= 95
-        and full_render.get("page_count") == source.page_count
+        and full_render.get("page_count") == full_source.page_count
         and sum(1 for item in full_hybrid_diagnostics if item["hybrid_page_accepted"]) == source.page_count
         and not any(not item["hybrid_page_accepted"] for item in full_hybrid_diagnostics)
         # The authentic source pages 12 and 13 are ordinary Arabic prose,
@@ -498,7 +500,9 @@ full_document_report = {
     "requested_experiment": "native-hybrid-pages",
     "hybrid_native_pages_enabled": True,
     "engine": full_response.headers.get("X-Conversion-Engine", "unknown"),
-    "source_page_count": source.page_count,
+    "source_total_page_count": source.page_count,
+    "validated_source_page_count": full_source.page_count,
+    "validation_scope": "first " + str(full_source.page_count) + " pages (API maximum: " + str(full_page_limit) + ")",
     "native_simple_page_gate": {
         "eligible_page_count": sum(1 for item in full_page_gate_diagnostics if item["eligible"]),
         "rejected_page_count": sum(1 for item in full_page_gate_diagnostics if not item["eligible"]),
@@ -516,7 +520,7 @@ full_document_report = {
         1 for item in full_hybrid_diagnostics if item["hybrid_page_accepted"]
     ),
     "output_page_count": full_render.get("page_count"),
-    "page_count_match": full_render.get("page_count") == source.page_count,
+    "page_count_match": full_render.get("page_count") == full_source.page_count,
     "editable_chars": len(full_text),
     "paragraphs": full_paragraphs,
     "images": full_images,
