@@ -246,8 +246,17 @@ const engineReady = new Promise((resolve) => {
           operations: (plan?.ops || []).map((op) => op.type || op.kind || Object.keys(op)[0]),
         })),
       }),
+      pageTextSnapshot: () => {
+        const eng = P();
+        const ptr = eng.M._ec_test_pagetext(eng.session, eng.page);
+        if (!ptr) return null;
+        const raw = eng.M.UTF8ToString(ptr);
+        eng.M._ec_string_free(ptr);
+        return { length: raw.length, sample: raw.slice(0, 6000) };
+      },
       saveDiagnostics: () => ({
         pageIndex: P().pageIndex,
+        lastGenerateContent: P()._lastGenerateContent || null,
         pageDirty: !!P()._pageDirty,
         spliceOk: P()._spliceOk ?? null,
         splicePlanCount: P()._splicePlans?.length || 0,
