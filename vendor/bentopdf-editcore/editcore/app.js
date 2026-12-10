@@ -232,6 +232,10 @@ const engineReady = new Promise((resolve) => {
         P()._spliceOk = false;
         return saveFile({ forceFull: true });
       },
+      saveIncremental: () => {
+        P()._spliceOk = false;
+        return saveFile({ forceIncremental: true });
+      },
       spliceDiagnostics: () => ({
         pageIndex: P().pageIndex,
         spliceOk: P()._spliceOk,
@@ -9510,7 +9514,7 @@ async function openFile(file, sourceUrl = null, knownBytes) {
 
 async function saveFile(options = {}) {
   endEdit(true);
-  const incremental = !options.forceFull && (state.docInfo?.signatures || 0) > 0;
+  const incremental = !!options.forceIncremental || (!options.forceFull && (state.docInfo?.signatures || 0) > 0);
   let bytes = await P().saveSpliced(
     options.forceFull ? { forceFull: true } : incremental ? { incremental: true } : undefined
   );
