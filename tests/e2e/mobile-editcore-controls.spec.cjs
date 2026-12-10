@@ -210,7 +210,7 @@ function graphemeBoundaries(value) {
     await editor.press("Backspace");
     try {
       await page.waitForFunction(expected =>
-        String(window.__editCoreTest.editing()?.text || "").replace(/[\\u200B\\u2060]/g, "") === expected, expectedBackspace);
+        String(window.__editCoreTest.editing()?.text || "").replace(/[\u200B\u2060]/g, "") === expected, expectedBackspace);
     } catch (error) {
       const diagnostic = await page.evaluate(() => {
         const ed = document.querySelector(".editor [contenteditable='true']");
@@ -218,7 +218,7 @@ function graphemeBoundaries(value) {
         const node = sel?.anchorNode;
         return {
           liveText: window.__editCoreTest.editing()?.text ?? null,
-          liveTextClean: String(window.__editCoreTest.editing()?.text || "").replace(/[\\u200B\\u2060]/g, ""),
+          liveTextClean: String(window.__editCoreTest.editing()?.text || "").replace(/[\u200B\u2060]/g, ""),
           logicalCaret: window.__editCoreTest.caret(),
           selection: {
             anchorOffset: sel?.anchorOffset ?? null,
