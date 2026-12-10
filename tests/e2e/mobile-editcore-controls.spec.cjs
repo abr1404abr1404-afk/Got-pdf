@@ -119,7 +119,7 @@ function graphemeBoundaries(value) {
     const baselineBytes = await page.evaluate(() => window.__editCoreTest.saveRawNoRegenForTest());
     if (!baselineBytes?.length) throw new Error("Untouched baseline save returned no PDF bytes");
     fs.mkdirSync(artifactDir, { recursive: true });
-    const baselineSavePath = outputPdf.replace(/\\.pdf$/i, "-untouched-baseline.pdf");
+    const baselineSavePath = outputPdf.replace(/\.pdf$/i, "-untouched-baseline.pdf");
     fs.writeFileSync(baselineSavePath, Buffer.from(baselineBytes));
 
     const controls = await page.evaluate(() => {
