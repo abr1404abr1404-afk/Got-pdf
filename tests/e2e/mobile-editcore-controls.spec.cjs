@@ -274,6 +274,8 @@ function graphemeBoundaries(value) {
     const spliceDiagnostics = await page.evaluate(() => window.__editCoreTest.spliceDiagnostics());
     // Keep production font-dealiasing enabled for the baseline export test.
     // Each export below starts from the same in-memory document state.
+    // Isolate paint normalization while keeping normal font dealiasing active.
+    await page.evaluate(() => window.__editCoreTest.skipPaintNormalizeForTest());
     const [download] = await Promise.all([
       page.waitForEvent("download"),
       page.evaluate(() => window.__editCoreTest.save()),
