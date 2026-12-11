@@ -17,9 +17,9 @@ class PdfFontEncodingInspectorTests(unittest.TestCase):
 
     def test_cmap_summary_counts_declared_blocks_not_mapping_entries(self):
         cmap = (
-            b"2 begincodespacerange\\n<00> <ff>\\n<0000> <ffff>\\n"
-            b"1 beginbfchar\\n<01> <0627>\\n"
-            b"1 beginbfrange\\n<10> <12> <0644>\\n"
+            b"2 begincodespacerange\n<00> <ff>\n<0000> <ffff>\n"
+            b"1 beginbfchar\n<01> <0627>\n"
+            b"1 beginbfrange\n<10> <12> <0644>\n"
         )
         result = _cmap_summary(cmap)
         self.assertEqual(result["codespace_range_block_count"], 2)
@@ -54,7 +54,7 @@ class PdfFontEncodingInspectorTests(unittest.TestCase):
 
     def test_rejects_malformed_pdf_with_header(self):
         with self.assertRaisesRegex(ValueError, "valid PDF"):
-            inspect_pdf_font_encodings(b"%PDF-1.7\\nthis is not a valid PDF structure")
+            inspect_pdf_font_encodings(b"%PDF-1.7\nthis is not a valid PDF structure")
 
     def test_enforces_configured_page_limit(self):
         doc = pymupdf.open()
