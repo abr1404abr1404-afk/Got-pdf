@@ -1,5 +1,7 @@
 """Tests for read-only PDF font encoding diagnostics."""
+import glob
 import unittest
+from pathlib import Path
 
 import pymupdf
 
@@ -33,6 +35,35 @@ class PdfFontEncodingInspectorTests(unittest.TestCase):
         self.assertEqual(result["bfrange_block_count"], 1)
         self.assertEqual(result["bfrange_entry_count"], 1)
         self.assertFalse(result["sample_truncated"])
+
+    def test_inspects_embedded_type0_cid_font_metadata(self):
+        candidates = (
+            glob.glob("/usr/share/fonts/**/*NotoNaskhArabic-Regular.ttf", recursive=True)
+            + glob.glob("/usr/share/fonts/**/*DejaVuSans.ttf", recursive=True)
+        )
+        if not candidates:
+            self.skipTest("No Arabic-capable test font is installed.")
+        doc = pymupdf.open()
+        page = doc.new_page()
+        page.insert_text(
+            (72, 72),
+            "مرحبا بالعالم",
+            fontname="ArabicFixture",
+            fontfile=str(Path(candidates[0])),
+        )
+        data = doc.tobytes()
+        doc.close()
+
+        result = inspect_pdf_font_encodings(data)
+        self.assertGreaterEqual(result["font_count"], 1)
+        font = next(item for item in result["fonts"] if item["font_subtype"] == "/Type0")
+        self.assertTrue(font["descendant_font_details"])
+        descendant = font["descendant_font_details"][0]
+        self.assertTrue(descendant["subtype"])
+        self.assertTrue(descendant["cid_system_info"])
+        self.assertTrue(font["font_descriptor_xref"])
+        self.assertTrue(font["embedded_font_streams"])
+        self.assertFalse(result["arabic_editing_ready"])
 
     def test_reports_fonts_without_claiming_arabic_edit_readiness(self):
         result = inspect_pdf_font_encodings(self._pdf())
