@@ -67,7 +67,7 @@ ENGINE_CANDIDATES: dict[str, dict[str, Any]] = {
         "native_text_edit": "not_documented_in_public_api_review",
         "arabic_rtl": "not_established",
         "deployment": "browser_wasm_or_node",
-        "license": "agpl_v3_or_commercial",
+        "license": "agpl_v3_only_for_free_use",
         "evidence": "https://github.com/ArtifexSoftware/mupdf.js",
         "notes": "Useful for rendering, extraction, annotations, redaction, page operations, and saving; do not classify as an in-place text editor.",
     },
