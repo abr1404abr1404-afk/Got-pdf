@@ -26,9 +26,12 @@ class PdfFontEncodingInspectorTests(unittest.TestCase):
             b"1 beginbfrange\n<10> <12> <0644>\n"
         )
         result = _cmap_summary(cmap)
-        self.assertEqual(result["codespace_range_block_count"], 2)
+        self.assertEqual(result["codespace_range_block_count"], 1)
+        self.assertEqual(result["codespace_range_entry_count"], 2)
         self.assertEqual(result["bfchar_block_count"], 1)
+        self.assertEqual(result["bfchar_entry_count"], 1)
         self.assertEqual(result["bfrange_block_count"], 1)
+        self.assertEqual(result["bfrange_entry_count"], 1)
         self.assertFalse(result["sample_truncated"])
 
     def test_reports_fonts_without_claiming_arabic_edit_readiness(self):
