@@ -28,6 +28,13 @@ Important limits found in source and tests:
 4. The latest recorded browser export workflow (run 48654200039) failed the Arabic EditCore round-trip gate. Diagnostics reported `spliceOk: false`, an empty splice-plan list, and a reachable missing xref in baseline/full-save validation. Do not treat editor UI interaction as proof of a correct saved PDF.
 5. Existing engines must remain available. New adapters are additive and must be independently selectable.
 
+
+## Multi-engine service inventory
+
+The read-only `GET /api/pdf/engines` endpoint exposes the engine catalogue, capabilities, routed operations, candidate adapters, and whether runtime availability has been explicitly confirmed. `POST /api/pdf/operations/plan` remains the task-level routing preview. The inventory does not initialize optional workers, install vendor SDKs, acquire licenses, or execute edits. An engine marked `source_present`, `declared_dependency`, `optional_opt_in`, or `candidate_not_installed` must not be presented as runtime-ready without an explicit successful runtime probe.
+
+The intended composition is per task step: PDF.js for browser rendering and preview; PyMuPDF for inspection, extraction, geometry, and independent output checks; pdf-lib for overlays, forms, and page operations; OCR workers for recognition when a page needs OCR; HarfBuzz for shaping diagnostics; and a qualified native text adapter for editing existing PDF text objects. Candidate engines remain optional and are not promoted solely because they appear in the inventory. Commercial services require user-provided licensing and configuration.
+
 ## Candidate assessment
 
 | Candidate | Evidence-backed capability | Arabic / RTL status | Decision |
