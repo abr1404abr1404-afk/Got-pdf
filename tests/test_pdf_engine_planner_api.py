@@ -15,6 +15,21 @@ class PdfEnginePlannerApiTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.client.aclose()
 
+    async def test_native_text_engine_status_does_not_enable_unlicensed_candidates(self):
+        response = await self.client.get("/api/pdf/text-edit/engines")
+        self.assertEqual(response.status_code, 200, response.text[:300])
+        payload = response.json()
+        self.assertEqual(payload["mode"], "capability_status_only")
+        self.assertFalse(payload["native_text_edit_enabled"])
+        self.assertIsNone(payload["selected_engine"])
+        self.assertEqual(payload["registered_runtime_engines"], [])
+        self.assertTrue(payload["existing_engines_preserved"])
+        self.assertFalse(payload["source_modified"])
+        self.assertFalse(payload["pdf_written"])
+        self.assertIn("apryse_webviewer", payload["candidates"])
+        self.assertIn("nutrient_web_sdk", payload["candidates"])
+        self.assertIn("mupdf_js", payload["candidates"])
+
     async def test_planner_endpoint_returns_multi_engine_plan_without_pdf(self):
         response = await self.client.post(
             "/api/pdf/operations/plan",
