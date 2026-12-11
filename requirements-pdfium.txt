@@ -1,0 +1,3 @@
+# Optional proof-of-concept dependency; not installed in the production image.
+# pypdfium2 bundles the open-source PDFium binary and exposes its raw ctypes API.
+pypdfium2>=5.15,<6
