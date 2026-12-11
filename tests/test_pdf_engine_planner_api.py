@@ -29,6 +29,11 @@ class PdfEnginePlannerApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("apryse_webviewer", payload["candidates"])
         self.assertIn("nutrient_web_sdk", payload["candidates"])
         self.assertIn("mupdf_js", payload["candidates"])
+        self.assertIn("pdfium_native_text", payload["candidates"])
+        self.assertEqual(
+            payload["candidates"]["pdfium_native_text"]["state"],
+            "public_edit_api_available_not_integrated",
+        )
 
     async def test_planner_endpoint_returns_multi_engine_plan_without_pdf(self):
         response = await self.client.post(
