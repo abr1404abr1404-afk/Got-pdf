@@ -280,4 +280,18 @@ def build_operation_plan(
     }
 
 
-__all__ = ["ENGINE_CATALOG", "ENGINE_CANDIDATES", "OPERATION_PLANS", "build_operation_plan"]
+def build_engine_inventory(*, availability: dict[str, bool] | None = None) -> dict[str, Any]:
+    """Return a read-only inventory of engines and their routed operations."""
+    runtime = dict(availability) if availability is not None else None
+    routes: dict[str, list[dict[str, str]]] = {}
+    for operation, templates in OPERATION_PLANS.items():
+        for template in templates:
+            routes.setdefault(template["engine"], []).append({"operation": operation, "step": template["id"], "capability": template["capability"]})
+    engines: dict[str, dict[str, Any]] = {}
+    for engine, metadata in ENGINE_CATALOG.items():
+        state = _engine_state(engine, runtime)
+        engines[engine] = {**metadata, "runtime_state": state, "runtime_available": state == "available", "availability_confirmed": runtime is not None and engine in runtime, "routed_operations": routes.get(engine, [])}
+    return {"mode": "read_only_capability_inventory", "engines": engines, "candidate_adapters": ENGINE_CANDIDATES, "operations": {operation: [{"engine": step["engine"], "step": step["id"], "capability": step["capability"]} for step in templates] for operation, templates in OPERATION_PLANS.items()}, "existing_engines_preserved": True, "source_modified": False, "pdf_written": False}
+
+
+__all__ = ["ENGINE_CATALOG", "ENGINE_CANDIDATES", "OPERATION_PLANS", "build_engine_inventory", "build_operation_plan"]
