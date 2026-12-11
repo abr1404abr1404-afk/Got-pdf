@@ -40,14 +40,14 @@ def _cmap_cid_mapping_sample(data: bytes | None, *, limit: int = 64) -> list[dic
         return []
     sample = data[:4 * 1024 * 1024].decode("latin-1", errors="ignore")
     mappings: list[dict[str, int]] = []
-    for block in re.findall(r"\\d+\\s+begincidchar\\b(.*?)\\bendcidchar\\b", sample, re.S):
-        for source, cid in re.findall(r"<([0-9A-Fa-f]+)>\\s+(\\d+)", block):
+    for block in re.findall(r"\d+\s+begincidchar\b(.*?)\bendcidchar\b", sample, re.S):
+        for source, cid in re.findall(r"<([0-9A-Fa-f]+)>\s+(\d+)", block):
             mappings.append({"charcode": int(source, 16), "cid": int(cid)})
             if len(mappings) >= limit:
                 return mappings
-    for block in re.findall(r"\\d+\\s+begincidrange\\b(.*?)\\bendcidrange\\b", sample, re.S):
+    for block in re.findall(r"\d+\s+begincidrange\b(.*?)\bendcidrange\b", sample, re.S):
         for first, last, cid_first in re.findall(
-            r"<([0-9A-Fa-f]+)>\\s+<([0-9A-Fa-f]+)>\\s+(\\d+)", block
+            r"<([0-9A-Fa-f]+)>\s+<([0-9A-Fa-f]+)>\s+(\d+)", block
         ):
             start, end, cid = int(first, 16), int(last, 16), int(cid_first)
             if end < start:
@@ -73,6 +73,10 @@ def _cmap_summary(data: bytes | None) -> dict[str, Any]:
             "bfchar_entry_count": 0,
             "bfrange_block_count": 0,
             "bfrange_entry_count": 0,
+            "cidchar_block_count": 0,
+            "cidchar_entry_count": 0,
+            "cidrange_block_count": 0,
+            "cidrange_entry_count": 0,
             "sample_truncated": False,
         }
     sample_bytes = data[:4 * 1024 * 1024]
@@ -92,6 +96,10 @@ def _cmap_summary(data: bytes | None) -> dict[str, Any]:
         "bfrange_entry_count": sum(
             int(value) for value in re.findall(r"(\d+)\s+beginbfrange", sample)
         ),
+        "cidchar_block_count": len(re.findall(r"\bbegincidchar\b", sample)),
+        "cidchar_entry_count": sum(int(value) for value in re.findall(r"(\d+)\s+begincidchar", sample)),
+        "cidrange_block_count": len(re.findall(r"\bbegincidrange\b", sample)),
+        "cidrange_entry_count": sum(int(value) for value in re.findall(r"(\d+)\s+begincidrange", sample)),
         "sample_truncated": len(data) > len(sample_bytes),
     }
 
