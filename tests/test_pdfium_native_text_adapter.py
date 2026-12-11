@@ -47,6 +47,9 @@ class PdfiumNativeTextAdapterTests(unittest.TestCase):
         page = source_doc.new_page()
         page.insert_text((72, 72), "HELLO WORLD", fontname="helv", fontsize=12)
         source = source_doc.tobytes()
+        source_pixmap = page.get_pixmap(alpha=False)
+        source_pixels = source_pixmap.samples
+        source_size = (page.rect.width, page.rect.height)
         source_doc.close()
 
         adapter = PdfiumNativeTextAdapter()
@@ -64,6 +67,15 @@ class PdfiumNativeTextAdapterTests(unittest.TestCase):
             extracted = reopened[0].get_text()
             self.assertIn("SAMPLE TEXT", extracted)
             self.assertNotIn("HELLO WORLD", extracted)
+            edited_page = reopened[0]
+            edited_pixmap = edited_page.get_pixmap(alpha=False)
+            self.assertEqual(source_size, (edited_page.rect.width, edited_page.rect.height))
+            self.assertEqual(len(source_pixels), len(edited_pixmap.samples))
+            self.assertNotEqual(source_pixels, edited_pixmap.samples)
+            reopened.close()
+
+        reopened_snapshot = adapter.inspect(edited, {"page_index": 0})
+        self.assertTrue(any(item["text"] == "SAMPLE TEXT" for item in reopened_snapshot["objects"]))
         finally:
             reopened.close()
 
