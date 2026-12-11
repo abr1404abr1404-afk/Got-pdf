@@ -143,6 +143,8 @@ MuPDF.js is offered under AGPLv3 or a commercial license; the applicable obligat
 6. Add paragraph reflow only after measuring glyph advances and preserving text matrices, character spacing, line geometry, and neighboring objects.
 7. Keep the adapter outside the production manager and Docker runtime until the full Arabic corpus and independent parser checks pass.
 
+The diagnostic endpoint now uses the application-wide `MAX_PDF_PAGES` limit (default 12), and malformed files carrying a PDF header are translated into a client-facing HTTP 400 response rather than an unhandled server error. The underlying inspector accepts an explicit positive page limit and remains read-only.
+
 ## Explicit non-goals
 
 - Do not remove or replace existing engines.
