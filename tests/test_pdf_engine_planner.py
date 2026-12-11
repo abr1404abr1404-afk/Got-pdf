@@ -80,6 +80,15 @@ class PdfEnginePlannerTests(unittest.TestCase):
         self.assertFalse(inventory["engines"]["pymupdf"]["runtime_available"])
         self.assertTrue(inventory["engines"]["pymupdf"]["availability_confirmed"])
 
+    def test_plan_separates_planned_engines_from_runtime_ready_engines(self):
+        unprobed = build_operation_plan(["add_overlay"])
+        self.assertEqual(unprobed["planned_engines"], ["pdf_lib", "pymupdf"])
+        self.assertEqual(unprobed["runtime_ready_engines"], [])
+        self.assertFalse(unprobed["execution_ready"])
+        probed = build_operation_plan(["add_overlay"], availability={"pdf_lib": True, "pymupdf": True})
+        self.assertEqual(probed["runtime_ready_engines"], ["pdf_lib", "pymupdf"])
+        self.assertTrue(probed["execution_ready"])
+
     def test_invalid_and_empty_operations_are_rejected(self):
         with self.assertRaises(ValueError):
             build_operation_plan([])
