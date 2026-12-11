@@ -16,6 +16,21 @@ class FakeAdapter:
     def is_available(self):
         return self.available
 
+    def inspect(self, source, selection):
+        return {"objects": []}
+
+    def begin_edit(self, snapshot_revision):
+        return None
+
+    def update_text(self, object_id, text, style, layout):
+        return {"updated": True}
+
+    def commit(self):
+        return b"%PDF-test"
+
+    def discard(self):
+        return None
+
 
 class PdfTextEditEngineManagerTests(unittest.TestCase):
     def test_arabic_native_edit_requires_all_declared_safety_capabilities(self):
@@ -97,6 +112,20 @@ class PdfTextEditEngineManagerTests(unittest.TestCase):
 
         self.assertIsNone(decision.selected_engine)
         self.assertIn("native_text_edit", decision.rejected["overlay"])
+
+    def test_adapter_without_real_edit_methods_cannot_register(self):
+        class AvailabilityOnlyAdapter:
+            engine_id = "status_only"
+            capabilities = TextEditCapabilities(
+                native_text_edit=True, arabic_rtl=True
+            )
+
+            def is_available(self):
+                return True
+
+        manager = PdfTextEditEngineManager()
+        with self.assertRaisesRegex(TypeError, "missing required editing methods"):
+            manager.register(AvailabilityOnlyAdapter())
 
     def test_duplicate_engine_ids_are_rejected(self):
         manager = PdfTextEditEngineManager()
