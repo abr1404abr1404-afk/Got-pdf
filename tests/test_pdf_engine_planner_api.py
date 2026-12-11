@@ -26,15 +26,15 @@ class PdfEnginePlannerApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(payload["existing_engines_preserved"])
         self.assertFalse(payload["source_modified"])
         self.assertFalse(payload["pdf_written"])
-        self.assertIn("apryse_webviewer", payload["candidates"])
-        self.assertIn("nutrient_web_sdk", payload["candidates"])
+        # Paid commercial SDKs must never appear in the free-only candidate registry.
+        self.assertNotIn("apryse_webviewer", payload["candidates"])
+        self.assertNotIn("nutrient_web_sdk", payload["candidates"])
         self.assertIn("mupdf_js", payload["candidates"])
         self.assertIn("pdfium_native_text", payload["candidates"])
         self.assertEqual(
             payload["candidates"]["pdfium_native_text"]["state"],
             "experimental_adapter_not_registered",
         )
-
 
     async def test_engine_inventory_endpoint_lists_routing(self):
         response = await self.client.get("/api/pdf/engines")
