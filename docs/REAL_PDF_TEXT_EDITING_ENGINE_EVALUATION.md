@@ -116,7 +116,10 @@ MuPDF.js is offered under AGPLv3 or a commercial license; the applicable obligat
 - PDFium calls are guarded by a process-wide lock because the pypdfium2 documentation warns that PDFium is not thread-safe across concurrent calls.
 - The pinned PDFium API also exposes experimental `FPDFText_SetCharcodes` and `FPDFText_SetPositions` bindings. The former accepts PDF text charcodes; the latter accepts one relative position for every character after the first (N - 1 values). These are low-level layout primitives, not an Arabic shaping or bidi engine. A future Arabic path must still resolve shaped glyphs to the selected PDF font's encoded charcodes, calculate advances/positions, and preserve a correct Unicode mapping for extraction and search.
 - CI now checks that both experimental bindings are actually exported by the pinned pypdfium2 build, in addition to the existing-text-object round-trip. This proves API availability only; it does not prove the semantics or correctness of Arabic rendering, extraction, or saved output.
-- A dedicated CI job installs the optional package and exercises a real LTR text-object replacement generated with PyMuPDF. This remains a proof-of-concept only, not an Arabic acceptance test.
+- Added `pdf_arabic_shaping_lab.py`, an isolated optional HarfBuzz diagnostic that shapes Unicode Arabic using a supplied OpenType font and reports glyph IDs, clusters, advances, and offsets. CI runs it against an installed Arabic font and a mixed Arabic/Latin/numeric sample.
+- The shaping lab deliberately does not map HarfBuzz glyph IDs to PDF font character codes/CIDs, write PDF operators, or claim selectable/searchable PDF output. Its result explicitly reports `pdf_font_mapping: not_performed`, `pdf_write: false`, and `production_ready: false`. This separates proof of Unicode-to-glyph shaping from the still-unsolved PDF font encoding and serialization problem.
+- `requirements-pdfium-arabic-lab.txt` pins the optional HarfBuzz dependency; neither it nor the PDFium prototype dependency is installed in production images.
+- A dedicated CI job installs the optional packages and exercises both a real LTR text-object replacement and the independent Arabic shaping diagnostic. These remain research tests, not Arabic PDF editing acceptance.
 
 ## Next implementation gates
 
