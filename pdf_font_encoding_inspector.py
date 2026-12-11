@@ -24,9 +24,10 @@ def _cmap_summary(data: bytes | None) -> dict[str, Any]:
         return {
             "present": False,
             "bytes": 0,
-            "has_codespace_range": False,
-            "bfchar_entries": 0,
-            "bfrange_entries": 0,
+            "codespace_range_block_count": 0,
+            "bfchar_block_count": 0,
+            "bfrange_block_count": 0,
+            "sample_truncated": False,
         }
     sample = data[:4 * 1024 * 1024].decode("latin-1", errors="ignore")
     return {
@@ -78,8 +79,13 @@ def inspect_pdf_font_encodings(pdf_bytes: bytes, *, max_pages: int = 12) -> dict
                     "pages": [],
                     "referencer_xrefs": [],
                     "to_unicode": {"present": False, "bytes": 0,
-                                   "has_codespace_range": False,
-                                   "bfchar_entries": 0, "bfrange_entries": 0},
+                                   "codespace_range_block_count": 0,
+                                   "bfchar_block_count": 0, "bfrange_block_count": 0,
+                                   "sample_truncated": False},
+                    "encoding_cmap": {"present": False, "bytes": 0,
+                                      "codespace_range_block_count": 0,
+                                      "bfchar_block_count": 0, "bfrange_block_count": 0,
+                                      "sample_truncated": False},
                     "font_subtype": None,
                     "encoding_object": None,
                     "descendant_fonts_object": None,
@@ -95,7 +101,11 @@ def inspect_pdf_font_encodings(pdf_bytes: bytes, *, max_pages: int = 12) -> dict
                 if xref and entry["font_subtype"] is None:
                     try:
                         entry["font_subtype"] = document.xref_get_key(xref, "Subtype")[1]
-                        entry["encoding_object"] = document.xref_get_key(xref, "Encoding")[1]
+                        encoding_kind, encoding_value = document.xref_get_key(xref, "Encoding")
+                        entry["encoding_object"] = encoding_value
+                        encoding_cmap_xref = _xref_from_value(encoding_value) if encoding_kind == "xref" else None
+                        if encoding_cmap_xref:
+                            entry["encoding_cmap"] = _cmap_summary(document.xref_stream(encoding_cmap_xref))
                         entry["descendant_fonts_object"] = document.xref_get_key(xref, "DescendantFonts")[1]
                         kind, value = document.xref_get_key(xref, "ToUnicode")
                         cmap_xref = _xref_from_value(value) if kind == "xref" else None
