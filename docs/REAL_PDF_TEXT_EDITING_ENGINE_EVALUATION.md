@@ -123,12 +123,13 @@ MuPDF.js is offered under AGPLv3 or a commercial license; the applicable obligat
 
 ## Next implementation gates
 
-1. Get the isolated ASCII/LTR PDFium replacement round-trip green in CI before any runtime registration.
-2. Add independent visual comparison and object-geometry checks to the prototype test.
-3. Investigate font encoding/subset behavior and glyph advances without claiming Arabic support.
-4. Build an Arabic shaping/layout layer and prove bidi, glyph mapping, and saved Unicode independently before changing the adapter capability flags.
-5. Add paragraph reflow only after measuring glyph advances and preserving text matrices, character spacing, and line geometry.
-6. Keep the adapter outside the production manager and Docker runtime until the Arabic corpus and independent parser checks pass.
+1. Keep the isolated ASCII/LTR PDFium replacement round-trip green in CI; it is a narrow proof of native text-object replacement only.
+2. Keep independent visual comparison, page-geometry checks, object-count checks, and reopen/extraction verification in the prototype tests.
+3. The optional HarfBuzz diagnostic now proves Unicode Arabic shaping against a real OpenType font and reports glyph clusters/positions; it does not prove PDF font encoding or PDF serialization.
+4. Investigate PDF font encoding/subset behavior: map shaped glyph IDs to the exact embedded font's PDF character codes/CIDs and preserve a correct ToUnicode mapping. Prove rendering, extraction, search, and copy after save with independent PDF parsers.
+5. Add bidi run segmentation and mixed Arabic/Latin/numeric tests, then compare glyph placement against a trusted renderer before changing any Arabic capability flags.
+6. Add paragraph reflow only after measuring glyph advances and preserving text matrices, character spacing, line geometry, and neighboring objects.
+7. Keep the adapter outside the production manager and Docker runtime until the full Arabic corpus and independent parser checks pass.
 
 ## Explicit non-goals
 
