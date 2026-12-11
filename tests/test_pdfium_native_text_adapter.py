@@ -38,12 +38,12 @@ class PdfiumNativeTextAdapterTests(unittest.TestCase):
 
     def test_existing_ltr_text_object_is_replaced_and_survives_reopen(self):
         try:
-            import fitz
+            import pymupdf
             import pypdfium2.raw
         except ImportError:
             self.skipTest("Optional PDFium prototype dependencies are not installed.")
 
-        source_doc = fitz.open()
+        source_doc = pymupdf.open()
         page = source_doc.new_page()
         page.insert_text((72, 72), "HELLO WORLD", fontname="helv", fontsize=12)
         source = source_doc.tobytes()
@@ -62,7 +62,7 @@ class PdfiumNativeTextAdapterTests(unittest.TestCase):
         adapter.update_text(target["object_id"], "SAMPLE TEXT", {}, {})
         edited = adapter.commit()
 
-        reopened = fitz.open(stream=edited, filetype="pdf")
+        reopened = pymupdf.open(stream=edited, filetype="pdf")
         try:
             extracted = reopened[0].get_text()
             self.assertIn("SAMPLE TEXT", extracted)
@@ -72,7 +72,6 @@ class PdfiumNativeTextAdapterTests(unittest.TestCase):
             self.assertEqual(source_size, (edited_page.rect.width, edited_page.rect.height))
             self.assertEqual(len(source_pixels), len(edited_pixmap.samples))
             self.assertNotEqual(source_pixels, edited_pixmap.samples)
-            reopened.close()
 
         reopened_snapshot = adapter.inspect(edited, {"page_index": 0})
         self.assertTrue(any(item["text"] == "SAMPLE TEXT" for item in reopened_snapshot["objects"]))
