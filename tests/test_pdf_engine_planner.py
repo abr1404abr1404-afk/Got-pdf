@@ -27,6 +27,22 @@ class PdfEnginePlannerTests(unittest.TestCase):
         self.assertIn("fontkit", missing)
         self.assertTrue(any("not implemented" in warning for warning in plan["warnings"]))
 
+    def test_native_edit_candidates_are_reported_without_being_selected(self):
+        plan = build_operation_plan(["edit_paragraph"])
+        candidates = {item["engine"]: item for item in plan["candidate_adapters"]}
+        self.assertIn("apryse_webviewer", candidates)
+        self.assertIn("nutrient_web_sdk", candidates)
+        self.assertEqual(candidates["nutrient_web_sdk"]["arabic_rtl"], "documented_ltr_only")
+        self.assertNotIn("apryse_webviewer", plan["selected_engines"])
+        self.assertNotIn("nutrient_web_sdk", plan["selected_engines"])
+
+    def test_mupdf_js_is_not_misclassified_as_native_text_editor(self):
+        from pdf_engine_planner import ENGINE_CANDIDATES
+        self.assertEqual(
+            ENGINE_CANDIDATES["mupdf_js"]["native_text_edit"],
+            "not_documented_in_public_api_review",
+        )
+
     def test_isolated_arabic_replacement_is_marked_partial(self):
         plan = build_operation_plan(["edit_isolated_text"])
         self.assertEqual(plan["status"], "needs_runtime_probe")
