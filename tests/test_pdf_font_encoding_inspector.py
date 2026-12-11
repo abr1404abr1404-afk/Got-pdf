@@ -45,7 +45,16 @@ class PdfFontEncodingInspectorTests(unittest.TestCase):
             inspect_pdf_font_encodings(b"%PDF-1.7\\nthis is not a valid PDF structure")
 
     def test_enforces_configured_page_limit(self):
-        with self.assertRaisesRegex(ValueError, "2 page"):
+        doc = pymupdf.open()
+        doc.new_page()
+        doc.new_page()
+        data = doc.tobytes()
+        doc.close()
+        with self.assertRaisesRegex(ValueError, "1 page"):
+            inspect_pdf_font_encodings(data, max_pages=1)
+
+    def test_rejects_invalid_page_limit(self):
+        with self.assertRaisesRegex(ValueError, "positive integer"):
             inspect_pdf_font_encodings(self._pdf(), max_pages=0)
 
     def test_rejects_oversized_input(self):
