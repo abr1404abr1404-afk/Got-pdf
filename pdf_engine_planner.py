@@ -47,6 +47,17 @@ ENGINE_CATALOG: dict[str, dict[str, Any]] = {
 # Evaluated adapters are deliberately separate from installed/runtime engines.
 # Vendor claims are not treated as proof of Arabic support or local availability.
 ENGINE_CANDIDATES: dict[str, dict[str, Any]] = {
+    "pdfium_native_text": {
+        "category": "open_source_pdf_engine",
+        "state": "public_edit_api_available_not_integrated",
+        "native_text_edit": "public_api_documented",
+        "arabic_rtl": "requires_font_mapping_shaping_and_real_pdf_validation",
+        "paragraph_reflow": "not_provided_by_text_setter_api",
+        "deployment": "native_or_wasm_build",
+        "license": "bsd_style_with_third_party_notices",
+        "evidence": "https://pdfium.googlesource.com/pdfium/+/refs/heads/main/public/fpdf_edit.h",
+        "notes": "FPDFText_SetText replaces text on an existing text page object; experimental charcode/position APIs also exist. This is a credible free native-edit foundation, not proof of Arabic shaping, paragraph reflow, font-subset compatibility, or safe export.",
+    },
     "apryse_webviewer": {
         "category": "commercial_sdk",
         "state": "evaluation_only_not_installed",
@@ -79,7 +90,7 @@ ENGINE_CANDIDATES: dict[str, dict[str, Any]] = {
     },
 }
 
-NATIVE_TEXT_EDIT_CANDIDATES = ("apryse_webviewer", "nutrient_web_sdk")
+NATIVE_TEXT_EDIT_CANDIDATES = ("pdfium_native_text", "apryse_webviewer", "nutrient_web_sdk")
 
 
 # Each step is an Alfalqi-owned operation contract, not a direct engine call.
