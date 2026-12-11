@@ -53,7 +53,8 @@ from ocr_quality import assess_ocr_quality, should_retry_ocr_quality
 from ocr_engine_selection import select_ocr_candidate, engine_capability_report
 from optional_ocr_workers import run_optional_ocr_worker
 from ocr_region_fusion import fuse_ocr_regions
-from pdf_engine_planner import build_operation_plan
+from pdf_engine_planner import build_operation_plan, ENGINE_CANDIDATES
+from pdf_text_edit_engine_manager import PdfTextEditEngineManager
 from pymupdf_adapter import inspect_pdf_to_snapshot
 from document_reconciliation import reconcile_document_snapshots
 from document_snapshot_codec import snapshot_from_browser_dict, MAX_BROWSER_SNAPSHOT_BYTES
@@ -2207,6 +2208,35 @@ async def reconcile_pdf_document(request: Request):
     except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as exc:
         raise HTTPException(400, str(exc) or "Browser snapshot schema is invalid.") from exc
     return reconciled.to_dict()
+
+
+pdf_text_edit_engine_manager = PdfTextEditEngineManager()
+
+
+@app.get("/api/pdf/text-edit/engines")
+async def pdf_text_edit_engine_status():
+    """Report native text-edit candidates without enabling or selecting vendor SDKs."""
+    decision = pdf_text_edit_engine_manager.evaluate(required={
+        "paragraph_reflow",
+        "mixed_direction",
+        "preserves_font_metrics",
+        "preserves_unicode_text",
+        "validates_saved_output",
+    })
+    return {
+        "mode": "capability_status_only",
+        "native_text_edit_enabled": bool(decision.selected_engine),
+        "selected_engine": decision.selected_engine,
+        "eligible_runtime_engines": list(decision.eligible_engines),
+        "registered_runtime_engines": sorted(pdf_text_edit_engine_manager._adapters),
+        "rejected_runtime_engines": {
+            key: list(value) for key, value in decision.rejected.items()
+        },
+        "candidates": ENGINE_CANDIDATES,
+        "existing_engines_preserved": True,
+        "source_modified": False,
+        "pdf_written": False,
+    }
 
 
 @app.post("/api/pdf/operations/plan")
