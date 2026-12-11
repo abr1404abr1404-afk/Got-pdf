@@ -35,6 +35,11 @@ The read-only `GET /api/pdf/engines` endpoint exposes the engine catalogue, capa
 
 The intended composition is per task step: PDF.js for browser rendering and preview; PyMuPDF for inspection, extraction, geometry, and independent output checks; pdf-lib for overlays, forms, and page operations; OCR workers for recognition when a page needs OCR; HarfBuzz for shaping diagnostics; and a qualified native text adapter for editing existing PDF text objects. Candidate engines remain optional and are not promoted solely because they appear in the inventory. Commercial services require user-provided licensing and configuration.
 
+
+### PDF font encoding diagnostic
+
+`POST /api/pdf/fonts/inspect` accepts one PDF upload and reports each referenced font resource, its encoding label, font subtype, descendant-font reference, and whether a ToUnicode CMap is present (including basic `bfchar`/`bfrange` counts). It is read-only and is intended to guide the next PDFium font-mapping investigation. A ToUnicode map is not a glyph-ID-to-CID map and does not prove that shaped Arabic glyphs can be written back into the embedded subset font. The endpoint deliberately returns `arabic_editing_ready: false` and never modifies the uploaded PDF.
+
 ## Candidate assessment
 
 | Candidate | Evidence-backed capability | Arabic / RTL status | Decision |
