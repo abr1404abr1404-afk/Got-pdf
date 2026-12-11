@@ -38,9 +38,12 @@ def _cmap_summary(data: bytes | None) -> dict[str, Any]:
         return {
             "present": False,
             "bytes": 0,
-            "codespace_range_block_count": 0,\n            "codespace_range_entry_count": 0,
-            "bfchar_block_count": 0,\n            "bfchar_entry_count": 0,
-            "bfrange_block_count": 0,\n            "bfrange_entry_count": 0,
+            "codespace_range_block_count": 0,
+            "codespace_range_entry_count": 0,
+            "bfchar_block_count": 0,
+            "bfchar_entry_count": 0,
+            "bfrange_block_count": 0,
+            "bfrange_entry_count": 0,
             "sample_truncated": False,
         }
     sample_bytes = data[:4 * 1024 * 1024]
@@ -48,17 +51,21 @@ def _cmap_summary(data: bytes | None) -> dict[str, Any]:
     return {
         "present": True,
         "bytes": len(data),
-        "codespace_range_block_count": sum(
+        "codespace_range_block_count": len(re.findall(r"\bbegincodespacerange\b", sample)),
+        "codespace_range_entry_count": sum(
             int(value) for value in re.findall(r"(\d+)\s+begincodespacerange", sample)
         ),
-        "bfchar_block_count": sum(
+        "bfchar_block_count": len(re.findall(r"\bbeginbfchar\b", sample)),
+        "bfchar_entry_count": sum(
             int(value) for value in re.findall(r"(\d+)\s+beginbfchar", sample)
         ),
-        "bfrange_block_count": sum(
+        "bfrange_block_count": len(re.findall(r"\bbeginbfrange\b", sample)),
+        "bfrange_entry_count": sum(
             int(value) for value in re.findall(r"(\d+)\s+beginbfrange", sample)
         ),
         "sample_truncated": len(data) > len(sample_bytes),
     }
+
 
 def inspect_pdf_font_encodings(pdf_bytes: bytes, *, max_pages: int = 12) -> dict[str, Any]:
     """Summarize font encoding and ToUnicode CMap references without modifying PDF."""
