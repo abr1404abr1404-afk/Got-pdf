@@ -67,6 +67,14 @@ class PdfEnginePlannerApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(payload["pdf_modified"])
         self.assertFalse(payload["pdf_written"])
 
+    async def test_font_inspection_endpoint_rejects_malformed_pdf(self):
+        response = await self.client.post(
+            "/api/pdf/fonts/inspect",
+            files={"file": ("broken.pdf", b"%PDF-1.7\\nnot a valid pdf", "application/pdf")},
+        )
+        self.assertEqual(response.status_code, 400, response.text[:300])
+        self.assertIn("valid PDF", response.text)
+
     async def test_planner_endpoint_returns_multi_engine_plan_without_pdf(self):
         response = await self.client.post(
             "/api/pdf/operations/plan",
