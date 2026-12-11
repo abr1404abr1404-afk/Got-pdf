@@ -38,9 +38,9 @@ def _cmap_summary(data: bytes | None) -> dict[str, Any]:
         return {
             "present": False,
             "bytes": 0,
-            "codespace_range_block_count": 0,
-            "bfchar_block_count": 0,
-            "bfrange_block_count": 0,
+            "codespace_range_block_count": 0,\n            "codespace_range_entry_count": 0,
+            "bfchar_block_count": 0,\n            "bfchar_entry_count": 0,
+            "bfrange_block_count": 0,\n            "bfrange_entry_count": 0,
             "sample_truncated": False,
         }
     sample_bytes = data[:4 * 1024 * 1024]
