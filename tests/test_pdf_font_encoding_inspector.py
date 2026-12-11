@@ -1,0 +1,49 @@
+"""Tests for read-only PDF font encoding diagnostics."""
+import unittest
+
+import pymupdf
+
+from pdf_font_encoding_inspector import inspect_pdf_font_encodings
+
+
+class PdfFontEncodingInspectorTests(unittest.TestCase):
+    def _pdf(self, text="Hello PDF"):
+        doc = pymupdf.open()
+        page = doc.new_page()
+        page.insert_text((72, 72), text, fontname="helv", fontsize=12)
+        data = doc.tobytes()
+        doc.close()
+        return data
+
+    def test_reports_fonts_without_claiming_arabic_edit_readiness(self):
+        result = inspect_pdf_font_encodings(self._pdf())
+        self.assertEqual(result["mode"], "read_only_pdf_font_encoding_diagnostic")
+        self.assertEqual(result["page_count"], 1)
+        self.assertGreaterEqual(result["font_count"], 1)
+        self.assertFalse(result["arabic_editing_ready"])
+        self.assertFalse(result["glyph_to_cid_mapping_performed"])
+        self.assertFalse(result["pdf_modified"])
+        self.assertFalse(result["pdf_written"])
+        self.assertTrue(all("pages" in font for font in result["fonts"]))
+
+    def test_reports_empty_document_font_inventory(self):
+        doc = pymupdf.open()
+        doc.new_page()
+        data = doc.tobytes()
+        doc.close()
+        result = inspect_pdf_font_encodings(data)
+        self.assertEqual(result["font_count"], 0)
+
+    def test_rejects_invalid_or_empty_input(self):
+        for data in (b"", b"not a pdf"):
+            with self.subTest(data=data):
+                with self.assertRaises(ValueError):
+                    inspect_pdf_font_encodings(data)
+
+    def test_rejects_oversized_input(self):
+        with self.assertRaisesRegex(ValueError, "50 MB"):
+            inspect_pdf_font_encodings(b"%PDF-" + b"x" * (50 * 1024 * 1024))
+
+
+if __name__ == "__main__":
+    unittest.main()
