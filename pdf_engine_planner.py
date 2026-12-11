@@ -44,6 +44,44 @@ ENGINE_CATALOG: dict[str, dict[str, Any]] = {
               "capabilities": ["render", "text_extract", "annotation", "pdf_transform"]},
 }
 
+# Evaluated adapters are deliberately separate from installed/runtime engines.
+# Vendor claims are not treated as proof of Arabic support or local availability.
+ENGINE_CANDIDATES: dict[str, dict[str, Any]] = {
+    "apryse_webviewer": {
+        "category": "commercial_sdk",
+        "state": "evaluation_only_not_installed",
+        "native_text_edit": "vendor_documented",
+        "arabic_rtl": "requires_real_pdf_validation",
+        "deployment": "browser_wasm",
+        "license": "commercial",
+        "evidence": "https://apryse.com/products/webviewer",
+        "notes": "Promising content-editing candidate; verify Arabic shaping, font fidelity, export, and license terms before selection.",
+    },
+    "nutrient_web_sdk": {
+        "category": "commercial_sdk",
+        "state": "evaluation_only_not_installed",
+        "native_text_edit": "vendor_documented",
+        "arabic_rtl": "documented_ltr_only",
+        "deployment": "web_sdk_with_document_engine_for_content_editing",
+        "license": "commercial_content_editor_license",
+        "evidence": "https://www.nutrient.io/guides/web/editor/edit-text/",
+        "notes": "Not eligible for Arabic editing until the vendor documents and demonstrates RTL support.",
+    },
+    "mupdf_js": {
+        "category": "pdf_engine",
+        "state": "evaluation_only_not_installed",
+        "native_text_edit": "not_documented_in_public_api_review",
+        "arabic_rtl": "not_established",
+        "deployment": "browser_wasm_or_node",
+        "license": "agpl_v3_or_commercial",
+        "evidence": "https://github.com/ArtifexSoftware/mupdf.js",
+        "notes": "Useful for rendering, extraction, annotations, redaction, page operations, and saving; do not classify as an in-place text editor.",
+    },
+}
+
+NATIVE_TEXT_EDIT_CANDIDATES = ("apryse_webviewer", "nutrient_web_sdk")
+
+
 # Each step is an Alfalqi-owned operation contract, not a direct engine call.
 OPERATION_PLANS: dict[str, list[dict[str, Any]]] = {
     "render_page": [
@@ -206,6 +244,11 @@ def build_operation_plan(
     if "redact" in requested:
         warnings.append("Redaction output must be reopened and checked for residual target text; visual covering alone is not sufficient.")
 
+    candidate_adapters = [
+        {"engine": engine, **ENGINE_CANDIDATES[engine]}
+        for engine in NATIVE_TEXT_EDIT_CANDIDATES
+    ] if "edit_paragraph" in requested else []
+
     status = "blocked" if blocked else "needs_runtime_probe" if partial else "plannable"
     return {
         "planner_version": "0.1.0",
@@ -213,6 +256,7 @@ def build_operation_plan(
         "status": status,
         "operations": requested,
         "selected_engines": selected,
+        "candidate_adapters": candidate_adapters,
         "steps": steps,
         "unavailable_capabilities": unavailable,
         "warnings": warnings,
@@ -222,4 +266,4 @@ def build_operation_plan(
     }
 
 
-__all__ = ["ENGINE_CATALOG", "OPERATION_PLANS", "build_operation_plan"]
+__all__ = ["ENGINE_CATALOG", "ENGINE_CANDIDATES", "OPERATION_PLANS", "build_operation_plan"]
