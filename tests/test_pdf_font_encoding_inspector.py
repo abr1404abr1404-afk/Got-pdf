@@ -3,7 +3,7 @@ import unittest
 
 import pymupdf
 
-from pdf_font_encoding_inspector import inspect_pdf_font_encodings
+from pdf_font_encoding_inspector import _cmap_summary, inspect_pdf_font_encodings
 
 
 class PdfFontEncodingInspectorTests(unittest.TestCase):
@@ -14,6 +14,18 @@ class PdfFontEncodingInspectorTests(unittest.TestCase):
         data = doc.tobytes()
         doc.close()
         return data
+
+    def test_cmap_summary_counts_declared_blocks_not_mapping_entries(self):
+        cmap = (
+            b"2 begincodespacerange\\n<00> <ff>\\n<0000> <ffff>\\n"
+            b"1 beginbfchar\\n<01> <0627>\\n"
+            b"1 beginbfrange\\n<10> <12> <0644>\\n"
+        )
+        result = _cmap_summary(cmap)
+        self.assertEqual(result["codespace_range_block_count"], 2)
+        self.assertEqual(result["bfchar_block_count"], 1)
+        self.assertEqual(result["bfrange_block_count"], 1)
+        self.assertFalse(result["sample_truncated"])
 
     def test_reports_fonts_without_claiming_arabic_edit_readiness(self):
         result = inspect_pdf_font_encodings(self._pdf())
