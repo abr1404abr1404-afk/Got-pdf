@@ -1,7 +1,7 @@
 """Tests for the read-only multi-engine PDF operation planner."""
 import unittest
 
-from pdf_engine_planner import build_operation_plan
+from pdf_engine_planner import build_operation_plan, build_engine_inventory
 
 
 class PdfEnginePlannerTests(unittest.TestCase):
@@ -63,6 +63,22 @@ class PdfEnginePlannerTests(unittest.TestCase):
         )
         self.assertEqual(plan["status"], "blocked")
         self.assertEqual(plan["unavailable_capabilities"][0]["engine"], "pymupdf")
+
+
+    def test_inventory_maps_engines_to_operations_without_claiming_runtime(self):
+        inventory = build_engine_inventory()
+        self.assertEqual(inventory["mode"], "read_only_capability_inventory")
+        self.assertIn("edit_paragraph", {item["operation"] for item in inventory["engines"]["harfbuzz"]["routed_operations"]})
+        self.assertFalse(inventory["engines"]["harfbuzz"]["runtime_available"])
+        self.assertFalse(inventory["engines"]["harfbuzz"]["availability_confirmed"])
+        self.assertFalse(inventory["source_modified"])
+        self.assertFalse(inventory["pdf_written"])
+
+    def test_inventory_uses_explicit_runtime_probe_results(self):
+        inventory = build_engine_inventory(availability={"pdfjs": True, "pymupdf": False})
+        self.assertTrue(inventory["engines"]["pdfjs"]["runtime_available"])
+        self.assertFalse(inventory["engines"]["pymupdf"]["runtime_available"])
+        self.assertTrue(inventory["engines"]["pymupdf"]["availability_confirmed"])
 
     def test_invalid_and_empty_operations_are_rejected(self):
         with self.assertRaises(ValueError):
