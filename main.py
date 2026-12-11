@@ -2228,7 +2228,7 @@ async def pdf_text_edit_engine_status():
         "native_text_edit_enabled": bool(decision.selected_engine),
         "selected_engine": decision.selected_engine,
         "eligible_runtime_engines": list(decision.eligible_engines),
-        "registered_runtime_engines": sorted(pdf_text_edit_engine_manager._adapters),
+        "registered_runtime_engines": list(pdf_text_edit_engine_manager.registered_engine_ids),
         "rejected_runtime_engines": {
             key: list(value) for key, value in decision.rejected.items()
         },
