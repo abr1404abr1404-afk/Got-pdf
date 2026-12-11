@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pymupdf
 
-from pdf_font_encoding_inspector import _cmap_summary, _xref_references, inspect_pdf_font_encodings
+from pdf_font_encoding_inspector import _cmap_cid_mapping_sample, _cmap_summary, _xref_references, inspect_pdf_font_encodings
 
 
 class PdfFontEncodingInspectorTests(unittest.TestCase):
@@ -35,6 +35,27 @@ class PdfFontEncodingInspectorTests(unittest.TestCase):
         self.assertEqual(result["bfrange_block_count"], 1)
         self.assertEqual(result["bfrange_entry_count"], 1)
         self.assertFalse(result["sample_truncated"])
+
+    def test_reads_encoding_cmap_charcode_to_cid_mappings(self):
+        cmap = (
+            b"2 begincidchar\n<0001> 7\n<0002> 9\nendcidchar\n"
+            b"1 begincidrange\n<0010> <0012> 20\nendcidrange\n"
+        )
+        summary = _cmap_summary(cmap)
+        self.assertEqual(summary["cidchar_block_count"], 1)
+        self.assertEqual(summary["cidchar_entry_count"], 2)
+        self.assertEqual(summary["cidrange_block_count"], 1)
+        self.assertEqual(summary["cidrange_entry_count"], 1)
+        self.assertEqual(
+            _cmap_cid_mapping_sample(cmap),
+            [
+                {"charcode": 1, "cid": 7},
+                {"charcode": 2, "cid": 9},
+                {"charcode": 16, "cid": 20},
+                {"charcode": 17, "cid": 21},
+                {"charcode": 18, "cid": 22},
+            ],
+        )
 
     def test_inspects_embedded_type0_cid_font_metadata(self):
         candidates = (
