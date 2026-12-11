@@ -8,7 +8,7 @@ not accepted as native text-editing capabilities.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 
 @dataclass(frozen=True)
@@ -40,6 +40,24 @@ class PdfTextEditAdapter(Protocol):
     def is_available(self) -> bool:
         """Return true only after SDK initialization and license/runtime checks."""
 
+    def inspect(self, source: bytes, selection: dict[str, Any]) -> dict[str, Any]:
+        """Inspect and fingerprint the selected existing PDF content."""
+
+    def begin_edit(self, snapshot_revision: str) -> None:
+        """Begin an edit transaction against an immutable source revision."""
+
+    def update_text(
+        self, object_id: str, text: str,
+        style: dict[str, Any], layout: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Replace text in the identified native PDF content object."""
+
+    def commit(self) -> bytes:
+        """Return a new PDF byte sequence; never overwrite the input."""
+
+    def discard(self) -> None:
+        """Discard an uncommitted edit transaction."""
+
 
 @dataclass(frozen=True)
 class AdapterDecision:
@@ -68,8 +86,19 @@ class PdfTextEditEngineManager:
         capabilities = getattr(adapter, "capabilities", None)
         if not isinstance(capabilities, TextEditCapabilities):
             raise TypeError("Adapter capabilities must be TextEditCapabilities.")
-        if not callable(getattr(adapter, "is_available", None)):
-            raise TypeError("Adapter must implement is_available().")
+        required_methods = (
+            "is_available", "inspect", "begin_edit",
+            "update_text", "commit", "discard",
+        )
+        missing_methods = [
+            name for name in required_methods
+            if not callable(getattr(adapter, name, None))
+        ]
+        if missing_methods:
+            raise TypeError(
+                "Adapter is missing required editing methods: "
+                + ", ".join(missing_methods)
+            )
         self._adapters[engine_id] = adapter
 
     def evaluate(
