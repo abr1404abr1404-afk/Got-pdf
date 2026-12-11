@@ -61,15 +61,13 @@ Paid/commercial SDKs and hosted APIs are intentionally excluded from the candida
 The read-only planner now exposes `ENGINE_CANDIDATES` separately from installed/runtime engines:
 
 - `pdfium_native_text`: open-source experimental adapter now exists in `pdfium_native_text_adapter.py`. It calls PDFium’s existing-text-object setter through pypdfium2, but is deliberately limited to ASCII/LTR, has no paragraph reflow, and is not registered in production. Arabic shaping, font mapping, metric preservation, and Arabic save integrity remain unproven.
-- `excluded commercial SDK`: commercial evaluation only; Arabic RTL requires real-PDF validation.
-- `excluded_commercial_sdk`: commercial evaluation only; current documented text-editor support is LTR.
 - `mupdf_js`: supporting PDF engine; native in-place text rewriting is not documented in the reviewed public API.
 
 For `edit_paragraph`, the planner reports PDFium as the sole native text-edit candidate, but does not select or execute it. It does not change the planner's blocked status, selected engines, or runtime dependencies. PDFium is the free proof-of-concept foundation; its text setter does not itself provide Arabic shaping or paragraph reflow. MuPDF.js remains a supporting engine, not a native text-edit candidate.
 
 ### Runtime adapter gate
 
-Added `pdf_text_edit_engine_manager.py` as an Alfalqi-owned runtime contract, without installing or enabling a vendor SDK. An adapter must implement the complete `is_available`, `inspect`, `begin_edit`, `update_text`, `commit`, and `discard` interface, declare native text editing, and pass a live availability/license probe. An availability-only stub cannot register as an editing adapter. Arabic selection additionally requires RTL support; callers can require paragraph reflow, mixed-direction handling, font-metric preservation, Unicode preservation, and saved-output validation. Overlay-only adapters fail the native-edit gate. If multiple adapters qualify, the manager returns no automatic selection so the caller must make an explicit choice.
+Added `pdf_text_edit_engine_manager.py` as an Alfalqi-owned runtime contract, without installing or enabling any paid SDK. An adapter must implement the complete `is_available`, `inspect`, `begin_edit`, `update_text`, `commit`, and `discard` interface, declare native text editing, and pass a live availability/license probe. An availability-only stub cannot register as an editing adapter. Arabic selection additionally requires RTL support; callers can require paragraph reflow, mixed-direction handling, font-metric preservation, Unicode preservation, and saved-output validation. Overlay-only adapters fail the native-edit gate. If multiple adapters qualify, the manager returns no automatic selection so the caller must make an explicit choice.
 
 Unit coverage is in `tests/test_pdf_text_edit_engine_manager.py`; the CI compile step and full unittest discovery include this contract. The read-only `GET /api/pdf/text-edit/engines` endpoint exposes candidate evidence and live registration status to clients, and explicitly reports that native editing is disabled until an eligible runtime adapter is registered. The PDFium proof of concept is intentionally not wired into the production manager or Docker runtime.
 
@@ -102,7 +100,7 @@ A test must assert both extracted Unicode text and rendered page output. A visua
 
 ## Licensing and deployment gate
 
-Before adding a commercial SDK or an open-source package:
+Before adding any open-source package:
 
 - Obtain and record the exact product, edition, version, license grant, deployment model, and permitted SaaS/browser use.
 - Review transitive packages, WASM binaries, fonts, model assets, and redistribution requirements.
