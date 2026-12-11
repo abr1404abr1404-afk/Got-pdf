@@ -61,26 +61,6 @@ ENGINE_CANDIDATES: dict[str, dict[str, Any]] = {
         "evidence": "https://pdfium.googlesource.com/pdfium/+/refs/heads/main/public/fpdf_edit.h",
         "notes": "FPDFText_SetText replaces text on an existing text page object; experimental charcode/position APIs also exist. This is a credible free native-edit foundation, not proof of Arabic shaping, paragraph reflow, font-subset compatibility, or safe export.",
     },
-    "apryse_webviewer": {
-        "category": "commercial_sdk",
-        "state": "evaluation_only_not_installed",
-        "native_text_edit": "vendor_documented",
-        "arabic_rtl": "requires_real_pdf_validation",
-        "deployment": "browser_wasm",
-        "license": "commercial",
-        "evidence": "https://apryse.com/products/webviewer",
-        "notes": "Promising content-editing candidate; verify Arabic shaping, font fidelity, export, and license terms before selection.",
-    },
-    "nutrient_web_sdk": {
-        "category": "commercial_sdk",
-        "state": "evaluation_only_not_installed",
-        "native_text_edit": "vendor_documented",
-        "arabic_rtl": "documented_ltr_only",
-        "deployment": "web_sdk_with_document_engine_for_content_editing",
-        "license": "commercial_content_editor_license",
-        "evidence": "https://www.nutrient.io/guides/web/editor/edit-text/",
-        "notes": "Not eligible for Arabic editing until the vendor documents and demonstrates RTL support.",
-    },
     "mupdf_js": {
         "category": "pdf_engine",
         "state": "evaluation_only_not_installed",
@@ -93,7 +73,7 @@ ENGINE_CANDIDATES: dict[str, dict[str, Any]] = {
     },
 }
 
-NATIVE_TEXT_EDIT_CANDIDATES = ("pdfium_native_text", "apryse_webviewer", "nutrient_web_sdk")
+NATIVE_TEXT_EDIT_CANDIDATES = ("pdfium_native_text",)
 
 
 # Each step is an Alfalqi-owned operation contract, not a direct engine call.
