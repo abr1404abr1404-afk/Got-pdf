@@ -35,6 +35,20 @@ class PdfEnginePlannerApiTests(unittest.IsolatedAsyncioTestCase):
             "experimental_adapter_not_registered",
         )
 
+
+    async def test_engine_inventory_endpoint_lists_routing(self):
+        response = await self.client.get("/api/pdf/engines")
+        self.assertEqual(response.status_code, 200, response.text[:300])
+        payload = response.json()
+        self.assertEqual(payload["mode"], "read_only_capability_inventory")
+        self.assertIn("pdfjs", payload["engines"])
+        self.assertIn("pymupdf", payload["engines"])
+        self.assertIn("harfbuzz", payload["engines"])
+        self.assertIn("edit_paragraph", {item["operation"] for item in payload["engines"]["harfbuzz"]["routed_operations"]})
+        self.assertFalse(payload["engines"]["harfbuzz"]["availability_confirmed"])
+        self.assertFalse(payload["source_modified"])
+        self.assertFalse(payload["pdf_written"])
+
     async def test_planner_endpoint_returns_multi_engine_plan_without_pdf(self):
         response = await self.client.post(
             "/api/pdf/operations/plan",
