@@ -40,6 +40,14 @@ class PdfFontEncodingInspectorTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     inspect_pdf_font_encodings(data)
 
+    def test_rejects_malformed_pdf_with_header(self):
+        with self.assertRaisesRegex(ValueError, "valid PDF"):
+            inspect_pdf_font_encodings(b"%PDF-1.7\\nthis is not a valid PDF structure")
+
+    def test_enforces_configured_page_limit(self):
+        with self.assertRaisesRegex(ValueError, "2 page"):
+            inspect_pdf_font_encodings(self._pdf(), max_pages=0)
+
     def test_rejects_oversized_input(self):
         with self.assertRaisesRegex(ValueError, "50 MB"):
             inspect_pdf_font_encodings(b"%PDF-" + b"x" * (50 * 1024 * 1024))
