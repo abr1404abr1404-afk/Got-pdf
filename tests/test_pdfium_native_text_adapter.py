@@ -93,6 +93,14 @@ class PdfiumNativeTextAdapterTests(unittest.TestCase):
             self.skipTest("Optional pypdfium2 dependency is not installed.")
         self.assertTrue(callable(getattr(raw, "FPDFText_SetText", None)))
 
+    def test_pdfium_experimental_charcode_and_position_setters_are_exported(self):
+        try:
+            raw = importlib.import_module("pypdfium2.raw")
+        except ImportError:
+            self.skipTest("Optional pypdfium2 dependency is not installed.")
+        self.assertTrue(callable(getattr(raw, "FPDFText_SetCharcodes", None)))
+        self.assertTrue(callable(getattr(raw, "FPDFText_SetPositions", None)))
+
 
 if __name__ == "__main__":
     unittest.main()
