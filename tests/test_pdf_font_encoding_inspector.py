@@ -3,7 +3,7 @@ import unittest
 
 import pymupdf
 
-from pdf_font_encoding_inspector import _cmap_summary, inspect_pdf_font_encodings
+from pdf_font_encoding_inspector import _cmap_summary, _xref_references, inspect_pdf_font_encodings
 
 
 class PdfFontEncodingInspectorTests(unittest.TestCase):
@@ -14,6 +14,10 @@ class PdfFontEncodingInspectorTests(unittest.TestCase):
         data = doc.tobytes()
         doc.close()
         return data
+
+    def test_extracts_indirect_references_from_pdf_arrays(self):
+        self.assertEqual(_xref_references("[ 12 0 R 34 2 R ]"), [12, 34])
+        self.assertEqual(_xref_references("null"), [])
 
     def test_cmap_summary_counts_declared_blocks_not_mapping_entries(self):
         cmap = (
