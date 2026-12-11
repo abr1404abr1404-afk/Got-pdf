@@ -109,7 +109,10 @@ def inspect_pdf_font_encodings(pdf_bytes: bytes, *, max_pages: int = 12) -> dict
                                       "sample_truncated": False},
                     "font_subtype": None,
                     "encoding_object": None,
-                    "descendant_fonts_object": None,\n                    "descendant_font_details": [],\n                    "font_descriptor_xref": None,\n                    "embedded_font_streams": [],
+                    "descendant_fonts_object": None,
+                    "descendant_font_details": [],
+                    "font_descriptor_xref": None,
+                    "embedded_font_streams": [],
                 })
                 if resource_name and resource_name not in entry["resource_names"]:
                     entry["resource_names"].append(resource_name)
@@ -127,7 +130,40 @@ def inspect_pdf_font_encodings(pdf_bytes: bytes, *, max_pages: int = 12) -> dict
                         encoding_cmap_xref = _xref_from_value(encoding_value) if encoding_kind == "xref" else None
                         if encoding_cmap_xref:
                             entry["encoding_cmap"] = _cmap_summary(document.xref_stream(encoding_cmap_xref))
-                        entry["descendant_fonts_object"] = document.xref_get_key(xref, "DescendantFonts")[1]
+                        descendant_value = document.xref_get_key(xref, "DescendantFonts")[1]
+                        entry["descendant_fonts_object"] = descendant_value
+                        for descendant_xref in _xref_references(descendant_value):
+                            descendant = {
+                                "xref": descendant_xref,
+                                "subtype": _object_key(document, descendant_xref, "Subtype"),
+                                "cid_system_info": _object_key(document, descendant_xref, "CIDSystemInfo"),
+                            }
+                            descriptor_value = _object_key(document, descendant_xref, "FontDescriptor") or ""
+                            descriptor_refs = _xref_references(descriptor_value)
+                            if descriptor_refs:
+                                descriptor_xref = descriptor_refs[0]
+                                descendant["font_descriptor_xref"] = descriptor_xref
+                                if entry["font_descriptor_xref"] is None:
+                                    entry["font_descriptor_xref"] = descriptor_xref
+                                for stream_key in ("FontFile", "FontFile2", "FontFile3"):
+                                    stream_refs = _xref_references(_object_key(document, descriptor_xref, stream_key) or "")
+                                    if stream_refs:
+                                        descendant.setdefault("embedded_font_streams", []).append({
+                                            "key": stream_key, "xref": stream_refs[0]
+                                        })
+                            entry["descendant_font_details"].append(descendant)
+                        if not entry["descendant_font_details"]:
+                            descriptor_value = _object_key(document, xref, "FontDescriptor") or ""
+                            descriptor_refs = _xref_references(descriptor_value)
+                            if descriptor_refs:
+                                descriptor_xref = descriptor_refs[0]
+                                entry["font_descriptor_xref"] = descriptor_xref
+                                for stream_key in ("FontFile", "FontFile2", "FontFile3"):
+                                    stream_refs = _xref_references(_object_key(document, descriptor_xref, stream_key) or "")
+                                    if stream_refs:
+                                        entry["embedded_font_streams"].append({
+                                            "key": stream_key, "xref": stream_refs[0]
+                                        })
                         kind, value = document.xref_get_key(xref, "ToUnicode")
                         cmap_xref = _xref_from_value(value) if kind == "xref" else None
                         if cmap_xref:
