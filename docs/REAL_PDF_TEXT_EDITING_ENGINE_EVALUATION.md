@@ -112,7 +112,7 @@ MuPDF.js is offered under AGPLv3 or a commercial license; the applicable obligat
 - `pdfium_native_text_adapter.py` implements the complete manager adapter contract and uses `pypdfium2.raw.FPDFText_SetText` to replace an existing page text object.
 - `requirements-pdfium.txt` keeps the pypdfium2 dependency optional; the production Docker images do not install it.
 - The prototype rejects non-ASCII source/replacement text and non-empty style/layout overrides. Its capability declaration explicitly sets Arabic RTL, mixed direction, paragraph reflow, font-metric preservation, and Unicode preservation to false.
-- `inspect()` returns object IDs scoped to a SHA-256 source revision. `begin_edit()` rejects stale revisions. `commit()` saves to new bytes and reopens the result to verify the changed object; it never overwrites the input.
+- `inspect()` returns object IDs scoped to a SHA-256 source revision and enumerates direct page text objects only (nested Form XObjects are intentionally excluded). `begin_edit()` rejects stale revisions. `commit()` saves to new bytes and reopens the result to verify the changed object; it never overwrites the input.
 - PDFium calls are guarded by a process-wide lock because the pypdfium2 documentation warns that PDFium is not thread-safe across concurrent calls.
 - A dedicated CI job installs the optional package, checks the raw setter binding, and exercises a real LTR text-object replacement generated with PyMuPDF. This is a proof-of-concept only, not an Arabic acceptance test.
 
