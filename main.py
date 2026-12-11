@@ -54,6 +54,7 @@ from ocr_engine_selection import select_ocr_candidate, engine_capability_report
 from optional_ocr_workers import run_optional_ocr_worker
 from ocr_region_fusion import fuse_ocr_regions
 from pdf_engine_planner import build_operation_plan, build_engine_inventory, ENGINE_CANDIDATES
+from pdf_font_encoding_inspector import inspect_pdf_font_encodings
 from pdf_text_edit_engine_manager import PdfTextEditEngineManager
 from pymupdf_adapter import inspect_pdf_to_snapshot
 from document_reconciliation import reconcile_document_snapshots
@@ -2237,6 +2238,20 @@ async def pdf_text_edit_engine_status():
         "source_modified": False,
         "pdf_written": False,
     }
+
+
+@app.post("/api/pdf/fonts/inspect")
+async def inspect_pdf_fonts(file: UploadFile = File(...)):
+    """Inspect embedded PDF font encodings and ToUnicode maps without editing the file."""
+    limit_bytes = MAX_UPLOAD_MB * 1024 * 1024
+    raw = await file.read(limit_bytes + 1)
+    await file.close()
+    if len(raw) > limit_bytes:
+        raise HTTPException(413, f"PDF exceeds the {MAX_UPLOAD_MB} MB upload limit.")
+    try:
+        return await run_in_threadpool(inspect_pdf_font_encodings, raw)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.get("/api/pdf/engines")
