@@ -72,11 +72,11 @@ class PdfiumNativeTextAdapterTests(unittest.TestCase):
             self.assertEqual(source_size, (edited_page.rect.width, edited_page.rect.height))
             self.assertEqual(len(source_pixels), len(edited_pixmap.samples))
             self.assertNotEqual(source_pixels, edited_pixmap.samples)
+        finally:
+            reopened.close()
 
         reopened_snapshot = adapter.inspect(edited, {"page_index": 0})
         self.assertTrue(any(item["text"] == "SAMPLE TEXT" for item in reopened_snapshot["objects"]))
-        finally:
-            reopened.close()
 
     def test_pdfium_raw_text_setter_is_exported(self):
         try:
