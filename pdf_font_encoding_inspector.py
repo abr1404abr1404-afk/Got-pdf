@@ -11,7 +11,6 @@ from typing import Any
 
 
 _MAX_PDF_BYTES = 50 * 1024 * 1024
-_MAX_PAGES = 300
 _XREF_RE = re.compile(r"^(?:xref\s+)?(\d+)\s+\d+\s+R$")
 
 
@@ -39,12 +38,14 @@ def _cmap_summary(data: bytes | None) -> dict[str, Any]:
     }
 
 
-def inspect_pdf_font_encodings(pdf_bytes: bytes) -> dict[str, Any]:
+def inspect_pdf_font_encodings(pdf_bytes: bytes, *, max_pages: int = 12) -> dict[str, Any]:
     """Summarize font encoding and ToUnicode CMap references without modifying PDF."""
     if not isinstance(pdf_bytes, bytes) or not pdf_bytes:
         raise ValueError("A non-empty PDF byte string is required.")
     if len(pdf_bytes) > _MAX_PDF_BYTES:
         raise ValueError("PDF exceeds the 50 MB font-inspection limit.")
+    if not isinstance(max_pages, int) or isinstance(max_pages, bool) or max_pages < 1:
+        raise ValueError("max_pages must be a positive integer.")
     if not pdf_bytes.startswith(b"%PDF-"):
         raise ValueError("Input does not have a PDF header.")
 
@@ -53,10 +54,13 @@ def inspect_pdf_font_encodings(pdf_bytes: bytes) -> dict[str, Any]:
     except ImportError as exc:
         raise RuntimeError("PyMuPDF is required for PDF font inspection.") from exc
 
-    document = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     try:
-        if document.page_count > _MAX_PAGES:
-            raise ValueError("PDF exceeds the 300 page font-inspection limit.")
+        document = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    except (pymupdf.FileDataError, RuntimeError, ValueError) as exc:
+        raise ValueError("Unable to open the uploaded data as a valid PDF.") from exc
+    try:
+        if document.page_count > max_pages:
+            raise ValueError(f"PDF exceeds the {max_pages} page font-inspection limit.")
         fonts: dict[tuple[int, str], dict[str, Any]] = {}
         for page_index, page in enumerate(document):
             for item in page.get_fonts(full=True):
