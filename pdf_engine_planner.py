@@ -49,9 +49,12 @@ ENGINE_CATALOG: dict[str, dict[str, Any]] = {
 ENGINE_CANDIDATES: dict[str, dict[str, Any]] = {
     "pdfium_native_text": {
         "category": "open_source_pdf_engine",
-        "state": "public_edit_api_available_not_integrated",
+        "state": "experimental_adapter_not_registered",
+        "prototype": "pdfium_native_text_adapter.py",
+        "production_enabled": False,
+        "tested_scope": "ASCII_LTR_direct_page_text_objects",
         "native_text_edit": "public_api_documented",
-        "arabic_rtl": "requires_font_mapping_shaping_and_real_pdf_validation",
+        "arabic_rtl": "unsupported_by_prototype_requires_font_mapping_shaping_and_real_pdf_validation",
         "paragraph_reflow": "not_provided_by_text_setter_api",
         "deployment": "native_or_wasm_build",
         "license": "bsd_style_with_third_party_notices",
