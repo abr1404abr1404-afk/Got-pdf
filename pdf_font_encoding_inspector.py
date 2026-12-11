@@ -1,0 +1,122 @@
+"""Read-only PDF font/CMap diagnostics for native text-edit research.
+
+This module deliberately does not rewrite fonts, assign glyph IDs to CIDs, or
+claim that a font is safe for Arabic editing. It reports the PDF-side mapping
+artifacts that a future native editor must preserve.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+
+_MAX_PDF_BYTES = 50 * 1024 * 1024
+_MAX_PAGES = 300
+_XREF_RE = re.compile(r"^(?:xref\\s+)?(\\d+)\\s+\\d+\\s+R$")
+
+
+def _xref_from_value(value: str) -> int | None:
+    match = _XREF_RE.match(value.strip())
+    return int(match.group(1)) if match else None
+
+
+def _cmap_summary(data: bytes | None) -> dict[str, Any]:
+    if not data:
+        return {
+            "present": False,
+            "bytes": 0,
+            "has_codespace_range": False,
+            "bfchar_entries": 0,
+            "bfrange_entries": 0,
+        }
+    sample = data[:4 * 1024 * 1024].decode("latin-1", errors="ignore")
+    return {
+        "present": True,
+        "bytes": len(data),
+        "has_codespace_range": "begincodespacerange" in sample,
+        "bfchar_entries": sum(int(v) for v in re.findall(r"(\\d+)\\s+beginbfchar", sample)),
+        "bfrange_entries": sum(int(v) for v in re.findall(r"(\\d+)\\s+beginbfrange", sample)),
+    }
+
+
+def inspect_pdf_font_encodings(pdf_bytes: bytes) -> dict[str, Any]:
+    """Summarize font encoding and ToUnicode CMap references without modifying PDF."""
+    if not isinstance(pdf_bytes, bytes) or not pdf_bytes:
+        raise ValueError("A non-empty PDF byte string is required.")
+    if len(pdf_bytes) > _MAX_PDF_BYTES:
+        raise ValueError("PDF exceeds the 50 MB font-inspection limit.")
+    if not pdf_bytes.startswith(b"%PDF-"):
+        raise ValueError("Input does not have a PDF header.")
+
+    try:
+        import pymupdf
+    except ImportError as exc:
+        raise RuntimeError("PyMuPDF is required for PDF font inspection.") from exc
+
+    document = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        if document.page_count > _MAX_PAGES:
+            raise ValueError("PDF exceeds the 300 page font-inspection limit.")
+        fonts: dict[tuple[int, str], dict[str, Any]] = {}
+        for page_index, page in enumerate(document):
+            for item in page.get_fonts(full=True):
+                xref = int(item[0]) if item and item[0] else 0
+                basefont = str(item[3]) if len(item) > 3 else ""
+                resource_name = str(item[4]) if len(item) > 4 else ""
+                encoding = str(item[5]) if len(item) > 5 else ""
+                referencer = int(item[6]) if len(item) > 6 and item[6] else 0
+                key = (xref, basefont)
+                entry = fonts.setdefault(key, {
+                    "xref": xref,
+                    "base_font": basefont,
+                    "resource_names": [],
+                    "encodings": [],
+                    "pages": [],
+                    "referencer_xrefs": [],
+                    "to_unicode": {"present": False, "bytes": 0,
+                                   "has_codespace_range": False,
+                                   "bfchar_entries": 0, "bfrange_entries": 0},
+                    "font_subtype": None,
+                    "encoding_object": None,
+                    "descendant_fonts_object": None,
+                })
+                if resource_name and resource_name not in entry["resource_names"]:
+                    entry["resource_names"].append(resource_name)
+                if encoding and encoding not in entry["encodings"]:
+                    entry["encodings"].append(encoding)
+                if page_index not in entry["pages"]:
+                    entry["pages"].append(page_index)
+                if referencer and referencer not in entry["referencer_xrefs"]:
+                    entry["referencer_xrefs"].append(referencer)
+                if xref and entry["font_subtype"] is None:
+                    try:
+                        entry["font_subtype"] = document.xref_get_key(xref, "Subtype")[1]
+                        entry["encoding_object"] = document.xref_get_key(xref, "Encoding")[1]
+                        entry["descendant_fonts_object"] = document.xref_get_key(xref, "DescendantFonts")[1]
+                        kind, value = document.xref_get_key(xref, "ToUnicode")
+                        cmap_xref = _xref_from_value(value) if kind == "xref" else None
+                        if cmap_xref:
+                            entry["to_unicode"] = _cmap_summary(document.xref_stream(cmap_xref))
+                    except (RuntimeError, ValueError, IndexError):
+                        entry["object_inspection_error"] = True
+
+        return {
+            "mode": "read_only_pdf_font_encoding_diagnostic",
+            "page_count": document.page_count,
+            "font_count": len(fonts),
+            "fonts": list(fonts.values()),
+            "arabic_editing_ready": False,
+            "glyph_to_cid_mapping_performed": False,
+            "pdf_modified": False,
+            "pdf_written": False,
+            "limitations": [
+                "A ToUnicode CMap supports Unicode extraction; it does not prove glyph IDs map to embedded PDF character codes.",
+                "The diagnostic does not parse every Encoding CMap or prove Arabic shaping, bidi order, visual placement, or round-trip fidelity.",
+                "Font subset embedding and licensing rights require separate inspection.",
+            ],
+        }
+    finally:
+        document.close()
+
+
+__all__ = ["inspect_pdf_font_encodings"]
