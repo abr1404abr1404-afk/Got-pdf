@@ -12,7 +12,7 @@ from typing import Any
 
 _MAX_PDF_BYTES = 50 * 1024 * 1024
 _XREF_RE = re.compile(r"(?:xref\s+)?(\d+)\s+\d+\s+R$")
-_XREF_REF_RE = re.compile(r"(\\d+)\\s+\\d+\\s+R")
+_XREF_REF_RE = re.compile(r"(\d+)\s+\d+\s+R")
 
 
 def _xref_from_value(value: str) -> int | None:
