@@ -2249,7 +2249,9 @@ async def inspect_pdf_fonts(file: UploadFile = File(...)):
     if len(raw) > limit_bytes:
         raise HTTPException(413, f"PDF exceeds the {MAX_UPLOAD_MB} MB upload limit.")
     try:
-        return await run_in_threadpool(inspect_pdf_font_encodings, raw)
+        return await run_in_threadpool(
+            inspect_pdf_font_encodings, raw, max_pages=MAX_PDF_PAGES
+        )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
