@@ -36,6 +36,37 @@ class PdfiumNativeTextAdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ASCII/LTR only"):
             adapter.update_text("0:0", "مرحبا", {}, {})
 
+    def test_existing_ltr_text_object_is_replaced_and_survives_reopen(self):
+        try:
+            import fitz
+            import pypdfium2.raw
+        except ImportError:
+            self.skipTest("Optional PDFium prototype dependencies are not installed.")
+
+        source_doc = fitz.open()
+        page = source_doc.new_page()
+        page.insert_text((72, 72), "HELLO WORLD", fontname="helv", fontsize=12)
+        source = source_doc.tobytes()
+        source_doc.close()
+
+        adapter = PdfiumNativeTextAdapter()
+        snapshot = adapter.inspect(source, {"page_index": 0})
+        target = next(
+            item for item in snapshot["objects"]
+            if "HELLO WORLD" in item["text"]
+        )
+        adapter.begin_edit(snapshot["snapshot_revision"])
+        adapter.update_text(target["object_id"], "SAMPLE TEXT", {}, {})
+        edited = adapter.commit()
+
+        reopened = fitz.open(stream=edited, filetype="pdf")
+        try:
+            extracted = reopened[0].get_text()
+            self.assertIn("SAMPLE TEXT", extracted)
+            self.assertNotIn("HELLO WORLD", extracted)
+        finally:
+            reopened.close()
+
     def test_pdfium_raw_text_setter_is_exported(self):
         try:
             raw = importlib.import_module("pypdfium2.raw")
