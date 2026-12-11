@@ -54,6 +54,11 @@ class PdfTextEditEngineManager:
     def __init__(self) -> None:
         self._adapters: dict[str, PdfTextEditAdapter] = {}
 
+    @property
+    def registered_engine_ids(self) -> tuple[str, ...]:
+        """Stable, read-only view of registered adapter identifiers."""
+        return tuple(sorted(self._adapters))
+
     def register(self, adapter: PdfTextEditAdapter) -> None:
         engine_id = str(getattr(adapter, "engine_id", "")).strip()
         if not engine_id:
