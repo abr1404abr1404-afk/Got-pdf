@@ -33,6 +33,35 @@ def _object_key(document: Any, xref: int, key: str) -> str | None:
     return value if kind not in ("null", "none") and value else None
 
 
+
+def _cmap_cid_mapping_sample(data: bytes | None, *, limit: int = 64) -> list[dict[str, int]]:
+    """Read a bounded sample of simple Encoding CMap charcode-to-CID entries."""
+    if not data or limit < 1:
+        return []
+    sample = data[:4 * 1024 * 1024].decode("latin-1", errors="ignore")
+    mappings: list[dict[str, int]] = []
+    for block in re.findall(r"\\d+\\s+begincidchar\\b(.*?)\\bendcidchar\\b", sample, re.S):
+        for source, cid in re.findall(r"<([0-9A-Fa-f]+)>\\s+(\\d+)", block):
+            mappings.append({"charcode": int(source, 16), "cid": int(cid)})
+            if len(mappings) >= limit:
+                return mappings
+    for block in re.findall(r"\\d+\\s+begincidrange\\b(.*?)\\bendcidrange\\b", sample, re.S):
+        for first, last, cid_first in re.findall(
+            r"<([0-9A-Fa-f]+)>\\s+<([0-9A-Fa-f]+)>\\s+(\\d+)", block
+        ):
+            start, end, cid = int(first, 16), int(last, 16), int(cid_first)
+            if end < start:
+                continue
+            count = min(end - start + 1, limit - len(mappings))
+            mappings.extend(
+                {"charcode": start + offset, "cid": cid + offset}
+                for offset in range(count)
+            )
+            if len(mappings) >= limit:
+                return mappings
+    return mappings
+
+
 def _cmap_summary(data: bytes | None) -> dict[str, Any]:
     if not data:
         return {
@@ -138,7 +167,7 @@ def inspect_pdf_font_encodings(pdf_bytes: bytes, *, max_pages: int = 12) -> dict
                         entry["encoding_object"] = encoding_value
                         encoding_cmap_xref = _xref_from_value(encoding_value) if encoding_kind == "xref" else None
                         if encoding_cmap_xref:
-                            entry["encoding_cmap"] = _cmap_summary(document.xref_stream(encoding_cmap_xref))
+                            encoding_cmap_bytes = document.xref_stream(encoding_cmap_xref)\n                            entry["encoding_cmap"] = _cmap_summary(encoding_cmap_bytes)\n                            entry["encoding_cmap"]["cid_mapping_sample"] = _cmap_cid_mapping_sample(encoding_cmap_bytes)
                         descendant_value = document.xref_get_key(xref, "DescendantFonts")[1]
                         entry["descendant_fonts_object"] = descendant_value
                         for descendant_xref in _xref_references(descendant_value):
