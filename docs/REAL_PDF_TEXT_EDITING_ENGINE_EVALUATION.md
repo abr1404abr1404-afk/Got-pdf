@@ -60,7 +60,7 @@ For `edit_paragraph`, the planner reports the two commercial content-editor cand
 
 ### Runtime adapter gate
 
-Added `pdf_text_edit_engine_manager.py` as an Alfalqi-owned runtime contract, without installing or enabling a vendor SDK. An adapter must declare native text editing and pass a live availability/license probe. Arabic selection additionally requires RTL support; callers can require paragraph reflow, mixed-direction handling, font-metric preservation, Unicode preservation, and saved-output validation. Overlay-only adapters fail the native-edit gate. If multiple adapters qualify, the manager returns no automatic selection so the caller must make an explicit choice.
+Added `pdf_text_edit_engine_manager.py` as an Alfalqi-owned runtime contract, without installing or enabling a vendor SDK. An adapter must implement the complete `is_available`, `inspect`, `begin_edit`, `update_text`, `commit`, and `discard` interface, declare native text editing, and pass a live availability/license probe. An availability-only stub cannot register as an editing adapter. Arabic selection additionally requires RTL support; callers can require paragraph reflow, mixed-direction handling, font-metric preservation, Unicode preservation, and saved-output validation. Overlay-only adapters fail the native-edit gate. If multiple adapters qualify, the manager returns no automatic selection so the caller must make an explicit choice.
 
 Unit coverage is in `tests/test_pdf_text_edit_engine_manager.py`; the CI compile step and full unittest discovery include this contract. The read-only `GET /api/pdf/text-edit/engines` endpoint exposes candidate evidence and live registration status to clients, and explicitly reports that native editing is disabled until an eligible runtime adapter is registered.
 
@@ -69,8 +69,8 @@ Unit coverage is in `tests/test_pdf_text_edit_engine_manager.py`; the CI compile
 All new engines must implement an Alfalqi-owned adapter contract rather than expose vendor objects to the UI:
 
 1. `inspect(source, selection)` returns canonical object IDs, source fingerprints, geometry, text, font metadata, writing direction, and confidence.
-2. `beginEdit(snapshotRevision)` opens a transaction against an immutable source revision.
-3. `updateText(objectId, text, style, layout)` edits only a validated target and reports unsupported glyphs/fonts or reflow constraints.
+2. `begin_edit(snapshot_revision)` opens a transaction against an immutable source revision.
+3. `update_text(object_id, text, style, layout)` edits only a validated target and reports unsupported glyphs/fonts or reflow constraints.
 4. `commit()` returns a new PDF byte sequence and an engine provenance record. It must never overwrite the source.
 5. `discard()` abandons the uncommitted session.
 6. The independent validation service reopens the result and checks text extraction, visual rendering, page geometry, object integrity, and reachable references.
