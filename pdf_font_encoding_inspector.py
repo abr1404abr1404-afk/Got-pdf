@@ -157,9 +157,10 @@ def inspect_pdf_font_encodings(pdf_bytes: bytes, *, max_pages: int = 12) -> dict
                                 for stream_key in ("FontFile", "FontFile2", "FontFile3"):
                                     stream_refs = _xref_references(_object_key(document, descriptor_xref, stream_key) or "")
                                     if stream_refs:
-                                        descendant.setdefault("embedded_font_streams", []).append({
-                                            "key": stream_key, "xref": stream_refs[0]
-                                        })
+                                        stream_info = {"key": stream_key, "xref": stream_refs[0]}
+                                        descendant.setdefault("embedded_font_streams", []).append(stream_info)
+                                        if stream_info not in entry["embedded_font_streams"]:
+                                            entry["embedded_font_streams"].append(stream_info)
                             entry["descendant_font_details"].append(descendant)
                         if not entry["descendant_font_details"]:
                             descriptor_value = _object_key(document, xref, "FontDescriptor") or ""
@@ -170,9 +171,9 @@ def inspect_pdf_font_encodings(pdf_bytes: bytes, *, max_pages: int = 12) -> dict
                                 for stream_key in ("FontFile", "FontFile2", "FontFile3"):
                                     stream_refs = _xref_references(_object_key(document, descriptor_xref, stream_key) or "")
                                     if stream_refs:
-                                        entry["embedded_font_streams"].append({
-                                            "key": stream_key, "xref": stream_refs[0]
-                                        })
+                                        stream_info = {"key": stream_key, "xref": stream_refs[0]}
+                                        if stream_info not in entry["embedded_font_streams"]:
+                                            entry["embedded_font_streams"].append(stream_info)
                         kind, value = document.xref_get_key(xref, "ToUnicode")
                         cmap_xref = _xref_from_value(value) if kind == "xref" else None
                         if cmap_xref:
