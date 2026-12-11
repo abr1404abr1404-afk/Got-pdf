@@ -27,14 +27,14 @@ class PdfEnginePlannerTests(unittest.TestCase):
         self.assertIn("fontkit", missing)
         self.assertTrue(any("not implemented" in warning for warning in plan["warnings"]))
 
-    def test_native_edit_candidates_are_reported_without_being_selected(self):
+    def test_only_free_open_source_native_edit_candidate_is_listed(self):
+        from pdf_engine_planner import ENGINE_CANDIDATES, NATIVE_TEXT_EDIT_CANDIDATES
         plan = build_operation_plan(["edit_paragraph"])
         candidates = {item["engine"]: item for item in plan["candidate_adapters"]}
-        self.assertIn("apryse_webviewer", candidates)
-        self.assertIn("nutrient_web_sdk", candidates)
-        self.assertEqual(candidates["nutrient_web_sdk"]["arabic_rtl"], "documented_ltr_only")
-        self.assertNotIn("apryse_webviewer", plan["selected_engines"])
-        self.assertNotIn("nutrient_web_sdk", plan["selected_engines"])
+        self.assertEqual(NATIVE_TEXT_EDIT_CANDIDATES, ("pdfium_native_text",))
+        self.assertEqual(set(candidates), {"pdfium_native_text"})
+        self.assertEqual(ENGINE_CANDIDATES["pdfium_native_text"]["license"], "bsd_style_with_third_party_notices")
+        self.assertFalse(ENGINE_CANDIDATES["pdfium_native_text"]["production_enabled"])
 
     def test_mupdf_js_is_not_misclassified_as_native_text_editor(self):
         from pdf_engine_planner import ENGINE_CANDIDATES
