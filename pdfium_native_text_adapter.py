@@ -88,6 +88,7 @@ class PdfiumNativeTextAdapter:
                 try:
                     text_objects = list(page.get_objects(
                         filter=[raw.FPDF_PAGEOBJ_TEXT],
+                        max_depth=0,
                         textpage=textpage,
                     ))
                     for index, obj in enumerate(text_objects):
@@ -164,7 +165,7 @@ class PdfiumNativeTextAdapter:
                 page = self._document[page_index]
                 self._pages[page_index] = page
             text_objects = list(page.get_objects(
-                filter=[self._raw.FPDF_PAGEOBJ_TEXT]
+                filter=[self._raw.FPDF_PAGEOBJ_TEXT], max_depth=0
             ))
             if object_index >= len(text_objects):
                 raise ValueError("The selected text object no longer exists.")
@@ -206,6 +207,7 @@ class PdfiumNativeTextAdapter:
                     try:
                         text_objects = list(page.get_objects(
                             filter=[self._raw.FPDF_PAGEOBJ_TEXT],
+                            max_depth=0,
                             textpage=textpage,
                         ))
                         if object_index >= len(text_objects):
