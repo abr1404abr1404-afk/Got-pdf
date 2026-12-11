@@ -33,12 +33,12 @@ Important limits found in source and tests:
 
 The read-only `GET /api/pdf/engines` endpoint exposes the engine catalogue, capabilities, routed operations, candidate adapters, and whether runtime availability has been explicitly confirmed. `POST /api/pdf/operations/plan` remains the task-level routing preview. The inventory does not initialize optional workers, install vendor SDKs, acquire licenses, or execute edits. An engine marked `source_present`, `declared_dependency`, `optional_opt_in`, or `candidate_not_installed` must not be presented as runtime-ready without an explicit successful runtime probe.
 
-The intended composition is per task step: PDF.js for browser rendering and preview; PyMuPDF for inspection, extraction, geometry, and independent output checks; pdf-lib for overlays, forms, and page operations; OCR workers for recognition when a page needs OCR; HarfBuzz for shaping diagnostics; and a qualified native text adapter for editing existing PDF text objects. Candidate engines remain optional and are not promoted solely because they appear in the inventory. Got-pdf is intended to remain free: commercial SDKs, paid APIs, subscription services, and vendor-licensed editing engines are excluded from implementation and routing.
+The intended composition is per task step: PDF.js for browser rendering and preview; PyMuPDF for inspection, extraction, geometry, and independent output checks; pdf-lib for overlays, forms, and page operations; OCR workers for recognition when a page needs OCR; HarfBuzz for shaping diagnostics; and a qualified native text adapter for editing existing PDF text objects. Candidate engines remain optional and are not promoted solely because they appear in the inventory. Got-pdf is intended to remain free: paid APIs, subscription services, and vendor-licensed editing engines are excluded from implementation and routing.
 
 
 ### PDF font encoding diagnostic
 
-`POST /api/pdf/fonts/inspect` accepts one PDF upload and reports each referenced font resource, its encoding label, font subtype, descendant-font reference, and whether a ToUnicode CMap is present (including basic `bfchar`/`bfrange` counts). It is read-only and is intended to guide the next PDFium font-mapping investigation. A ToUnicode map is not a glyph-ID-to-CID map and does not prove that shaped Arabic glyphs can be written back into the embedded subset font. The endpoint deliberately returns `arabic_editing_ready: false` and never modifies the uploaded PDF.
+`POST /api/pdf/fonts/inspect` accepts one PDF upload and reports each referenced font resource, its encoding label, font subtype, descendant-font reference, and whether a ToUnicode CMap is present (including declared `codespace`, `bfchar`, and `bfrange` block counts for both Encoding and ToUnicode CMaps). It is read-only and is intended to guide the next PDFium font-mapping investigation. A ToUnicode map is not a glyph-ID-to-CID map and does not prove that shaped Arabic glyphs can be written back into the embedded subset font. The endpoint deliberately returns `arabic_editing_ready: false` and never modifies the uploaded PDF.
 
 ## Candidate assessment
 
@@ -61,7 +61,7 @@ Paid/commercial SDKs and hosted APIs are intentionally excluded from the candida
 The read-only planner now exposes `ENGINE_CANDIDATES` separately from installed/runtime engines:
 
 - `pdfium_native_text`: open-source experimental adapter now exists in `pdfium_native_text_adapter.py`. It calls PDFium’s existing-text-object setter through pypdfium2, but is deliberately limited to ASCII/LTR, has no paragraph reflow, and is not registered in production. Arabic shaping, font mapping, metric preservation, and Arabic save integrity remain unproven.
-- `excluded_commercial_sdk`: commercial evaluation only; Arabic RTL requires real-PDF validation.
+- `excluded commercial SDK`: commercial evaluation only; Arabic RTL requires real-PDF validation.
 - `excluded_commercial_sdk`: commercial evaluation only; current documented text-editor support is LTR.
 - `mupdf_js`: supporting PDF engine; native in-place text rewriting is not documented in the reviewed public API.
 
