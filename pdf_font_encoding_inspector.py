@@ -19,7 +19,7 @@ def _xref_from_value(value: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
-def _cmap_summary(data: bytes | None) -> dict[str, Any]:
+def _xref_references(value: str) -> list[int]:\n    """Return indirect object references embedded in a PDF object value."""\n    return [int(match.group(1)) for match in _XREF_REF_RE.finditer(value or "")]\n\n\ndef _object_key(document: Any, xref: int, key: str) -> str | None:\n    try:\n        kind, value = document.xref_get_key(xref, key)\n    except (RuntimeError, ValueError, IndexError):\n        return None\n    return value if kind not in ("null", "none") and value else None\n\n\ndef _cmap_summary(data: bytes | None) -> dict[str, Any]:
     if not data:
         return {
             "present": False,
