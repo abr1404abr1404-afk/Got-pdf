@@ -77,6 +77,14 @@ class PdfiumNativeTextAdapterTests(unittest.TestCase):
 
         reopened_snapshot = adapter.inspect(edited, {"page_index": 0})
         self.assertTrue(any(item["text"] == "SAMPLE TEXT" for item in reopened_snapshot["objects"]))
+        self.assertEqual(len(snapshot["objects"]), len(reopened_snapshot["objects"]))
+
+        original_check = pymupdf.open(stream=source, filetype="pdf")
+        try:
+            self.assertIn("HELLO WORLD", original_check[0].get_text())
+            self.assertNotIn("SAMPLE TEXT", original_check[0].get_text())
+        finally:
+            original_check.close()
 
     def test_pdfium_raw_text_setter_is_exported(self):
         try:
