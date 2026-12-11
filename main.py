@@ -53,7 +53,7 @@ from ocr_quality import assess_ocr_quality, should_retry_ocr_quality
 from ocr_engine_selection import select_ocr_candidate, engine_capability_report
 from optional_ocr_workers import run_optional_ocr_worker
 from ocr_region_fusion import fuse_ocr_regions
-from pdf_engine_planner import build_operation_plan, ENGINE_CANDIDATES
+from pdf_engine_planner import build_operation_plan, build_engine_inventory, ENGINE_CANDIDATES
 from pdf_text_edit_engine_manager import PdfTextEditEngineManager
 from pymupdf_adapter import inspect_pdf_to_snapshot
 from document_reconciliation import reconcile_document_snapshots
@@ -2237,6 +2237,12 @@ async def pdf_text_edit_engine_status():
         "source_modified": False,
         "pdf_written": False,
     }
+
+
+@app.get("/api/pdf/engines")
+async def pdf_engine_inventory():
+    """List engines, routed operations, and known runtime availability."""
+    return build_engine_inventory()
 
 
 @app.post("/api/pdf/operations/plan")
