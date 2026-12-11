@@ -29,15 +29,22 @@ def _cmap_summary(data: bytes | None) -> dict[str, Any]:
             "bfrange_block_count": 0,
             "sample_truncated": False,
         }
-    sample = data[:4 * 1024 * 1024].decode("latin-1", errors="ignore")
+    sample_bytes = data[:4 * 1024 * 1024]
+    sample = sample_bytes.decode("latin-1", errors="ignore")
     return {
         "present": True,
         "bytes": len(data),
-        "has_codespace_range": "begincodespacerange" in sample,
-        "bfchar_entries": sum(int(v) for v in re.findall(r"(\d+)\s+beginbfchar", sample)),
-        "bfrange_entries": sum(int(v) for v in re.findall(r"(\d+)\s+beginbfrange", sample)),
+        "codespace_range_block_count": sum(
+            int(value) for value in re.findall(r"(\d+)\s+begincodespacerange", sample)
+        ),
+        "bfchar_block_count": sum(
+            int(value) for value in re.findall(r"(\d+)\s+beginbfchar", sample)
+        ),
+        "bfrange_block_count": sum(
+            int(value) for value in re.findall(r"(\d+)\s+beginbfrange", sample)
+        ),
+        "sample_truncated": len(data) > len(sample_bytes),
     }
-
 
 def inspect_pdf_font_encodings(pdf_bytes: bytes, *, max_pages: int = 12) -> dict[str, Any]:
     """Summarize font encoding and ToUnicode CMap references without modifying PDF."""
