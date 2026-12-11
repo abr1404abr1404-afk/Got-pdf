@@ -58,6 +58,12 @@ The read-only planner now exposes `ENGINE_CANDIDATES` separately from installed/
 
 For `edit_paragraph`, the planner reports the two commercial content-editor candidates in `candidate_adapters`, but does not select or execute either. They do not change the planner's blocked status, selected engines, or runtime dependencies. MuPDF.js is intentionally not included as a native text-edit candidate.
 
+### Runtime adapter gate
+
+Added `pdf_text_edit_engine_manager.py` as an Alfalqi-owned runtime contract, without installing or enabling a vendor SDK. An adapter must declare native text editing and pass a live availability/license probe. Arabic selection additionally requires RTL support; callers can require paragraph reflow, mixed-direction handling, font-metric preservation, Unicode preservation, and saved-output validation. Overlay-only adapters fail the native-edit gate. If multiple adapters qualify, the manager returns no automatic selection so the caller must make an explicit choice.
+
+Unit coverage is in `tests/test_pdf_text_edit_engine_manager.py`; the CI compile step and full unittest discovery include this contract.
+
 ## Integration design
 
 All new engines must implement an Alfalqi-owned adapter contract rather than expose vendor objects to the UI:
