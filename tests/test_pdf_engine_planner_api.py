@@ -32,7 +32,7 @@ class PdfEnginePlannerApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("pdfium_native_text", payload["candidates"])
         self.assertEqual(
             payload["candidates"]["pdfium_native_text"]["state"],
-            "public_edit_api_available_not_integrated",
+            "experimental_adapter_not_registered",
         )
 
     async def test_planner_endpoint_returns_multi_engine_plan_without_pdf(self):
