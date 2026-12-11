@@ -49,6 +49,24 @@ class PdfEnginePlannerApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(payload["source_modified"])
         self.assertFalse(payload["pdf_written"])
 
+    async def test_font_inspection_endpoint_reports_diagnostic_only(self):
+        import pymupdf
+        doc = pymupdf.open()
+        page = doc.new_page()
+        page.insert_text((72, 72), "Arabic font diagnostic", fontname="helv")
+        data = doc.tobytes()
+        doc.close()
+        response = await self.client.post(
+            "/api/pdf/fonts/inspect", files={"file": ("sample.pdf", data, "application/pdf")}
+        )
+        self.assertEqual(response.status_code, 200, response.text[:300])
+        payload = response.json()
+        self.assertEqual(payload["mode"], "read_only_pdf_font_encoding_diagnostic")
+        self.assertGreaterEqual(payload["font_count"], 1)
+        self.assertFalse(payload["arabic_editing_ready"])
+        self.assertFalse(payload["pdf_modified"])
+        self.assertFalse(payload["pdf_written"])
+
     async def test_planner_endpoint_returns_multi_engine_plan_without_pdf(self):
         response = await self.client.post(
             "/api/pdf/operations/plan",
