@@ -33,7 +33,7 @@ Important limits found in source and tests:
 
 The read-only `GET /api/pdf/engines` endpoint exposes the engine catalogue, capabilities, routed operations, candidate adapters, and whether runtime availability has been explicitly confirmed. `POST /api/pdf/operations/plan` remains the task-level routing preview. The inventory does not initialize optional workers, install vendor SDKs, acquire licenses, or execute edits. An engine marked `source_present`, `declared_dependency`, `optional_opt_in`, or `candidate_not_installed` must not be presented as runtime-ready without an explicit successful runtime probe.
 
-The intended composition is per task step: PDF.js for browser rendering and preview; PyMuPDF for inspection, extraction, geometry, and independent output checks; pdf-lib for overlays, forms, and page operations; OCR workers for recognition when a page needs OCR; HarfBuzz for shaping diagnostics; and a qualified native text adapter for editing existing PDF text objects. Candidate engines remain optional and are not promoted solely because they appear in the inventory. Commercial services require user-provided licensing and configuration.
+The intended composition is per task step: PDF.js for browser rendering and preview; PyMuPDF for inspection, extraction, geometry, and independent output checks; pdf-lib for overlays, forms, and page operations; OCR workers for recognition when a page needs OCR; HarfBuzz for shaping diagnostics; and a qualified native text adapter for editing existing PDF text objects. Candidate engines remain optional and are not promoted solely because they appear in the inventory. Got-pdf is intended to remain free: commercial SDKs, paid APIs, subscription services, and vendor-licensed editing engines are excluded from implementation and routing.
 
 
 ### PDF font encoding diagnostic
@@ -44,34 +44,28 @@ The intended composition is per task step: PDF.js for browser rendering and prev
 
 | Candidate | Evidence-backed capability | Arabic / RTL status | Decision |
 |---|---|---|---|
-| Apryse WebViewer | Vendor documents PDF text/image editing and exposes a content-edit API surface. | Not established by the reviewed public evidence; requires tests on the project's Arabic corpus. | **Primary commercial proof-of-concept candidate**, subject to licensing and a technical trial. |
-| Nutrient Web SDK Content Editor | Vendor documents editing existing text blocks and a programmatic content-editing API. | Its current Web SDK text-editor guide explicitly says content editing supports LTR only. | Keep as a comparison candidate, **not eligible for Arabic production editing** unless vendor demonstrates RTL support. |
-| PDFium native text API | Public `FPDFText_SetText` replaces text on an existing text page object; experimental APIs expose character codes and positions. | Not established by the setter API; font mapping, shaping, bidi, glyph positioning, and Arabic round-trip need implementation and corpus tests. | **Best free native-edit foundation to prototype**, but not integrated or production-ready. |
-| MuPDF.js | Official WASM bindings provide rendering, structured text extraction, annotations, redaction, page operations, and PDF serialization. | No public API for native in-place text-block rewriting was identified in this review. | Useful supporting PDF engine; **do not label it a native text editor**. |
-| Existing PDFium/EditCore | Existing integration attempts low-level text editing and splice-based export. | Current Arabic export gate is failing. | Preserve as an existing experimental adapter; fix and test independently. |
-| PyMuPDF | Existing inspection and bounded text/object operations, redaction, image/vector operations. | Current Arabic replacement path is not native editable text. | Keep for inspection, safe operations, and independent validation; not the paragraph editor. |
+| PDFium native text API | Public `FPDFText_SetText` replaces text on an existing text page object; experimental APIs expose character codes and positions. | Font mapping, shaping, bidi, glyph positioning, and Arabic round-trip remain unproven. | **Only native-edit foundation under active evaluation**; free/open-source, but not production-ready. |
+| MuPDF.js | Official WASM bindings provide rendering, structured text extraction, annotations, redaction, page operations, and serialization. | No public API for native in-place text-block rewriting was identified in this review. | Supporting engine only; license obligations must be reviewed before distribution. |
+| Existing PDFium/EditCore | Existing integration attempts low-level text editing and splice-based export. | Current Arabic export gate has failed. | Preserve as experimental; fix and test independently. |
+| PyMuPDF | Existing inspection and bounded object operations. | Current Arabic replacement path is not native editable text. | Keep for inspection and independent validation, not paragraph editing. |
+
+Paid/commercial SDKs and hosted APIs are intentionally excluded from the candidate registry and all routing plans. They must not be added back unless the product's free-only requirement is explicitly changed.
 
 ### Evidence links
 
-- Apryse WebViewer product capabilities: https://apryse.com/products/webviewer
-- Apryse ContentEditManager API: https://sdk.apryse.com/api/web/Core.ContentEditManager.html
-- Nutrient Web SDK text editing guide and LTR limitation: https://www.nutrient.io/guides/web/editor/edit-text/
-- Nutrient content editing API: https://www.nutrient.io/guides/web/editor/content-editor-api/
-- Official PDFium page-object editing API (`FPDFText_SetText`, experimental charcode/position setters): https://pdfium.googlesource.com/pdfium/+/refs/heads/main/public/fpdf_edit.h
+- Official PDFium page-object editing API: https://pdfium.googlesource.com/pdfium/+/refs/heads/main/public/fpdf_edit.h
 - Official MuPDF.js API and licensing: https://github.com/ArtifexSoftware/mupdf.js/
-
-Vendor feature pages establish that a feature is advertised, not that it will preserve Arabic shaping, embedded fonts, complex PDF operators, or the specific documents in this repository. Those properties must be proven with our fixtures.
 
 ## Implemented in this evaluation step
 
 The read-only planner now exposes `ENGINE_CANDIDATES` separately from installed/runtime engines:
 
 - `pdfium_native_text`: open-source experimental adapter now exists in `pdfium_native_text_adapter.py`. It calls PDFium’s existing-text-object setter through pypdfium2, but is deliberately limited to ASCII/LTR, has no paragraph reflow, and is not registered in production. Arabic shaping, font mapping, metric preservation, and Arabic save integrity remain unproven.
-- `apryse_webviewer`: commercial evaluation only; Arabic RTL requires real-PDF validation.
-- `nutrient_web_sdk`: commercial evaluation only; current documented text-editor support is LTR.
+- `excluded_commercial_sdk`: commercial evaluation only; Arabic RTL requires real-PDF validation.
+- `excluded_commercial_sdk`: commercial evaluation only; current documented text-editor support is LTR.
 - `mupdf_js`: supporting PDF engine; native in-place text rewriting is not documented in the reviewed public API.
 
-For `edit_paragraph`, the planner reports PDFium and the two commercial content-editor candidates in `candidate_adapters`, but does not select or execute any of them. They do not change the planner's blocked status, selected engines, or runtime dependencies. PDFium is the preferred free proof-of-concept foundation; its text setter does not itself provide Arabic shaping or paragraph reflow. MuPDF.js is intentionally not included as a native text-edit candidate.
+For `edit_paragraph`, the planner reports PDFium as the sole native text-edit candidate, but does not select or execute it. It does not change the planner's blocked status, selected engines, or runtime dependencies. PDFium is the free proof-of-concept foundation; its text setter does not itself provide Arabic shaping or paragraph reflow. MuPDF.js remains a supporting engine, not a native text-edit candidate.
 
 ### Runtime adapter gate
 
