@@ -12,7 +12,7 @@ from typing import Any
 
 _MAX_PDF_BYTES = 50 * 1024 * 1024
 _MAX_PAGES = 300
-_XREF_RE = re.compile(r"^(?:xref\\s+)?(\\d+)\\s+\\d+\\s+R$")
+_XREF_RE = re.compile(r"^(?:xref\s+)?(\d+)\s+\d+\s+R$")
 
 
 def _xref_from_value(value: str) -> int | None:
@@ -34,8 +34,8 @@ def _cmap_summary(data: bytes | None) -> dict[str, Any]:
         "present": True,
         "bytes": len(data),
         "has_codespace_range": "begincodespacerange" in sample,
-        "bfchar_entries": sum(int(v) for v in re.findall(r"(\\d+)\\s+beginbfchar", sample)),
-        "bfrange_entries": sum(int(v) for v in re.findall(r"(\\d+)\\s+beginbfrange", sample)),
+        "bfchar_entries": sum(int(v) for v in re.findall(r"(\d+)\s+beginbfchar", sample)),
+        "bfrange_entries": sum(int(v) for v in re.findall(r"(\d+)\s+beginbfrange", sample)),
     }
 
 
