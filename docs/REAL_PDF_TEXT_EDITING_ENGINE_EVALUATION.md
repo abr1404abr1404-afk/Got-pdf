@@ -54,7 +54,7 @@ Vendor feature pages establish that a feature is advertised, not that it will pr
 
 The read-only planner now exposes `ENGINE_CANDIDATES` separately from installed/runtime engines:
 
-- `pdfium_native_text`: open-source candidate; PDFium exposes a native text-object replacement API, but the candidate is not integrated. Arabic shaping, font mapping, paragraph reflow, and saved-output integrity remain unproven.
+- `pdfium_native_text`: open-source experimental adapter now exists in `pdfium_native_text_adapter.py`. It calls PDFium’s existing-text-object setter through pypdfium2, but is deliberately limited to ASCII/LTR, has no paragraph reflow, and is not registered in production. Arabic shaping, font mapping, metric preservation, and Arabic save integrity remain unproven.
 - `apryse_webviewer`: commercial evaluation only; Arabic RTL requires real-PDF validation.
 - `nutrient_web_sdk`: commercial evaluation only; current documented text-editor support is LTR.
 - `mupdf_js`: supporting PDF engine; native in-place text rewriting is not documented in the reviewed public API.
@@ -65,7 +65,7 @@ For `edit_paragraph`, the planner reports PDFium and the two commercial content-
 
 Added `pdf_text_edit_engine_manager.py` as an Alfalqi-owned runtime contract, without installing or enabling a vendor SDK. An adapter must implement the complete `is_available`, `inspect`, `begin_edit`, `update_text`, `commit`, and `discard` interface, declare native text editing, and pass a live availability/license probe. An availability-only stub cannot register as an editing adapter. Arabic selection additionally requires RTL support; callers can require paragraph reflow, mixed-direction handling, font-metric preservation, Unicode preservation, and saved-output validation. Overlay-only adapters fail the native-edit gate. If multiple adapters qualify, the manager returns no automatic selection so the caller must make an explicit choice.
 
-Unit coverage is in `tests/test_pdf_text_edit_engine_manager.py`; the CI compile step and full unittest discovery include this contract. The read-only `GET /api/pdf/text-edit/engines` endpoint exposes candidate evidence and live registration status to clients, and explicitly reports that native editing is disabled until an eligible runtime adapter is registered.
+Unit coverage is in `tests/test_pdf_text_edit_engine_manager.py`; the CI compile step and full unittest discovery include this contract. The read-only `GET /api/pdf/text-edit/engines` endpoint exposes candidate evidence and live registration status to clients, and explicitly reports that native editing is disabled until an eligible runtime adapter is registered. The PDFium proof of concept is intentionally not wired into the production manager or Docker runtime.
 
 ## Integration design
 
@@ -107,14 +107,23 @@ Before adding a commercial SDK or an open-source package:
 
 MuPDF.js is offered under AGPLv3 or a commercial license; the applicable obligations must be reviewed before distribution or network-service use.
 
+## PDFium proof-of-concept status
+
+- `pdfium_native_text_adapter.py` implements the complete manager adapter contract and uses `pypdfium2.raw.FPDFText_SetText` to replace an existing page text object.
+- `requirements-pdfium.txt` keeps the pypdfium2 dependency optional; the production Docker images do not install it.
+- The prototype rejects non-ASCII source/replacement text and non-empty style/layout overrides. Its capability declaration explicitly sets Arabic RTL, mixed direction, paragraph reflow, font-metric preservation, and Unicode preservation to false.
+- `inspect()` returns object IDs scoped to a SHA-256 source revision. `begin_edit()` rejects stale revisions. `commit()` saves to new bytes and reopens the result to verify the changed object; it never overwrites the input.
+- PDFium calls are guarded by a process-wide lock because the pypdfium2 documentation warns that PDFium is not thread-safe across concurrent calls.
+- A dedicated CI job installs the optional package, checks the raw setter binding, and exercises a real LTR text-object replacement generated with PyMuPDF. This is a proof-of-concept only, not an Arabic acceptance test.
+
 ## Next implementation gates
 
-1. Prototype PDFium `FPDFText_SetText` against existing text page objects in an isolated test harness; verify object identity, font mapping, and reopen/save behavior.
-2. Test Arabic glyph mapping and shaping separately; do not mark PDFium RTL-capable merely because its API accepts UTF-16 input.
-3. Add paragraph reflow only after measuring glyph advances and preserving text matrices, character spacing, and line geometry.
-4. Run the Arabic corpus and independent parser checks before any UI integration.
-5. Keep Apryse and Nutrient as optional comparison candidates; do not make either a prerequisite for the free PDFium prototype.
-6. Enable one adapter behind a feature flag only after all acceptance gates pass.
+1. Get the isolated ASCII/LTR PDFium replacement round-trip green in CI before any runtime registration.
+2. Add independent visual comparison and object-geometry checks to the prototype test.
+3. Investigate font encoding/subset behavior and glyph advances without claiming Arabic support.
+4. Build an Arabic shaping/layout layer and prove bidi, glyph mapping, and saved Unicode independently before changing the adapter capability flags.
+5. Add paragraph reflow only after measuring glyph advances and preserving text matrices, character spacing, and line geometry.
+6. Keep the adapter outside the production manager and Docker runtime until the Arabic corpus and independent parser checks pass.
 
 ## Explicit non-goals
 
