@@ -114,7 +114,9 @@ MuPDF.js is offered under AGPLv3 or a commercial license; the applicable obligat
 - The prototype rejects non-ASCII source/replacement text and non-empty style/layout overrides. Its capability declaration explicitly sets Arabic RTL, mixed direction, paragraph reflow, font-metric preservation, and Unicode preservation to false.
 - `inspect()` returns object IDs scoped to a SHA-256 source revision and enumerates direct page text objects only (nested Form XObjects are intentionally excluded). `begin_edit()` rejects stale revisions. `commit()` saves to new bytes and reopens the result to verify the changed object; it never overwrites the input.
 - PDFium calls are guarded by a process-wide lock because the pypdfium2 documentation warns that PDFium is not thread-safe across concurrent calls.
-- A dedicated CI job installs the optional package, checks the raw setter binding, and exercises a real LTR text-object replacement generated with PyMuPDF. This is a proof-of-concept only, not an Arabic acceptance test.
+- The pinned PDFium API also exposes experimental `FPDFText_SetCharcodes` and `FPDFText_SetPositions` bindings. The former accepts PDF text charcodes; the latter accepts one relative position for every character after the first (N - 1 values). These are low-level layout primitives, not an Arabic shaping or bidi engine. A future Arabic path must still resolve shaped glyphs to the selected PDF font's encoded charcodes, calculate advances/positions, and preserve a correct Unicode mapping for extraction and search.
+- CI now checks that both experimental bindings are actually exported by the pinned pypdfium2 build, in addition to the existing-text-object round-trip. This proves API availability only; it does not prove the semantics or correctness of Arabic rendering, extraction, or saved output.
+- A dedicated CI job installs the optional package and exercises a real LTR text-object replacement generated with PyMuPDF. This remains a proof-of-concept only, not an Arabic acceptance test.
 
 ## Next implementation gates
 
