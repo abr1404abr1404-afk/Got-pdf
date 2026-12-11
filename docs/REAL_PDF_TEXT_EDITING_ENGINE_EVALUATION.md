@@ -38,7 +38,7 @@ The intended composition is per task step: PDF.js for browser rendering and prev
 
 ### PDF font encoding diagnostic
 
-`POST /api/pdf/fonts/inspect` accepts one PDF upload and reports each referenced font resource, its encoding label, font subtype, descendant-font reference, and whether a ToUnicode CMap is present (including declared `codespace`, `bfchar`, and `bfrange` block counts for both Encoding and ToUnicode CMaps). It is read-only and is intended to guide the next PDFium font-mapping investigation. A ToUnicode map is not a glyph-ID-to-CID map and does not prove that shaped Arabic glyphs can be written back into the embedded subset font. The endpoint deliberately returns `arabic_editing_ready: false` and never modifies the uploaded PDF.
+`POST /api/pdf/fonts/inspect` accepts one PDF upload and reports each referenced font resource, its encoding label, font subtype, descendant Type 0/CID font objects, CIDSystemInfo, font-descriptor references, embedded font-stream references, and whether a ToUnicode CMap is present (including declared `codespace`, `bfchar`, and `bfrange` block counts for both Encoding and ToUnicode CMaps). It reports object references only; it does not extract, decode, or redistribute embedded font programs. It is read-only and is intended to guide the next PDFium font-mapping investigation. A ToUnicode map is not a glyph-ID-to-CID map and does not prove that shaped Arabic glyphs can be written back into the embedded subset font. The endpoint deliberately returns `arabic_editing_ready: false` and never modifies the uploaded PDF.
 
 ## Candidate assessment
 
@@ -130,7 +130,7 @@ MuPDF.js is offered under AGPLv3 or a commercial license; the applicable obligat
 1. Keep the isolated ASCII/LTR PDFium replacement round-trip green in CI; it is a narrow proof of native text-object replacement only.
 2. Keep independent visual comparison, page-geometry checks, object-count checks, and reopen/extraction verification in the prototype tests.
 3. The optional HarfBuzz diagnostic now proves Unicode Arabic shaping against a real OpenType font and reports glyph clusters/positions; it does not prove PDF font encoding or PDF serialization.
-4. Investigate PDF font encoding/subset behavior: map shaped glyph IDs to the exact embedded font's PDF character codes/CIDs and preserve a correct ToUnicode mapping. Prove rendering, extraction, search, and copy after save with independent PDF parsers.
+4. The read-only font inspector now reports descendant CID font objects, CIDSystemInfo, font descriptors, and embedded font stream references. Next, inspect representative Type0/CID fixtures and validate the Encoding CMap character-code-to-CID mapping separately from ToUnicode character-code-to-Unicode mapping. Only then investigate mapping shaped glyph IDs to the exact embedded font's PDF character codes/CIDs. Prove rendering, extraction, search, and copy after save with independent PDF parsers.
 5. Add bidi run segmentation and mixed Arabic/Latin/numeric tests, then compare glyph placement against a trusted renderer before changing any Arabic capability flags.
 6. Add paragraph reflow only after measuring glyph advances and preserving text matrices, character spacing, line geometry, and neighboring objects.
 7. Keep the adapter outside the production manager and Docker runtime until the full Arabic corpus and independent parser checks pass.
