@@ -30,7 +30,7 @@ from pdf_to_docx import analyze_pdf_docx_quality, create_ocr_docx
 import main
 
 ROOT = Path("tests/e2e")
-FIXTURE = ROOT / "fixtures" / "real-dubai-law.pdf"
+FIXTURE = ROOT / "fixtures" / "real-roads-buildings-arabic.pdf"
 OUT = ROOT / "artifacts"
 OUT.mkdir(parents=True, exist_ok=True)
 
