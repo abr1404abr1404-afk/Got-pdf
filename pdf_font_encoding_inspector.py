@@ -98,10 +98,16 @@ def _cmap_unicode_mapping_sample(data: bytes | None, *, limit: int = 64) -> list
                 return mappings
             if scalar_hex is not None:
                 initial = int(scalar_hex, 16)
+                if len(scalar_hex) % 2:
+                    continue
                 width = len(scalar_hex) // 2
                 for offset in range(count):
-                    encoded = (initial + offset).to_bytes(width, "big")
-                    mappings.append({"charcode": start + offset, "unicode": encoded.decode("utf-16-be", errors="replace")})
+                    try:
+                        encoded = (initial + offset).to_bytes(width, "big")
+                        decoded = encoded.decode("utf-16-be")
+                    except (OverflowError, UnicodeDecodeError):
+                        continue
+                    mappings.append({"charcode": start + offset, "unicode": decoded})
             else:
                 destinations = re.findall(r"<([0-9A-Fa-f]+)>", array_body or "")
                 for offset, destination in enumerate(destinations[:count]):
