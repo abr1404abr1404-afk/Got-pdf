@@ -2790,13 +2790,23 @@ function keepActiveEditorVisible(){
       // Absolute PDF overlays can extend slightly beyond the document's
       // natural scroll range. Add only the missing scroll runway while the
       // keyboard is open, then use it to bring the caret fully into view.
-      const remaining=active.getBoundingClientRect().bottom-(bottom-margin);
+      let remaining=active.getBoundingClientRect().bottom-(bottom-margin);
       if(remaining>1){
         const main=document.querySelector("main");
         if(main){
           const current=parseFloat(getComputedStyle(main).paddingBottom)||0;
-          main.style.paddingBottom=(current+remaining+8)+"px";
-          window.scrollBy({top:remaining+8,behavior:"auto"});
+          main.style.paddingBottom=(current+remaining+24)+"px";
+          // Let the larger document scroll range commit before consuming it.
+          void main.offsetHeight;
+          requestAnimationFrame(()=>{
+            const latest=document.querySelector(".ov.edit .t[contenteditable=true]");
+            if(!latest)return;
+            const vvNow=window.visualViewport;
+            const visibleBottom=(vvNow?.offsetTop||0)+(vvNow?.height||innerHeight)-margin;
+            const stillHidden=latest.getBoundingClientRect().bottom-visibleBottom;
+            if(stillHidden>1)window.scrollBy({top:stillHidden+4,behavior:"auto"});
+            redock();
+          });
         }
       }
     }
