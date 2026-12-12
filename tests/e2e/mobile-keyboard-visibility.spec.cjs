@@ -73,9 +73,29 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
         viewportHeight: vv?.height ?? innerHeight
       };
     });
+    const scrollDiagnostics = await page.evaluate(() => {
+      const active = document.querySelector(".ov.edit .t[contenteditable=true]");
+      const main = document.querySelector("main");
+      const ancestors = [];
+      for (let el = active?.parentElement; el && el !== document.documentElement; el = el.parentElement) {
+        const cs = getComputedStyle(el), r = el.getBoundingClientRect();
+        ancestors.push({tag:el.tagName,id:el.id,className:String(el.className||""),scrollTop:el.scrollTop,
+          scrollHeight:el.scrollHeight,clientHeight:el.clientHeight,overflowY:cs.overflowY,top:r.top,bottom:r.bottom});
+      }
+      const root = document.scrollingElement;
+      return {
+        main: main ? {scrollTop:main.scrollTop,scrollHeight:main.scrollHeight,clientHeight:main.clientHeight,
+          overflowX:getComputedStyle(main).overflowX,overflowY:getComputedStyle(main).overflowY,
+          paddingBottom:getComputedStyle(main).paddingBottom,dataset:{...main.dataset}} : null,
+        windowScrollY:window.scrollY,
+        documentScroller:root?{tag:root.tagName,scrollTop:root.scrollTop,scrollHeight:root.scrollHeight,clientHeight:root.clientHeight}:null,
+        visualViewport:window.visualViewport?{height:visualViewport.height,offsetTop:visualViewport.offsetTop,pageTop:visualViewport.pageTop}:null,
+        ancestors
+      };
+    });
     if (!after.found || !after.focused || !after.caretInsideEditor ||
         after.bottom > after.viewportBottom - 1 || after.top < -1) {
-      throw new Error("Active PDF text was not kept visible when the keyboard reduced the viewport: " + JSON.stringify({ before, after, errors }));
+      throw new Error("Active PDF text was not kept visible when the keyboard reduced the viewport: " + JSON.stringify({ before, after, scrollDiagnostics, errors }));
     }
     if (errors.length) throw new Error("Browser page errors: " + errors.join(" | "));
     console.log(JSON.stringify({ status: "passed", before, after, browserErrors: errors }, null, 2));
