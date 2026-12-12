@@ -1,4 +1,4 @@
-name: Real Arabic OCR browser end-to-end
+name: Real Arabic OCR and native EditCore validation
 on:
   push:
     branches: [main, "feature/**", "work/**"]
