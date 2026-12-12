@@ -2758,7 +2758,30 @@ function dock(el,tb){
   tb.style.left=(x-originX)+"px";tb.style.top=(y-originY)+"px";
 }
 const redock=()=>document.querySelectorAll(".ov.sel,.im.sel").forEach(x=>dock(x,x.querySelector(".tb")));
-addEventListener("scroll",redock,true);addEventListener("resize",redock);if(window.visualViewport){visualViewport.addEventListener("resize",redock);visualViewport.addEventListener("scroll",redock)}
+let editorViewportFrame=0;
+function keepActiveEditorVisible(){
+  if(editorViewportFrame)return;
+  editorViewportFrame=requestAnimationFrame(()=>{
+    editorViewportFrame=0;
+    const vv=window.visualViewport,active=document.querySelector(".ov.edit .t[contenteditable=true]");
+    if(!vv||!active)return;
+    const layoutHeight=document.documentElement.clientHeight||innerHeight;
+    // A substantial visual-viewport reduction is the reliable cross-browser
+    // signal that the on-screen keyboard is covering part of the document.
+    if(vv.height>=layoutHeight-120)return;
+    const r=active.getBoundingClientRect(),top=vv.offsetTop||0,bottom=top+vv.height,margin=16;
+    let delta=0;
+    if(r.bottom>bottom-margin)delta=r.bottom-(bottom-margin);
+    else if(r.top<top+margin)delta=r.top-(top+margin);
+    if(Math.abs(delta)>1)window.scrollBy({top:delta,behavior:"auto"});
+    redock();
+  });
+}
+addEventListener("scroll",redock,true);addEventListener("resize",redock);
+if(window.visualViewport){
+  visualViewport.addEventListener("resize",()=>{redock();keepActiveEditorVisible()});
+  visualViewport.addEventListener("scroll",redock);
+}
 function pick(el){document.querySelectorAll(".ov.sel,.im.sel").forEach(x=>{if(x!==el)x.classList.remove("sel")});el.classList.add("sel")}
 function dropSel(){cur=null;if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();pages.forEach(p=>p.ov=p.ov.filter(o=>o.t.trim()||o.cover));document.querySelectorAll(".im.sel").forEach(x=>x.classList.remove("sel"));document.querySelectorAll(".ov").forEach(x=>{if(!x.querySelector(".t").innerText.trim())x.remove();else{x.classList.remove("sel","edit");x.querySelector(".t").contentEditable="false"}})}
 addEventListener("pointerdown",e=>{
