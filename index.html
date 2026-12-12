@@ -2794,8 +2794,9 @@ function keepActiveEditorVisible(){
       if(remaining>1){
         const main=document.querySelector("main");
         if(main){
-          const current=parseFloat(getComputedStyle(document.body).paddingBottom)||0;
-          document.body.style.paddingBottom=(current+remaining+24)+"px";
+          const root=document.scrollingElement||document.documentElement;
+          const current=parseFloat(getComputedStyle(root).paddingBottom)||0;
+          root.style.paddingBottom=(current+remaining+24)+"px";
           // Extend the document scroll range, then scroll the actual scrolling
           // element. The main viewer can grow with its contents and therefore
           // may not itself have a scrollable vertical client area.
