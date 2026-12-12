@@ -2787,6 +2787,18 @@ function keepActiveEditorVisible(){
       }else{
         window.scrollBy({top:delta,behavior:"auto"});
       }
+      // Absolute PDF overlays can extend slightly beyond the document's
+      // natural scroll range. Add only the missing scroll runway while the
+      // keyboard is open, then use it to bring the caret fully into view.
+      const remaining=active.getBoundingClientRect().bottom-(bottom-margin);
+      if(remaining>1){
+        const main=document.querySelector("main");
+        if(main){
+          const current=parseFloat(getComputedStyle(main).paddingBottom)||0;
+          main.style.paddingBottom=(current+remaining+8)+"px";
+          window.scrollBy({top:remaining+8,behavior:"auto"});
+        }
+      }
     }
     redock();
   });
