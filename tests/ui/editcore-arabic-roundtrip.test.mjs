@@ -189,6 +189,9 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     await editableBoxes.first().click({ force: true });
     const editor = page.locator("#overlay .editor [contenteditable=true]");
     await editor.waitFor({ state: "visible", timeout: 15000 });
+    await page.locator('#fDir button[data-d="2"]').click();
+    assert.equal(await editor.getAttribute("dir"), "rtl",
+      "Choosing RTL must update the active native paragraph editor direction.");
     await editor.fill("تم تعديل النص العربي بنجاح");
 
     // Regression: formatting controls may steal the browser selection. The
