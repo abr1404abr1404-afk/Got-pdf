@@ -179,7 +179,9 @@ def inspect_pdf_font_encodings(pdf_bytes: bytes, *, max_pages: int = 12) -> dict
                         entry["encoding_object"] = encoding_value
                         encoding_cmap_xref = _xref_from_value(encoding_value) if encoding_kind == "xref" else None
                         if encoding_cmap_xref:
-                            encoding_cmap_bytes = document.xref_stream(encoding_cmap_xref)\n                            entry["encoding_cmap"] = _cmap_summary(encoding_cmap_bytes)\n                            entry["encoding_cmap"]["cid_mapping_sample"] = _cmap_cid_mapping_sample(encoding_cmap_bytes)
+                            encoding_cmap_bytes = document.xref_stream(encoding_cmap_xref)
+                            entry["encoding_cmap"] = _cmap_summary(encoding_cmap_bytes)
+                            entry["encoding_cmap"]["cid_mapping_sample"] = _cmap_cid_mapping_sample(encoding_cmap_bytes)
                         descendant_value = document.xref_get_key(xref, "DescendantFonts")[1]
                         entry["descendant_fonts_object"] = descendant_value
                         for descendant_xref in _xref_references(descendant_value):
