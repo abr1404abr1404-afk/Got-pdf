@@ -76,6 +76,30 @@ class PdfFontEncodingInspectorTests(unittest.TestCase):
             ],
         )
 
+    def test_tounicode_decodes_supplementary_unicode_destinations(self):
+        cmap = (
+            b"1 beginbfchar\n<0001> <D83DDE00>\nendbfchar\n"
+            b"1 beginbfrange\n<0010> <0011> <D83DDE00>\nendbfrange"
+        )
+        self.assertEqual(
+            _cmap_unicode_mapping_sample(cmap),
+            [
+                {"charcode": 1, "unicode": "😀"},
+                {"charcode": 16, "unicode": "😀"},
+                {"charcode": 17, "unicode": "😁"},
+            ],
+        )
+
+    def test_tounicode_ignores_malformed_or_overflowing_scalar_destinations(self):
+        cmap = (
+            b"2 beginbfrange\n<0001> <0001> <062>\n"
+            b"<0002> <0003> <FFFF>\nendbfrange"
+        )
+        self.assertEqual(
+            _cmap_unicode_mapping_sample(cmap),
+            [{"charcode": 2, "unicode": "￿"}],
+        )
+
     def test_tounicode_sample_limit_is_enforced(self):
         cmap = b"3 beginbfchar\n<01> <0041>\n<02> <0042>\n<03> <0043>\nendbfchar"
         self.assertEqual(
