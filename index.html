@@ -2758,7 +2758,95 @@ function dock(el,tb){
   tb.style.left=(x-originX)+"px";tb.style.top=(y-originY)+"px";
 }
 const redock=()=>document.querySelectorAll(".ov.sel,.im.sel").forEach(x=>dock(x,x.querySelector(".tb")));
-addEventListener("scroll",redock,true);addEventListener("resize",redock);if(window.visualViewport){visualViewport.addEventListener("resize",redock);visualViewport.addEventListener("scroll",redock)}
+let editorViewportFrame=0;
+function keepActiveEditorVisible(){
+  if(editorViewportFrame)return;
+  editorViewportFrame=requestAnimationFrame(()=>{
+    editorViewportFrame=0;
+    const vv=window.visualViewport,active=document.querySelector(".ov.edit .t[contenteditable=true]");
+    if(!vv||!active)return;
+    const layoutHeight=document.documentElement.clientHeight||innerHeight;
+    // A substantial visual-viewport reduction is the reliable cross-browser
+    // signal that the on-screen keyboard is covering part of the document.
+    if(vv.height>=layoutHeight-120){
+      const main=document.querySelector("main");
+      if(main&&main.dataset.keyboardBasePaddingBottom){
+        main.style.paddingBottom=main.dataset.keyboardBasePaddingBottom;
+        delete main.dataset.keyboardBasePaddingBottom;
+        delete main.dataset.keyboardRunway;
+      }
+      return;
+    }
+    const r=active.getBoundingClientRect(),top=vv.offsetTop||0,bottom=top+vv.height,margin=16;
+    let delta=0;
+    if(r.bottom>bottom-margin)delta=r.bottom-(bottom-margin);
+    else if(r.top<top+margin)delta=r.top-(top+margin);
+    if(Math.abs(delta)>1){
+      // The PDF viewer scrolls inside <main>; window.scrollBy alone cannot
+      // reveal content when the document itself is not the scroll container.
+      let scroller=active.parentElement;
+      while(scroller&&scroller!==document.body&&scroller!==document.documentElement){
+        const style=getComputedStyle(scroller);
+        if(scroller.scrollHeight>scroller.clientHeight+1&&/(auto|scroll|overlay)/.test(style.overflowY))break;
+        scroller=scroller.parentElement;
+      }
+      if(scroller&&scroller!==document.body&&scroller!==document.documentElement){
+        scroller.scrollTop+=delta;
+      }else{
+        window.scrollBy({top:delta,behavior:"auto"});
+      }
+      // PDF text overlays are absolutely positioned inside the viewer. Extend
+      // the viewer's normal-flow height so the document can scroll the caret
+      // above an overlaid mobile keyboard, even when the overlay is near the
+      // bottom edge of the last rendered page.
+      let remaining=active.getBoundingClientRect().bottom-(bottom-margin);
+      if(remaining>1){
+        const main=document.querySelector("main");
+        if(main){
+          if(!main.dataset.keyboardBasePaddingBottom){
+            main.dataset.keyboardBasePaddingBottom=getComputedStyle(main).paddingBottom;
+          }
+          const base=parseFloat(main.dataset.keyboardBasePaddingBottom)||0;
+          const runway=Math.max(parseFloat(main.dataset.keyboardRunway)||0,remaining+32);
+          main.dataset.keyboardRunway=String(runway);
+          main.style.paddingBottom=(base+runway)+"px";
+          void document.documentElement.offsetHeight;
+          requestAnimationFrame(()=>{
+            const latest=document.querySelector(".ov.edit .t[contenteditable=true]");
+            if(!latest)return;
+            const vvNow=window.visualViewport;
+            const visibleBottom=(vvNow?.offsetTop||0)+(vvNow?.height||innerHeight)-margin;
+            const stillHidden=latest.getBoundingClientRect().bottom-visibleBottom;
+            if(stillHidden>1){
+              // The viewer's main element is the actual scroll container
+              // (its horizontal overflow makes vertical overflow scrollable too).
+              // Scrolling the document root here has no effect when main owns
+              // the PDF pages, leaving the caret just below the keyboard.
+              const main=document.querySelector("main");
+              if(main){
+                // main is the PDF viewer's horizontal-overflow container;
+                // browsers compute its vertical overflow as auto. Apply the
+                // correction directly instead of relying on a height heuristic
+                // that can be stale immediately after changing its padding.
+                main.scrollTop+=stillHidden+8;
+              }else{
+                const root=document.scrollingElement||document.documentElement;
+                root.scrollTop+=stillHidden+8;
+              }
+            }
+            redock();
+          });
+        }
+      }
+    }
+    redock();
+  });
+}
+addEventListener("scroll",redock,true);addEventListener("resize",()=>{redock();keepActiveEditorVisible()});
+if(window.visualViewport){
+  visualViewport.addEventListener("resize",()=>{redock();keepActiveEditorVisible()});
+  visualViewport.addEventListener("scroll",redock);
+}
 function pick(el){document.querySelectorAll(".ov.sel,.im.sel").forEach(x=>{if(x!==el)x.classList.remove("sel")});el.classList.add("sel")}
 function dropSel(){cur=null;if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();pages.forEach(p=>p.ov=p.ov.filter(o=>o.t.trim()||o.cover));document.querySelectorAll(".im.sel").forEach(x=>x.classList.remove("sel"));document.querySelectorAll(".ov").forEach(x=>{if(!x.querySelector(".t").innerText.trim())x.remove();else{x.classList.remove("sel","edit");x.querySelector(".t").contentEditable="false"}})}
 addEventListener("pointerdown",e=>{
