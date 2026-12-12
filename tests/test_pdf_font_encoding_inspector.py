@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pymupdf
 
-from pdf_font_encoding_inspector import _cmap_cid_mapping_sample, _cmap_summary, _cmap_unicode_mapping_sample, _xref_references, inspect_pdf_font_encodings
+from pdf_font_encoding_inspector import _cid_to_gid_mapping_sample, _cmap_cid_mapping_sample, _cmap_summary, _cmap_unicode_mapping_sample, _xref_references, inspect_pdf_font_encodings
 
 
 class PdfFontEncodingInspectorTests(unittest.TestCase):
@@ -56,6 +56,23 @@ class PdfFontEncodingInspectorTests(unittest.TestCase):
                 {"charcode": 18, "cid": 22},
             ],
         )
+
+    def test_reads_bounded_cid_to_gid_stream_samples(self):
+        mapping = bytes.fromhex("0001 0007 01F4 FFFF")
+        self.assertEqual(
+            _cid_to_gid_mapping_sample(mapping),
+            [
+                {"cid": 0, "glyph_id": 1},
+                {"cid": 1, "glyph_id": 7},
+                {"cid": 2, "glyph_id": 500},
+                {"cid": 3, "glyph_id": 65535},
+            ],
+        )
+        self.assertEqual(
+            _cid_to_gid_mapping_sample(mapping, limit=2),
+            [{"cid": 0, "glyph_id": 1}, {"cid": 1, "glyph_id": 7}],
+        )
+        self.assertEqual(_cid_to_gid_mapping_sample(b"\\x00", limit=4), [])
 
     def test_reads_tounicode_bfchar_and_bfrange_samples(self):
         cmap = (
@@ -139,6 +156,8 @@ class PdfFontEncodingInspectorTests(unittest.TestCase):
         self.assertIn("default_width_dw", descendant)
         self.assertIn("widths_w", descendant)
         self.assertFalse(descendant["glyph_mapping_resolved"])
+        self.assertIn("cid_to_gid_mapping_sample", descendant)
+        self.assertIn("cid_to_gid_mapping_sample_truncated", descendant)
         self.assertTrue(font["font_descriptor_xref"])
         self.assertTrue(font["embedded_font_streams"])
         self.assertFalse(result["arabic_editing_ready"])
