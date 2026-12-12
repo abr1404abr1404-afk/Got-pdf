@@ -3022,7 +3022,7 @@ function mkOv(pg,o,s,wrap){
     act();
     // On touch, touching the text body selects it but preserves native page panning.
     // Precise touch dragging is reserved for the explicit move handle in the toolbar.
-    if(e.pointerType==="touch"&&src===el){if(was&&!stopTap)startEdit();return}
+    if(e.pointerType==="touch"&&src===el){if(was&&!stopTap)startEdit(e.clientX,e.clientY);return}
     e.preventDefault();
     if(src.setPointerCapture)src.setPointerCapture(e.pointerId);
     const r=wrap.getBoundingClientRect(),x0=o.x,y0=o.y,sx=e.clientX,sy=e.clientY;let moved=false;
