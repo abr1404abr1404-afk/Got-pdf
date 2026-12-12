@@ -2361,3 +2361,44 @@
     z-index: 55;
   }
 }
+
+
+/* Keep the PDF editing workspace inside the visible mobile viewport when
+   the on-screen keyboard opens. The visual viewport variables are maintained
+   by edit-pdf-text.html and fall back safely on desktop browsers. */
+#text-editor-app {
+  top: var(--ec-visual-top, 0px);
+  bottom: auto;
+  height: var(--ec-visual-height, 100dvh);
+  min-height: 0;
+}
+#text-editor-app #main,
+#text-editor-app #stage {
+  min-height: 0;
+}
+#text-editor-app #stage {
+  overscroll-behavior: contain;
+  scroll-padding-block: 12px;
+}
+#text-editor-app .editor [contenteditable="true"] {
+  scroll-margin-block: 12px;
+}
+@media (max-width: 768px) {
+  #text-editor-app #toolbar {
+    position: relative;
+    z-index: 30;
+    flex: 0 0 auto;
+    max-height: min(30dvh, 180px);
+    overflow-x: auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  #text-editor-app #main {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  #text-editor-app #stage {
+    min-height: 0;
+    -webkit-overflow-scrolling: touch;
+  }
+}

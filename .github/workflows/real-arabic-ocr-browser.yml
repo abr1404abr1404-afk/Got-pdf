@@ -53,6 +53,12 @@ jobs:
           python-version: "3.11"
       - name: Install local Arabic fonts and PDF fixture dependencies
         run: |
+          # GitHub-hosted images may contain a Microsoft apt source that
+          # intermittently returns 403 and aborts apt-get update. It is not
+          # needed for the open-source Arabic fonts used by this test.
+          if grep -rlq "packages.microsoft.com" /etc/apt/sources.list.d 2>/dev/null; then
+            grep -rl "packages.microsoft.com" /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
+          fi
           sudo apt-get update
           sudo apt-get install -y fonts-noto-core fonts-hosny-amiri
           python -m pip install 'PyMuPDF>=1.24,<2' 'numpy>=1.26,<2'

@@ -3908,7 +3908,9 @@ function openEditor(spec, caret) {
   };
   if (state.editing.pristine) wrap.classList.add('pristine');
   else if (spec.para) renderPage();
-  ed.focus();
+  // Do not let mobile browsers scroll the whole PDF to the focused editor.
+  // The selected paragraph already determines the editor position on the page.
+  ed.focus({ preventScroll: true });
   placeCaret(ed, caret?.x, caret?.y);
   const refocus = () => {
     if (state.editing?.editable === ed && document.activeElement !== ed)

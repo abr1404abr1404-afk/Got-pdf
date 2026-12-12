@@ -39,8 +39,15 @@
       const check = el("button", "فحص اتصال Render", "primary");
       check.type = "button";
       check.addEventListener("click", checkHealth);
-      const editor = el("a", "فتح محرر النص الأصلي داخل PDF", "render-tools-link");
+      const editor = el("a", "فتح محرر الملف الحالي", "render-tools-link");
       editor.href = "./edit-pdf-text.html";
+      editor.addEventListener("click", (event) => {
+        const openCurrent = window.openAlFaqiNativeEditorForCurrentDocument;
+        if (typeof openCurrent !== "function") return;
+        event.preventDefault();
+        modal.classList.remove("on");
+        openCurrent();
+      });
       const docs = el("a", "واجهة API والتوثيق", "render-tools-link");
       docs.href = (API() || "https://got-pdf.onrender.com") + "/docs";
       docs.target = "_blank";
@@ -143,6 +150,7 @@
       style.id = "renderToolsStyles";
       style.textContent = `
         .render-tools-launch{margin:6px;padding:10px 14px;border-radius:10px;background:var(--acc,#0f766e);color:#fff}
+        .render-tools-diagnostics{margin:6px;padding:10px 14px;border:1px solid var(--line,#cbd5e1);border-radius:10px;background:var(--bg,#eef2f7);color:var(--ink,#172033)}
         .render-tools-modal{position:fixed;inset:0;z-index:1000;display:none;align-items:center;justify-content:center;padding:16px;background:#07111dcc}
         .render-tools-modal.on{display:flex}
         .render-tools-card{width:min(100%,560px);max-height:88vh;overflow:auto;padding:18px;border:1px solid var(--line,#cbd5e1);border-radius:18px;background:var(--panel,#fff);color:var(--ink,#172033);box-shadow:0 20px 60px #0005}
@@ -165,11 +173,27 @@
     if ($("renderToolsButton")) return;
     const panel = document.getElementById("hybrid-panel-smart");
     if (!panel) return;
-    const button = el("button", "خادم Render وحالة المحركات", "render-tools-launch");
+
+    // Editing is the primary action: open the already-loaded local PDF directly.
+    // Keep service diagnostics available as a separate, optional action.
+    const button = el("button", "تحرير الملف الحالي", "render-tools-launch");
     button.id = "renderToolsButton";
     button.type = "button";
-    button.addEventListener("click", openPanel);
-    panel.append(button);
+    button.addEventListener("click", () => {
+      const openCurrent = window.openAlFaqiNativeEditorForCurrentDocument;
+      if (typeof openCurrent !== "function") {
+        const status = $("renderToolsStatus");
+        if (status) status.textContent = "تعذر الوصول إلى الملف المفتوح. أعد فتح المستند ثم حاول مجددًا.";
+        return;
+      }
+      openCurrent();
+    });
+
+    const diagnostics = el("button", "حالة الخادم (اختياري)", "render-tools-diagnostics");
+    diagnostics.id = "renderToolsDiagnosticsButton";
+    diagnostics.type = "button";
+    diagnostics.addEventListener("click", openPanel);
+    panel.append(button, diagnostics);
   }
 
   if (document.readyState === "loading") {
