@@ -200,7 +200,7 @@ def inspect_pdf_font_encodings(pdf_bytes: bytes, *, max_pages: int = 12) -> dict
                                    "bfrange_block_count": 0, "bfrange_entry_count": 0,
                                    "cidchar_block_count": 0, "cidchar_entry_count": 0,
                                    "cidrange_block_count": 0, "cidrange_entry_count": 0,
-                                   "sample_truncated": False},
+                                   "unicode_mapping_sample": [], "sample_truncated": False},
                     "encoding_cmap": {"present": False, "bytes": 0,
                                       "codespace_range_block_count": 0, "codespace_range_entry_count": 0,
                                       "bfchar_block_count": 0, "bfchar_entry_count": 0,
