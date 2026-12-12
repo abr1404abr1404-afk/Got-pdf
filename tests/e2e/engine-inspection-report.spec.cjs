@@ -123,7 +123,7 @@ function syntheticReconciliation(browserSnapshot) {
     await renderEditorButton.click();
     await page.locator("#nativePdfEditorFrame").waitFor({ state: "visible", timeout: 90000 });
     const renderEditorFrame = page.frameLocator("#nativePdfEditorFrame");
-    await renderEditorFrame.locator("#text-editor-app[data-opened-file-name="real-dubai-law.pdf"]")
+    await renderEditorFrame.locator('#text-editor-app[data-opened-file-name="real-dubai-law.pdf"]')
       .waitFor({ state: "visible", timeout: 120000 });
     if (await page.locator("#renderToolsModal.on").count()) {
       throw new Error("Opening the current PDF from Render tools unexpectedly showed the diagnostics modal.");
