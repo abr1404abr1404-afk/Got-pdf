@@ -81,6 +81,8 @@ jobs:
           node tests/e2e/paddleocr-browser.spec.cjs
           node tests/e2e/viewer-zoom-modes.spec.cjs
           node tests/e2e/viewer-navigation.spec.cjs
+          node tests/e2e/editor-interaction.spec.cjs
+          node tests/e2e/engine-inspection-report.spec.cjs
       - name: Run responsive UI emulation and real PDF editing tests
         run: |
           mkdir -p artifacts
