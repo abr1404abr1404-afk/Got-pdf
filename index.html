@@ -2777,7 +2777,7 @@ function keepActiveEditorVisible(){
     redock();
   });
 }
-addEventListener("scroll",redock,true);addEventListener("resize",redock);
+addEventListener("scroll",redock,true);addEventListener("resize",()=>{redock();keepActiveEditorVisible()});
 if(window.visualViewport){
   visualViewport.addEventListener("resize",()=>{redock();keepActiveEditorVisible()});
   visualViewport.addEventListener("scroll",redock);
