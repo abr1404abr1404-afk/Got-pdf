@@ -942,6 +942,25 @@ localStatus.textContent = "وضع محلي — لا توجد جلسة خادم �
 editor.prepend(localStatus);
 document.getElementById("return-tools").href = "./index.html";
 const embeddedMode = new URLSearchParams(location.search).has("embedded");
+// Safari/iOS may resize only the visual viewport when its keyboard appears.
+// Keep the fixed editor shell and its formatting controls inside that visible area.
+const visualViewport = window.visualViewport;
+const syncEditorViewport = () => {
+  const height = visualViewport && visualViewport.height > 0
+    ? visualViewport.height
+    : window.innerHeight;
+  const top = visualViewport
+    ? Math.max(0, Number(visualViewport.offsetTop) || 0)
+    : 0;
+  document.documentElement.style.setProperty("--ec-visual-height", Math.max(1, height) + "px");
+  document.documentElement.style.setProperty("--ec-visual-top", top + "px");
+};
+syncEditorViewport();
+window.addEventListener("resize", syncEditorViewport, { passive: true });
+if (visualViewport) {
+  visualViewport.addEventListener("resize", syncEditorViewport, { passive: true });
+  visualViewport.addEventListener("scroll", syncEditorViewport, { passive: true });
+}
 if (embeddedMode) {
   document.getElementById("return-tools").hidden = true;
   document.getElementById("exitEditor").hidden = true;
