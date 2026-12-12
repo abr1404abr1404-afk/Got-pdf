@@ -75,7 +75,14 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     // Target the editable text itself: the overlay container can extend over
     // adjacent page space at high zoom, so a center click may land outside it.
     const zoomedText=page.locator(".ov").last().locator(".t");
-    await zoomedText.click({force:true,position:{x:4,y:4}});
+    const zoomedTextBox=await zoomedText.boundingBox();
+    if(!zoomedTextBox||zoomedTextBox.width<2||zoomedTextBox.height<2)
+      throw new Error("Zoomed editable text has no usable hit area: "+JSON.stringify(zoomedTextBox));
+    // Hit the rendered text glyph area rather than the top-left padding/line
+    // box, which may contain no glyph after Arabic shaping and zoom scaling.
+    await zoomedText.click({force:true,position:{
+      x:Math.max(1,zoomedTextBox.width*.5),y:Math.max(1,zoomedTextBox.height*.5)
+    }});
     const selectedOverlay=page.locator(".ov.sel").last();
     await selectedOverlay.waitFor({state:"visible"});
     const zoomedToolbar=selectedOverlay.locator(".tb");
