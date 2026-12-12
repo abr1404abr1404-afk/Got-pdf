@@ -26,6 +26,21 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     const text=overlay.locator(".t");
     await text.fill("اختبار تحريك النص أسفل الصفحة");
     await text.press("End");
+    const textBox=await text.boundingBox();
+    if(!textBox) throw new Error("New text overlay has no visible text box");
+    const tapX=textBox.x+textBox.width*.45;
+    const tapY=textBox.y+textBox.height*.5;
+    await page.touchscreen.tap(tapX,tapY);
+    await page.touchscreen.tap(tapX,tapY);
+    const tappedCaret=await page.evaluate(()=>{
+      const node=document.querySelector(".ov.sel .t");
+      const selection=window.getSelection();
+      return {editable:node?.getAttribute("contenteditable"),offset:selection?.anchorOffset??-1,
+        length:node?.textContent?.length??0,text:node?.textContent??""};
+    });
+    if(tappedCaret.editable!=="true"||tappedCaret.offset<=0||tappedCaret.offset>=tappedCaret.length){
+      throw new Error("Tapping the middle of mobile overlay text did not place the caret at the tapped word: "+JSON.stringify(tappedCaret));
+    }
     await page.locator("body").click({position:{x:8,y:8},force:true}).catch(()=>{});
     await overlay.click({force:true});
     const touchBehavior=await overlay.evaluate(el=>getComputedStyle(el).touchAction);
