@@ -75,6 +75,10 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     // Target the editable text itself: the overlay container can extend over
     // adjacent page space at high zoom, so a center click may land outside it.
     const zoomedText=page.locator(".ov").last().locator(".t");
+    // A high zoom level can move the edited text beyond both viewport edges.
+    // Bring the actual editable text into view before deriving its glyph hit area.
+    await zoomedText.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(100);
     const zoomedTextBox=await zoomedText.boundingBox();
     const glyphBox=await zoomedText.evaluate(el=>{
       const range=document.createRange();
