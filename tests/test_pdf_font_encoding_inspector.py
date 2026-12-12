@@ -158,6 +158,13 @@ class PdfFontEncodingInspectorTests(unittest.TestCase):
         self.assertFalse(descendant["glyph_mapping_resolved"])
         self.assertIn("cid_to_gid_mapping_sample", descendant)
         self.assertIn("cid_to_gid_mapping_sample_truncated", descendant)
+        self.assertIn("cid_to_gid_map_odd_byte_count", descendant)
+        self.assertIn("cid_to_gid_map_malformed", descendant)
+        if descendant["subtype"] == "/CIDFontType2":
+            self.assertNotEqual(descendant["cid_to_gid_map_kind"], "not_applicable")
+        else:
+            self.assertEqual(descendant["cid_to_gid_map_kind"], "not_applicable")
+            self.assertEqual(descendant["cid_to_gid_mapping_sample"], [])
         self.assertTrue(font["font_descriptor_xref"])
         self.assertTrue(font["embedded_font_streams"])
         self.assertFalse(result["arabic_editing_ready"])
