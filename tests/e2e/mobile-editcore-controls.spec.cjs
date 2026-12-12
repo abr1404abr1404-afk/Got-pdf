@@ -165,10 +165,23 @@ function graphemeBoundaries(value) {
       )
     );
     let chosen = null;
+    let mobileFocusScroll = null;
     for (const paragraph of candidates) {
+      const beforeFocus = await page.evaluate(() =>
+        document.getElementById("stage")?.scrollTop ?? 0
+      );
       const editing = await page.evaluate(id => window.__editCoreTest.beginEdit(id), paragraph.id);
+      const afterFocus = await page.evaluate(() =>
+        document.getElementById("stage")?.scrollTop ?? 0
+      );
       if (editing?.locked && editing.rtl) {
         chosen = { paragraph, editing };
+        mobileFocusScroll = {
+          before: beforeFocus,
+          after: afterFocus,
+          visualHeight: await page.locator("#text-editor-app").evaluate(el => getComputedStyle(el).height),
+          viewportHeight: await page.evaluate(() => window.visualViewport?.height ?? window.innerHeight),
+        };
         break;
       }
       await page.evaluate(() => window.__editCoreTest.cancel());
@@ -177,16 +190,6 @@ function graphemeBoundaries(value) {
       throw new Error("No real editable RTL Arabic paragraph was found. Candidates: " +
         JSON.stringify(candidates.slice(0, 8)));
     }
-
-    const mobileFocusScroll = await page.evaluate(() => {
-      const stage = document.getElementById("stage");
-      return {
-        before: stage?.scrollTop ?? 0,
-        after: stage?.scrollTop ?? 0,
-        visualHeight: getComputedStyle(document.getElementById("text-editor-app")).height,
-        viewportHeight: window.visualViewport?.height ?? window.innerHeight,
-      };
-    });
     if (Math.abs(mobileFocusScroll.after - mobileFocusScroll.before) > 1) {
       throw new Error("Opening the selected Arabic paragraph moved the mobile PDF viewport: " +
         JSON.stringify(mobileFocusScroll));
