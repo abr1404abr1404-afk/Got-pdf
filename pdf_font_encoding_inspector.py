@@ -119,6 +119,20 @@ def _cmap_unicode_mapping_sample(data: bytes | None, *, limit: int = 64) -> list
                 return mappings
     return mappings
 
+
+def _cid_to_gid_mapping_sample(data: bytes | None, *, limit: int = 64) -> list[dict[str, int]]:
+    """Read a bounded sample of a CIDFontType2 CIDToGIDMap stream."""
+    if not data or limit < 1:
+        return []
+    sample = data[: 4 * 1024 * 1024]
+    usable_bytes = len(sample) - (len(sample) % 2)
+    return [
+        {"cid": offset // 2, "glyph_id": int.from_bytes(sample[offset:offset + 2], "big")}
+        for offset in range(0, min(usable_bytes, limit * 2), 2)
+    ]
+
+
+
 def _cmap_summary(data: bytes | None) -> dict[str, Any]:
     if not data:
         return {
@@ -251,12 +265,25 @@ def inspect_pdf_font_encodings(pdf_bytes: bytes, *, max_pages: int = 12) -> dict
                                 cid_to_gid_map_kind = "other"
                             else:
                                 cid_to_gid_map_kind = "absent_or_default"
+                            cid_to_gid_sample = []
+                            cid_to_gid_sample_truncated = False
+                            if cid_to_gid_map_kind == "stream_reference":
+                                map_refs = _xref_references(cid_to_gid_map)
+                                if map_refs:
+                                    map_bytes = document.xref_stream(map_refs[0]) or b""
+                                    cid_to_gid_sample = _cid_to_gid_mapping_sample(map_bytes)
+                                    cid_to_gid_sample_truncated = (
+                                        len(map_bytes) > 4 * 1024 * 1024
+                                        or len(map_bytes) // 2 > len(cid_to_gid_sample)
+                                    )
                             descendant = {
                                 "xref": descendant_xref,
                                 "subtype": _object_key(document, descendant_xref, "Subtype"),
                                 "cid_system_info": _object_key(document, descendant_xref, "CIDSystemInfo"),
                                 "cid_to_gid_map": cid_to_gid_map,
                                 "cid_to_gid_map_kind": cid_to_gid_map_kind,
+                                "cid_to_gid_mapping_sample": cid_to_gid_sample,
+                                "cid_to_gid_mapping_sample_truncated": cid_to_gid_sample_truncated,
                                 "default_width_dw": _object_key(document, descendant_xref, "DW"),
                                 "widths_w": _object_key(document, descendant_xref, "W"),
                                 "glyph_mapping_resolved": False,
