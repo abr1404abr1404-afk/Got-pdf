@@ -324,25 +324,6 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     assert.ok((extracted.match(/\p{M}/gu) || []).length >= 4,
       "Saving an Arabic paragraph must preserve its combining diacritics: " + extracted);
 
-    const artifactDir = path.join(root, "tests", "e2e", "artifacts");
-    fs.mkdirSync(artifactDir, { recursive: true });
-    const artifactPdf = path.join(artifactDir, "editcore-arabic-roundtrip.pdf");
-    const artifactJson = path.join(artifactDir, "editcore-arabic-roundtrip.json");
-    fs.copyFileSync(savedPath, artifactPdf);
-    fs.writeFileSync(artifactJson, JSON.stringify({
-      result: "pass",
-      saved_pdf: path.basename(artifactPdf),
-      saved_bytes: savedBytes.length,
-      visible_probe: visibleProbe,
-      edited_text: "تم تعديل النص العربي بنجاح",
-      extracted_text_verified: true,
-      font_style_verified: true,
-      preserved_cases: preservedArabicCases.length,
-      reopened_paragraphs_checked: true,
-      arabic_indic_digits_verified: true,
-      diacritics_verified: true
-    }, null, 2), "utf8");
-
     await page.locator("#file").setInputFiles({
       name: "arabic-edited.pdf",
       mimeType: "application/pdf",
@@ -372,6 +353,25 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     }
 
     assert.deepEqual(pageErrors, [], "Browser runtime must not report uncaught errors");
+
+    const artifactDir = path.join(root, "tests", "e2e", "artifacts");
+    fs.mkdirSync(artifactDir, { recursive: true });
+    const artifactPdf = path.join(artifactDir, "editcore-arabic-roundtrip.pdf");
+    const artifactJson = path.join(artifactDir, "editcore-arabic-roundtrip.json");
+    fs.copyFileSync(savedPath, artifactPdf);
+    fs.writeFileSync(artifactJson, JSON.stringify({
+      result: "pass",
+      saved_pdf: path.basename(artifactPdf),
+      saved_bytes: savedBytes.length,
+      visible_probe: visibleProbe,
+      edited_text: "تم تعديل النص العربي بنجاح",
+      extracted_text_verified: true,
+      font_style_verified: true,
+      preserved_cases: preservedArabicCases.length,
+      reopened_paragraphs: reopenedParagraphs,
+      arabic_indic_digits_verified: true,
+      diacritics_verified: true
+    }, null, 2), "utf8");
     console.log("EDITCORE_ARABIC_RTL_ROUND_TRIP=PASS", JSON.stringify({
       editableParagraphs,
       reopenedParagraphs,
