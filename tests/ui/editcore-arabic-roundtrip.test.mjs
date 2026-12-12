@@ -194,6 +194,34 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
       "Choosing RTL must update the active native paragraph editor direction.");
     await editor.fill("تم تعديل النص العربي بنجاح");
 
+    // Exercise a real RTL caret deletion and reinsertion before saving.
+    const caretReady = await editor.evaluate(ed => {
+      const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+      let last = null;
+      while (walker.nextNode()) {
+        if (walker.currentNode.textContent) last = walker.currentNode;
+      }
+      if (!last) return false;
+      const range = document.createRange();
+      range.setStart(last, last.textContent.length);
+      range.collapse(true);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return true;
+    });
+    assert.ok(caretReady, "RTL editor must expose a text caret.");
+    await editor.press("Backspace");
+    const afterDelete = (await editor.textContent() || "")
+      .replace(/[\\u200B\\u2060]/g, "");
+    assert.ok(afterDelete.endsWith("بنجا"),
+      "Backspace at the logical end must remove the final Arabic character: " + afterDelete);
+    await editor.type("ح");
+    const afterReinsert = (await editor.textContent() || "")
+      .replace(/[\\u200B\\u2060]/g, "");
+    assert.ok(afterReinsert.includes("تم تعديل النص العربي بنجاح"),
+      "Typing at the RTL caret must restore the intended Arabic phrase: " + afterReinsert);
+
     // Regression: formatting controls may steal the browser selection. The
     // color and size changes must remain scoped to the selected five chars.
     const selectedFormatting = await editor.evaluate(ed => {
