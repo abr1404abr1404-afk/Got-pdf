@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pymupdf
 
-from pdf_font_encoding_inspector import _cmap_cid_mapping_sample, _cmap_summary, _xref_references, inspect_pdf_font_encodings
+from pdf_font_encoding_inspector import _cmap_cid_mapping_sample, _cmap_summary, _cmap_unicode_mapping_sample, _xref_references, inspect_pdf_font_encodings
 
 
 class PdfFontEncodingInspectorTests(unittest.TestCase):
@@ -55,6 +55,32 @@ class PdfFontEncodingInspectorTests(unittest.TestCase):
                 {"charcode": 17, "cid": 21},
                 {"charcode": 18, "cid": 22},
             ],
+        )
+
+    def test_reads_tounicode_bfchar_and_bfrange_samples(self):
+        cmap = (
+            b"2 beginbfchar\n<0001> <0627>\n<0002> <FEFB>\nendbfchar\n"
+            b"1 beginbfrange\n<0010> <0012> <0644>\nendbfrange\n"
+            b"1 beginbfrange\n<0020> <0021> [<0628> <062A>]\nendbfrange\n"
+        )
+        self.assertEqual(
+            _cmap_unicode_mapping_sample(cmap),
+            [
+                {"charcode": 1, "unicode": "ا"},
+                {"charcode": 2, "unicode": "ﻻ"},
+                {"charcode": 16, "unicode": "ل"},
+                {"charcode": 17, "unicode": "م"},
+                {"charcode": 18, "unicode": "ن"},
+                {"charcode": 32, "unicode": "ب"},
+                {"charcode": 33, "unicode": "ت"},
+            ],
+        )
+
+    def test_tounicode_sample_limit_is_enforced(self):
+        cmap = b"3 beginbfchar\n<01> <0041>\n<02> <0042>\n<03> <0043>\nendbfchar"
+        self.assertEqual(
+            _cmap_unicode_mapping_sample(cmap, limit=2),
+            [{"charcode": 1, "unicode": "A"}, {"charcode": 2, "unicode": "B"}],
         )
 
     def test_inspects_embedded_type0_cid_font_metadata(self):
