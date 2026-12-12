@@ -236,10 +236,24 @@ def inspect_pdf_font_encodings(pdf_bytes: bytes, *, max_pages: int = 12) -> dict
                         descendant_value = document.xref_get_key(xref, "DescendantFonts")[1]
                         entry["descendant_fonts_object"] = descendant_value
                         for descendant_xref in _xref_references(descendant_value):
+                            cid_to_gid_map = _object_key(document, descendant_xref, "CIDToGIDMap")
+                            if cid_to_gid_map == "/Identity":
+                                cid_to_gid_map_kind = "identity"
+                            elif cid_to_gid_map and _xref_references(cid_to_gid_map):
+                                cid_to_gid_map_kind = "stream_reference"
+                            elif cid_to_gid_map:
+                                cid_to_gid_map_kind = "other"
+                            else:
+                                cid_to_gid_map_kind = "absent_or_default"
                             descendant = {
                                 "xref": descendant_xref,
                                 "subtype": _object_key(document, descendant_xref, "Subtype"),
                                 "cid_system_info": _object_key(document, descendant_xref, "CIDSystemInfo"),
+                                "cid_to_gid_map": cid_to_gid_map,
+                                "cid_to_gid_map_kind": cid_to_gid_map_kind,
+                                "default_width_dw": _object_key(document, descendant_xref, "DW"),
+                                "widths_w": _object_key(document, descendant_xref, "W"),
+                                "glyph_mapping_resolved": False,
                             }
                             descriptor_value = _object_key(document, descendant_xref, "FontDescriptor") or ""
                             descriptor_refs = _xref_references(descriptor_value)
@@ -284,6 +298,7 @@ def inspect_pdf_font_encodings(pdf_bytes: bytes, *, max_pages: int = 12) -> dict
             "fonts": list(fonts.values()),
             "arabic_editing_ready": False,
             "glyph_to_cid_mapping_performed": False,
+            "glyph_mapping_resolved": False,
             "pdf_modified": False,
             "pdf_written": False,
             "limitations": [
