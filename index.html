@@ -2804,7 +2804,7 @@ function keepActiveEditorVisible(){
             const vvNow=window.visualViewport;
             const visibleBottom=(vvNow?.offsetTop||0)+(vvNow?.height||innerHeight)-margin;
             const stillHidden=latest.getBoundingClientRect().bottom-visibleBottom;
-            if(stillHidden>1)window.scrollBy({top:stillHidden+4,behavior:"auto"});
+            if(stillHidden>1){const main=document.querySelector("main");const mainStyle=main&&getComputedStyle(main);if(main&&main.scrollHeight>main.clientHeight+1&&/(auto|scroll|overlay)/.test(mainStyle.overflowY))main.scrollTop+=stillHidden+4;else window.scrollBy({top:stillHidden+4,behavior:"auto"});}
             redock();
           });
         }
@@ -3081,7 +3081,7 @@ function mkOv(pg,o,s,wrap){
     act();
     // On touch, touching the text body selects it but preserves native page panning.
     // Precise touch dragging is reserved for the explicit move handle in the toolbar.
-    if(e.pointerType==="touch"&&src===el){if(was&&!stopTap)startEdit();return}
+    if(e.pointerType==="touch"&&src===el){if(was&&!stopTap)startEdit(e.clientX,e.clientY);return}
     e.preventDefault();
     if(src.setPointerCapture)src.setPointerCapture(e.pointerId);
     const r=wrap.getBoundingClientRect(),x0=o.x,y0=o.y,sx=e.clientX,sy=e.clientY;let moved=false;
