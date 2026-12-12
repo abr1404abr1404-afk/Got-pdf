@@ -108,6 +108,13 @@ class PdfFontEncodingInspectorTests(unittest.TestCase):
         descendant = font["descendant_font_details"][0]
         self.assertTrue(descendant["subtype"])
         self.assertTrue(descendant["cid_system_info"])
+        self.assertIn(
+            descendant["cid_to_gid_map_kind"],
+            {"identity", "stream_reference", "other", "absent_or_default"},
+        )
+        self.assertIn("default_width_dw", descendant)
+        self.assertIn("widths_w", descendant)
+        self.assertFalse(descendant["glyph_mapping_resolved"])
         self.assertTrue(font["font_descriptor_xref"])
         self.assertTrue(font["embedded_font_streams"])
         self.assertFalse(result["arabic_editing_ready"])
@@ -119,6 +126,7 @@ class PdfFontEncodingInspectorTests(unittest.TestCase):
         self.assertGreaterEqual(result["font_count"], 1)
         self.assertFalse(result["arabic_editing_ready"])
         self.assertFalse(result["glyph_to_cid_mapping_performed"])
+        self.assertFalse(result["glyph_mapping_resolved"])
         self.assertFalse(result["pdf_modified"])
         self.assertFalse(result["pdf_written"])
         self.assertTrue(all("pages" in font for font in result["fonts"]))
