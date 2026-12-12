@@ -2773,7 +2773,21 @@ function keepActiveEditorVisible(){
     let delta=0;
     if(r.bottom>bottom-margin)delta=r.bottom-(bottom-margin);
     else if(r.top<top+margin)delta=r.top-(top+margin);
-    if(Math.abs(delta)>1)window.scrollBy({top:delta,behavior:"auto"});
+    if(Math.abs(delta)>1){
+      // The PDF viewer scrolls inside <main>; window.scrollBy alone cannot
+      // reveal content when the document itself is not the scroll container.
+      let scroller=active.parentElement;
+      while(scroller&&scroller!==document.body&&scroller!==document.documentElement){
+        const style=getComputedStyle(scroller);
+        if(scroller.scrollHeight>scroller.clientHeight+1&&/(auto|scroll|overlay)/.test(style.overflowY))break;
+        scroller=scroller.parentElement;
+      }
+      if(scroller&&scroller!==document.body&&scroller!==document.documentElement){
+        scroller.scrollTop+=delta;
+      }else{
+        window.scrollBy({top:delta,behavior:"auto"});
+      }
+    }
     redock();
   });
 }
