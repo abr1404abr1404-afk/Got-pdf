@@ -303,7 +303,7 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     ), "Saved searchable PDF must retain the selected word's font size and color: " +
       JSON.stringify(styleProbe));
     const visibleProbe = JSON.parse(execFileSync("python", ["-c",
-      "import fitz,json,sys; d=fitz.open(sys.argv[1]); p=d[0]; spans=[s for b in p.get_text('dict')['blocks'] if 'lines' in b for l in b['lines'] for s in l['spans'] if 'تم تع' in s.get('text','')]; r=fitz.Rect(spans[0]['bbox']) if spans else fitz.Rect(); pix=p.get_pixmap(matrix=fitz.Matrix(3,3),clip=r,alpha=False) if spans else None; n=pix.n if pix else 3; ink=sum(1 for i in range(0,len(pix.samples),n) if min(pix.samples[i:i+3])<245) if pix else 0; print(json.dumps({'visible_ink_pixels':ink,'span_found':bool(spans)}))",
+      "import pymupdf as fitz,json,sys; d=fitz.open(sys.argv[1]); p=d[0]; spans=[s for b in p.get_text('dict')['blocks'] if 'lines' in b for l in b['lines'] for s in l['spans'] if 'تم تع' in s.get('text','')]; r=fitz.Rect(spans[0]['bbox']) if spans else fitz.Rect(); pix=p.get_pixmap(matrix=fitz.Matrix(3,3),clip=r,alpha=False) if spans else None; n=pix.n if pix else 3; ink=sum(1 for i in range(0,len(pix.samples),n) if min(pix.samples[i:i+3])<245) if pix else 0; print(json.dumps({'visible_ink_pixels':ink,'span_found':bool(spans)}))",
       savedPath
     ], { encoding: "utf8" }));
     assert.ok(visibleProbe.span_found && visibleProbe.visible_ink_pixels > 2,
