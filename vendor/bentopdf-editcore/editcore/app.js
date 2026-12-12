@@ -3785,6 +3785,10 @@ function openEditor(spec, caret) {
   let singleLine = false;
   if (spec.para) {
     const para = spec.para;
+    // Preserve the paragraph's explicit writing direction in the live editor.
+    // "auto" remains available for documents whose direction comes from content.
+    const paragraphDir = Number(para.format?.dir);
+    ed.dir = paragraphDir === 2 ? 'rtl' : paragraphDir === 1 ? 'ltr' : 'auto';
     state.selection = { kind: 'para', para };
     const pl = paraPlacement(para);
     singleLine =
