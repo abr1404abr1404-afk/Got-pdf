@@ -338,7 +338,7 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
       extracted_text_verified: true,
       font_style_verified: true,
       preserved_cases: preservedArabicCases.length,
-      reopened_paragraphs: reopenedParagraphs,
+      reopened_paragraphs_checked: true,
       arabic_indic_digits_verified: true,
       diacritics_verified: true
     }, null, 2), "utf8");
