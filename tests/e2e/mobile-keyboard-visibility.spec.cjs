@@ -27,7 +27,8 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     const overlay = page.locator(".ov").last();
     await overlay.waitFor({ state: "visible" });
     await page.evaluate(() => {
-      const el = document.querySelector(".ov:last-of-type");
+      const all = document.querySelectorAll(".ov");
+      const el = all[all.length - 1];
       if (!el?.startEdit) throw new Error("Text overlay edit handler is unavailable");
       el.startEdit();
     });
