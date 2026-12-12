@@ -22,7 +22,7 @@ _retry = Retry(
 _http = requests.Session()
 _http.mount("https://", HTTPAdapter(max_retries=_retry))
 
-URL = "https://www.moj.gov.sa/Documents/Regulations/pdf/17.pdf"
+URL = "https://momah.gov.sa/sites/default/files/2022-02/%D8%A3%D8%AF%D8%A7%D8%A9%20%2B%20%D8%AF%D9%84%D9%8A%D9%84%20%D8%AA%D8%AF%D9%82%D9%8A%D9%82%20%D8%AA%D8%B5%D8%A7%D9%85%D9%8A%D9%85%20%D9%85%D8%B4%D8%A7%D8%B1%D9%8A%D8%B9%20%D8%A7%D9%84%D8%B7%D8%B1%D9%82.pdf"
 OUT = Path("tests/e2e/fixtures")
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -33,7 +33,7 @@ from io import BytesIO
 
 samples = []
 
-# Five distinct pages from an authentic public Saudi government roads-and-buildings regulation. Each page
+# Five distinct pages from an authentic public Saudi government roads-design audit manual. Each page
 # has embedded text, allowing exact paired reference text without transcription.
 response = _http.get(URL, timeout=(15, 180), headers={"User-Agent": "GotPDF-browser-OCR-test/1.0"})
 response.raise_for_status()
