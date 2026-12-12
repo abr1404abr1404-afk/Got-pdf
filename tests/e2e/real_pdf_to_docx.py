@@ -30,7 +30,7 @@ from pdf_to_docx import analyze_pdf_docx_quality, create_ocr_docx
 import main
 
 ROOT = Path("tests/e2e")
-FIXTURE = ROOT / "fixtures" / "real-dubai-law.pdf"
+FIXTURE = ROOT / "fixtures" / "real-roads-buildings-arabic.pdf"
 OUT = ROOT / "artifacts"
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -213,13 +213,21 @@ if not FIXTURE.is_file():
 source = pymupdf.open(FIXTURE)
 if source.page_count < 1:
     raise SystemExit("Real PDF has no pages.")
-reference = source[0].get_text("text") or ""
-if len(normalize(reference)) < 100:
-    raise SystemExit("Real PDF page 1 has insufficient selectable reference text.")
+# Choose the first genuinely searchable page instead of assuming page one has
+# selectable text; government PDFs often begin with a scanned cover.
+reference_page_index = next(
+    (index for index in range(source.page_count)
+     if len(normalize(source[index].get_text("text") or "")) >= 100),
+    None,
+)
+if reference_page_index is None:
+    raise SystemExit("Real PDF has no page with sufficient selectable reference text.")
+reference_page = source[reference_page_index]
+reference = reference_page.get_text("text") or ""
 
-# Limit the live test to one authentic page while preserving its original structure.
+# Limit the live test to one authentic, searchable page while preserving its structure.
 one_page = pymupdf.open()
-one_page.insert_pdf(source, from_page=0, to_page=0)
+one_page.insert_pdf(source, from_page=reference_page_index, to_page=reference_page_index)
 native_pdf = one_page.tobytes()
 one_page.close()
 
@@ -244,7 +252,7 @@ native_quality = analyze_pdf_docx_quality(native_pdf, native_docx)
 
 # Experimental alternative: rebuild a native text PDF from line geometry rather than pdf2docx.
 # This is diagnostic only; the production route is not switched unless the candidate wins.
-native_layout_result = main._native_pdf_page_result(source[0], main.OCR_DPI / 72.0)
+native_layout_result = main._native_pdf_page_result(reference_page, main.OCR_DPI / 72.0)
 native_layout_candidate = None
 native_merged_candidate = None
 if native_layout_result and native_layout_result.get("lines"):
@@ -252,8 +260,8 @@ if native_layout_result and native_layout_result.get("lines"):
     merged_bytes = create_ocr_docx([{
         "page": 1,
         "dpi": main.OCR_DPI,
-        "page_width_pt": float(source[0].rect.width),
-        "page_height_pt": float(source[0].rect.height),
+        "page_width_pt": float(reference_page.rect.width),
+        "page_height_pt": float(reference_page.rect.height),
         "direction": (native_layout_result.get("layout") or {}).get("direction", "rtl"),
         "lines": merged_lines,
     }])
@@ -266,7 +274,7 @@ if native_layout_result and native_layout_result.get("lines"):
         "images": merged_images,
         "quality": analyze_pdf_docx_quality(native_pdf, merged_bytes),
         "cer_vs_pdf_text": cer(reference, merged_text),
-        "render": render_docx_metrics(merged_bytes, source[0]),
+        "render": render_docx_metrics(merged_bytes, reference_page),
     }
     (OUT / "real-dubai-law-native-merged-candidate.docx").write_bytes(merged_bytes)
     render_check = native_merged_candidate["render"]
@@ -281,7 +289,7 @@ if native_layout_result and native_layout_result.get("lines"):
         "text_coverage_complete": native_merged_candidate["quality"].get("text_coverage_percent") == 100.0,
         "production_eligible": False,
     }
-native_words_result = main._native_pdf_page_result_words(source[0], main.OCR_DPI / 72.0)
+native_words_result = main._native_pdf_page_result_words(reference_page, main.OCR_DPI / 72.0)
 native_words_candidate = None
 if native_words_result and native_words_result.get("lines"):
     native_words_bytes = create_ocr_docx([{
@@ -336,7 +344,7 @@ if native_layout_result and native_layout_result.get("lines"):
         "images": native_layout_images,
         "quality": analyze_pdf_docx_quality(native_pdf, native_layout_bytes),
         "cer_vs_pdf_text": cer(reference, native_layout_text),
-        "render": render_docx_metrics(native_layout_bytes, source[0]),
+        "render": render_docx_metrics(native_layout_bytes, reference_page),
     }
     (OUT / "real-dubai-law-native-layout-candidate.docx").write_bytes(native_layout_bytes)
 
@@ -355,7 +363,7 @@ if len(normalize(export_text)) < 30:
 (OUT / "real-dubai-law-text-export.docx").write_bytes(text_export)
 
 # Also exercise the formatted converter's scanned-PDF fallback with a real raster page.
-page = source[0]
+page = reference_page
 pix = page.get_pixmap(matrix=pymupdf.Matrix(2.5, 2.5), alpha=False)
 scanned = pymupdf.open()
 scan_page = scanned.new_page(width=page.rect.width, height=page.rect.height)
@@ -375,26 +383,32 @@ if not scanned_docx.startswith(b"PK"):
     raise SystemExit("Scanned-PDF OCR conversion did not produce a DOCX package.")
 scanned_text, scanned_paragraphs, scanned_images = read_docx(scanned_docx)
 scanned_structure = docx_structure_metrics(scanned_docx, reference)
-scanned_render = render_docx_metrics(scanned_docx, source[0])
+scanned_render = render_docx_metrics(scanned_docx, reference_page)
 if len(normalize(scanned_text)) < 10:
     raise SystemExit("Scanned-PDF OCR-to-Word output contains too little editable text.")
 (OUT / "real-dubai-law-scanned-ocr.docx").write_bytes(scanned_docx)
 
-native_docx_render = render_docx_metrics(native_docx, source[0])
+native_docx_render = render_docx_metrics(native_docx, reference_page)
 
-# Full-document experiment: opt in to the native editable layout only when every
-# page is searchable, single-column, and free of detected tables/illustrations.
-# Keep this diagnostic separate from the default production setting until the
-# complete real PDF passes page-count and text-coverage gates.
-full_source_bytes = source.tobytes()
-full_reference = "\n".join(page.get_text("text") or "" for page in source)
+# Bounded multi-page experiment: opt in to native editable layout only when
+# each tested page is searchable, single-column, and free of unsupported structures.
+# The source may exceed the public API request cap; this run tests the first
+# supported window and records any pages not covered rather than claiming a full-file pass.
+# The public conversion API intentionally caps each request at 20 pages.
+# Exercise its maximum supported document size without turning that guard into
+# a CI failure for a longer authentic source; report the remaining pages clearly.
+full_test_source = pymupdf.open()
+full_test_page_count = min(source.page_count, 20)
+full_test_source.insert_pdf(source, from_page=0, to_page=full_test_page_count - 1)
+full_source_bytes = full_test_source.tobytes()
+full_reference = "\n".join(page.get_text("text") or "" for page in full_test_source)
 full_page_gate_diagnostics = []
 full_hybrid_diagnostics = []
 full_hybrid_vector_total_bytes = 0
 full_hybrid_image_total_bytes = 0
 native_scale = main.OCR_DPI / 72.0
-for page_index in range(source.page_count):
-    page = source.load_page(page_index)
+for page_index in range(full_test_source.page_count):
+    page = full_test_source.load_page(page_index)
     page_result = main._native_pdf_page_result(page, native_scale)
     rejection_reasons = (
         ["native_text_unavailable"]
@@ -503,7 +517,7 @@ if not full_docx.startswith(b"PK"):
     raise SystemExit("Full-document conversion did not produce a DOCX package.")
 full_text, full_paragraphs, full_images = read_docx(full_docx)
 full_quality = analyze_pdf_docx_quality(full_source_bytes, full_docx)
-full_render = render_docx_metrics(full_docx, source[0])
+full_render = render_docx_metrics(full_docx, full_test_source[0])
 full_structure = docx_structure_metrics(full_docx, full_reference)
 (OUT / "real-dubai-law-full-document-candidate.docx").write_bytes(full_docx)
 full_document_report = {
@@ -513,8 +527,8 @@ full_document_report = {
     "status": "passed" if (
         full_quality.get("text_coverage_percent", 0) >= 95
         and full_quality.get("text_precision_percent", 0) >= 95
-        and full_render.get("page_count") == source.page_count
-        and sum(1 for item in full_hybrid_diagnostics if item["hybrid_page_accepted"]) == source.page_count
+        and full_render.get("page_count") == full_test_source.page_count
+        and sum(1 for item in full_hybrid_diagnostics if item["hybrid_page_accepted"]) == full_test_source.page_count
         and not any(not item["hybrid_page_accepted"] for item in full_hybrid_diagnostics)
         # The authentic source pages 12 and 13 are ordinary Arabic prose,
         # not tables. A correct converter must reject PyMuPDF's false positives.
@@ -529,10 +543,14 @@ full_document_report = {
         and (full_structure.get("reading_sequence_cer") is not None)
         and full_structure.get("reading_sequence_cer") <= 0.10
     ) else "quality_warning",
-    "requested_experiment": "native-hybrid-pages",
+    "requested_experiment": "native-hybrid-pages-within-request-limit",
+    "coverage_status": "complete_source" if full_test_source.page_count == source.page_count else "bounded_to_request_limit",
     "hybrid_native_pages_enabled": True,
     "engine": full_response.headers.get("X-Conversion-Engine", "unknown"),
     "source_page_count": source.page_count,
+    "tested_page_count": full_test_source.page_count,
+    "untested_page_count": source.page_count - full_test_source.page_count,
+    "request_page_limit": 20,
     "native_simple_page_gate": {
         "eligible_page_count": sum(1 for item in full_page_gate_diagnostics if item["eligible"]),
         "rejected_page_count": sum(1 for item in full_page_gate_diagnostics if not item["eligible"]),
@@ -550,7 +568,7 @@ full_document_report = {
         1 for item in full_hybrid_diagnostics if item["hybrid_page_accepted"]
     ),
     "output_page_count": full_render.get("page_count"),
-    "page_count_match": full_render.get("page_count") == source.page_count,
+    "page_count_match": full_render.get("page_count") == full_test_source.page_count,
     "editable_chars": len(full_text),
     "paragraphs": full_paragraphs,
     "images": full_images,
@@ -787,10 +805,11 @@ independent_report = {
 independent_source.close()
 
 report = {
-    "source": "Dubai government public legal PDF, first page",
+    "source": "Dubai government public legal PDF, first searchable page",
     "source_url": "https://dlp.dubai.gov.ae/",
     "source_page_count": source.page_count,
     "tested_pages": 1,
+    "tested_source_page": reference_page_index + 1,
     "independent_arabic_document": independent_report,
     "independent_native_hybrid_candidate": independent_hybrid_report,
     "independent_page_order_diagnostics": independent_page_order_diagnostics,
@@ -811,7 +830,7 @@ report = {
         "structure": native_structure,
         "api_status": native_response.status_code,
         "cer_vs_pdf_text": cer(reference, native_text),
-        "render": render_docx_metrics(native_docx, source[0]),
+        "render": render_docx_metrics(native_docx, reference_page),
     },
     "text_export_to_docx": {
         "status": "passed",

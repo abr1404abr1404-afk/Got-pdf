@@ -3785,6 +3785,9 @@ function openEditor(spec, caret) {
   let singleLine = false;
   if (spec.para) {
     const para = spec.para;
+    // Preserve the paragraph's explicit writing direction in the live editor.
+    // "auto" remains available for documents whose direction comes from content.
+    ed.dir = paragraphDirection(para.format);
     state.selection = { kind: 'para', para };
     const pl = paraPlacement(para);
     singleLine =
@@ -5509,6 +5512,11 @@ function applyLockedGeom(es, pv) {
   es.editable.scrollLeft = 0;
 }
 
+function paragraphDirection(format) {
+  const direction = Number(format?.dir);
+  return direction === 2 ? 'rtl' : direction === 1 ? 'ltr' : 'auto';
+}
+
 function beginEdit(para, caret) {
   openEditor({ para }, caret);
 }
@@ -6514,6 +6522,7 @@ function changeFormat(mutate) {
     if (state.editing) {
       state.editing.para = updated;
       const ed2 = state.editing.editable;
+      ed2.dir = paragraphDirection(updated.format);
       ed2.style.textAlign =
         ['left', 'center', 'right', 'justify'][updated.format.align] || 'left';
       if (!state.editing.locked)

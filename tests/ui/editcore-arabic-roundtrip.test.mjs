@@ -189,7 +189,38 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     await editableBoxes.first().click({ force: true });
     const editor = page.locator("#overlay .editor [contenteditable=true]");
     await editor.waitFor({ state: "visible", timeout: 15000 });
+    await page.locator('#fDir button[data-d="2"]').click();
+    assert.equal(await editor.getAttribute("dir"), "rtl",
+      "Choosing RTL must update the active native paragraph editor direction.");
     await editor.fill("تم تعديل النص العربي بنجاح");
+
+    // Exercise a real RTL caret deletion and reinsertion before saving.
+    const caretReady = await editor.evaluate(ed => {
+      const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+      let last = null;
+      while (walker.nextNode()) {
+        if (walker.currentNode.textContent) last = walker.currentNode;
+      }
+      if (!last) return false;
+      const range = document.createRange();
+      range.setStart(last, last.textContent.length);
+      range.collapse(true);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return true;
+    });
+    assert.ok(caretReady, "RTL editor must expose a text caret.");
+    await editor.press("Backspace");
+    const afterDelete = (await editor.textContent() || "")
+      .replace(/[\u200B\u2060]/g, "");
+    assert.ok(afterDelete.endsWith("بنجا"),
+      "Backspace at the logical end must remove the final Arabic character: " + afterDelete);
+    await editor.type("ح");
+    const afterReinsert = (await editor.textContent() || "")
+      .replace(/[\u200B\u2060]/g, "");
+    assert.ok(afterReinsert.includes("تم تعديل النص العربي بنجاح"),
+      "Typing at the RTL caret must restore the intended Arabic phrase: " + afterReinsert);
 
     // Regression: formatting controls may steal the browser selection. The
     // color and size changes must remain scoped to the selected five chars.
@@ -257,7 +288,7 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     assert.notDeepEqual(savedBytes, fs.readFileSync(fixturePath), "Exported PDF must contain the edit");
 
     const extracted = execFileSync("python", ["-c",
-      "import fitz,sys,unicodedata; d=fitz.open(sys.argv[1]); print(unicodedata.normalize('NFKC',chr(10).join(p.get_text() for p in d)))",
+      "import pymupdf as fitz,sys,unicodedata; d=fitz.open(sys.argv[1]); print(unicodedata.normalize('NFKC',chr(10).join(p.get_text() for p in d)))",
       savedPath
     ], { encoding: "utf8" });
     assert.ok(extracted.includes("تم تعديل النص العربي بنجاح"),
@@ -271,6 +302,21 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
       Math.abs(span.size - 21) < 0.75 && span.color === 0x12ab34
     ), "Saved searchable PDF must retain the selected word's font size and color: " +
       JSON.stringify(styleProbe));
+    const visibleProbe = JSON.parse(execFileSync("python", ["-c",
+      "import pymupdf as fitz,json,sys; d=fitz.open(sys.argv[1]); p=d[0]; spans=[s for b in p.get_text('dict')['blocks'] if 'lines' in b for l in b['lines'] for s in l['spans'] if 'تم تع' in s.get('text','')]; r=fitz.Rect(spans[0]['bbox']) if spans else fitz.Rect(); pix=p.get_pixmap(matrix=fitz.Matrix(3,3),clip=r,alpha=False) if spans else None; n=pix.n if pix else 3; ink=sum(1 for i in range(0,len(pix.samples),n) if min(pix.samples[i:i+3])<245) if pix else 0; print(json.dumps({'visible_ink_pixels':ink,'span_found':bool(spans)}))",
+      savedPath
+    ], { encoding: "utf8" }));
+    assert.ok(visibleProbe.span_found && visibleProbe.visible_ink_pixels > 2,
+      "The edited Arabic must render visibly in the saved PDF, not only exist as hidden searchable text: " +
+      JSON.stringify(visibleProbe));
+    const untouchedRegionProbe = JSON.parse(execFileSync("python", ["-c",
+      "import pymupdf as fitz,numpy as np,json,sys; a=fitz.open(sys.argv[1])[0]; b=fitz.open(sys.argv[2])[0]; assert abs(a.rect.width-b.rect.width)<0.1 and abs(a.rect.height-b.rect.height)<0.1, 'page geometry changed'; spans=[s for block in b.get_text('dict')['blocks'] if 'lines' in block for line in block['lines'] for s in line['spans'] if 'تم تع' in s.get('text','')]; assert spans, 'cannot locate edited paragraph in saved PDF'; r=fitz.Rect(spans[0]['bbox']); r.x0-=24; r.y0-=24; r.x1+=24; r.y1+=24; m=fitz.Matrix(2,2); x=a.get_pixmap(matrix=m,alpha=False); y=b.get_pixmap(matrix=m,alpha=False); assert (x.width,x.height,x.n)==(y.width,y.height,y.n), 'render dimensions changed'; xa=np.frombuffer(x.samples,dtype=np.uint8).reshape(x.height,x.width,x.n)[:,:,:3].astype(np.int16); ya=np.frombuffer(y.samples,dtype=np.uint8).reshape(y.height,y.width,y.n)[:,:,:3].astype(np.int16); mask=np.ones((x.height,x.width),dtype=bool); x0=max(0,int(r.x0*2)); x1=min(x.width,int(r.x1*2)); y0=max(0,int(r.y0*2)); y1=min(x.height,int(r.y1*2)); mask[y0:y1,x0:x1]=False; d=np.max(np.abs(xa-ya),axis=2)[mask]; print(json.dumps({'outside_mean_abs_diff':float(d.mean()),'outside_changed_pixel_ratio':float((d>8).mean()),'masked_edit_region_px':[x0,y0,x1,y1]}))",
+      fixturePath, savedPath
+    ], { encoding: "utf8" }));
+    assert.ok(untouchedRegionProbe.outside_mean_abs_diff < 2.5 &&
+      untouchedRegionProbe.outside_changed_pixel_ratio < 0.01,
+      "Unedited page content must remain visually stable outside the edited paragraph: " +
+      JSON.stringify(untouchedRegionProbe));
     const compactUnicode = value => value.normalize("NFKC")
       .replace(/\s+/gu, "")
       .replace(/\p{M}/gu, "");
@@ -315,6 +361,26 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     }
 
     assert.deepEqual(pageErrors, [], "Browser runtime must not report uncaught errors");
+
+    const artifactDir = path.join(root, "tests", "e2e", "artifacts");
+    fs.mkdirSync(artifactDir, { recursive: true });
+    const artifactPdf = path.join(artifactDir, "editcore-arabic-roundtrip.pdf");
+    const artifactJson = path.join(artifactDir, "editcore-arabic-roundtrip.json");
+    fs.copyFileSync(savedPath, artifactPdf);
+    fs.writeFileSync(artifactJson, JSON.stringify({
+      result: "pass",
+      saved_pdf: path.basename(artifactPdf),
+      saved_bytes: savedBytes.length,
+      visible_probe: visibleProbe,
+      untouched_region_probe: untouchedRegionProbe,
+      edited_text: "تم تعديل النص العربي بنجاح",
+      extracted_text_verified: true,
+      font_style_verified: true,
+      preserved_cases: preservedArabicCases.length,
+      reopened_paragraphs: reopenedParagraphs,
+      arabic_indic_digits_verified: true,
+      diacritics_verified: true
+    }, null, 2), "utf8");
     console.log("EDITCORE_ARABIC_RTL_ROUND_TRIP=PASS", JSON.stringify({
       editableParagraphs,
       reopenedParagraphs,

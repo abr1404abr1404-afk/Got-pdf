@@ -1,0 +1,2 @@
+# Optional research dependency; not installed in production images.
+uharfbuzz==0.52.0

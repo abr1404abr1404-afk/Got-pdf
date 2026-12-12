@@ -1,4 +1,4 @@
-name: Real Arabic OCR browser end-to-end
+name: Real Arabic OCR and native EditCore validation
 on:
   push:
     branches: [main, "feature/**", "work/**"]
@@ -17,12 +17,20 @@ on:
       - "tests/test_pdf_image_tools.py"
       - "tests/test_ocr_preprocessing_benchmark.py"
       - "tests/e2e/**"
+      - "tests/ui/**"
+      - "vendor/bentopdf-editcore/**"
+      - "pdf-editor-engine.js"
+      - "edit-pdf-text.html"
       - "tests/e2e/infographic-ocr.spec.cjs"
       - ".github/workflows/real-arabic-ocr-browser.yml"
   pull_request:
     branches: [main]
     paths:
       - "tests/e2e/**"
+      - "tests/ui/**"
+      - "vendor/bentopdf-editcore/**"
+      - "pdf-editor-engine.js"
+      - "edit-pdf-text.html"
       - ".github/workflows/real-arabic-ocr-browser.yml"
   workflow_dispatch:
 permissions:
@@ -32,6 +40,37 @@ concurrency:
   group: got-pdf-real-arabic-ocr-browser-${{ github.sha }}
   cancel-in-progress: false
 jobs:
+  native-arabic-editcore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install local Arabic fonts and PDF fixture dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-core fonts-hosny-amiri
+          python -m pip install 'PyMuPDF>=1.24,<2' 'numpy>=1.26,<2'
+      - name: Install Playwright Chromium
+        run: |
+          npm install --no-save playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Test native Arabic RTL editing and saved-PDF round-trip
+        run: node --test tests/ui/editcore-arabic-roundtrip.test.mjs
+      - name: Upload native Arabic editor round-trip artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-arabic-editcore-roundtrip
+          path: |
+            tests/e2e/artifacts/editcore-arabic-roundtrip.pdf
+            tests/e2e/artifacts/editcore-arabic-roundtrip.json
+          if-no-files-found: ignore
   browser-ocr:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

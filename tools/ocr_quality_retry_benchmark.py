@@ -30,14 +30,18 @@ def run(manifest_path: Path) -> dict:
         raise ValueError("Ground-truth manifest has no samples")
 
     results = []
+    skipped_without_reference = []
     for sample in samples:
         sample_id = str(sample.get("id") or sample.get("image") or "sample")
+        reference = str(sample.get("reference") or "")
+        if not reference.strip():
+            # Real scanned pages without a selectable text layer remain valid
+            # browser OCR fixtures, but cannot be scored as paired CER/WER.
+            skipped_without_reference.append(sample_id)
+            continue
         image_path = (manifest_path.parent / sample["image"]).resolve()
         if not image_path.is_file():
             raise FileNotFoundError(f"{sample_id}: missing image {image_path}")
-        reference = str(sample.get("reference") or "")
-        if not reference.strip():
-            raise ValueError(f"{sample_id}: missing ground-truth reference")
         language = str(sample.get("language") or manifest.get("language") or "ara")
         category = str(sample.get("category") or "uncategorized")
         image = ocr._decode_image(image_path.read_bytes())
@@ -100,11 +104,14 @@ def run(manifest_path: Path) -> dict:
             "retry_mean_seconds": round(statistics.fmean(x["seconds"] for x in retried), 3) if retried else None,
         }
 
+    if not results:
+        raise ValueError("Ground-truth manifest has no samples with paired references")
     categories = sorted({row["category"] for row in results})
     report = {
         "schema_version": 1,
         "method": "same production _hybrid pipeline; baseline disables only should_retry_ocr_quality; candidate uses real retry policy",
         "manifest": str(manifest_path),
+        "skipped_without_ground_truth": skipped_without_reference,
         "warning": "A heuristic retry score is not an accuracy metric. Use CER/WER against paired references to decide whether retry helps.",
         "overall": summarize(results),
         "by_category": {
