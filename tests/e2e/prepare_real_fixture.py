@@ -3,7 +3,24 @@
 from pathlib import Path
 import json
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 import pymupdf
+
+# Public fixture hosts occasionally rate-limit or time out in CI. Retry transient
+# connection/read failures without weakening fixture validation or skipping samples.
+_retry = Retry(
+    total=3,
+    connect=3,
+    read=2,
+    status=3,
+    backoff_factor=1.0,
+    status_forcelist=(429, 500, 502, 503, 504),
+    allowed_methods=frozenset({"GET"}),
+    raise_on_status=False,
+)
+_http = requests.Session()
+_http.mount("https://", HTTPAdapter(max_retries=_retry))
 
 URL = "https://dlp.dubai.gov.ae/Legislation%20Ar%20Reference/2025/%D9%82%D8%A7%D9%86%D9%88%D9%86%20%D8%B1%D9%82%D9%85%20(7)%20%D9%84%D8%B3%D9%86%D8%A9%202025%20%D8%A8%D8%B4%D8%A3%D9%86%20%D8%AA%D9%86%D8%B8%D9%8A%D9%85%20%D9%85%D8%B2%D8%A7%D9%88%D9%84%D8%A9%20%D8%A3%D9%86%D8%B4%D8%B7%D8%A9%20%D8%A7%D9%84%D9%85%D9%82%D8%A7%D9%88%D9%84%D8%A7%D8%AA.pdf"
 OUT = Path("tests/e2e/fixtures")
@@ -18,7 +35,7 @@ samples = []
 
 # Five distinct pages from the same authentic public government PDF. Each page
 # has embedded text, allowing exact paired reference text without transcription.
-response = requests.get(URL, timeout=(20, 180), headers={"User-Agent": "GotPDF-browser-OCR-test/1.0"})
+response = _http.get(URL, timeout=(15, 180), headers={"User-Agent": "GotPDF-browser-OCR-test/1.0"})
 response.raise_for_status()
 pdf_path = OUT / "real-dubai-law.pdf"
 pdf_path.write_bytes(response.content)
@@ -55,7 +72,7 @@ for page_index in range(min(5, doc.page_count)):
 
 # Five paired handwriting pages from the public Muharaf research dataset.
 MUHARAF_ROWS = "https://datasets-server.huggingface.co/rows?dataset=TheRealOKAI%2Fmuharaf-public-pages&config=default&split=train&offset=0&length=12"
-rows_response = requests.get(MUHARAF_ROWS, timeout=(20, 120), headers={"User-Agent": "GotPDF-handwriting-ocr-test/1.0"})
+rows_response = requests.get(MUHARAF_ROWS, timeout=(15, 120), headers={"User-Agent": "GotPDF-handwriting-ocr-test/1.0"})
 rows_response.raise_for_status()
 rows = rows_response.json().get("rows") or []
 handwriting_count = 0
