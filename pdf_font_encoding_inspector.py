@@ -256,8 +256,13 @@ def inspect_pdf_font_encodings(pdf_bytes: bytes, *, max_pages: int = 12) -> dict
                         descendant_value = document.xref_get_key(xref, "DescendantFonts")[1]
                         entry["descendant_fonts_object"] = descendant_value
                         for descendant_xref in _xref_references(descendant_value):
+                            descendant_subtype = _object_key(document, descendant_xref, "Subtype")
                             cid_to_gid_map = _object_key(document, descendant_xref, "CIDToGIDMap")
-                            if cid_to_gid_map == "/Identity":
+                            cid_to_gid_map_odd_byte_count = 0
+                            cid_to_gid_map_malformed = False
+                            if descendant_subtype != "/CIDFontType2":
+                                cid_to_gid_map_kind = "not_applicable"
+                            elif cid_to_gid_map == "/Identity":
                                 cid_to_gid_map_kind = "identity"
                             elif cid_to_gid_map and _xref_references(cid_to_gid_map):
                                 cid_to_gid_map_kind = "stream_reference"
@@ -272,18 +277,22 @@ def inspect_pdf_font_encodings(pdf_bytes: bytes, *, max_pages: int = 12) -> dict
                                 if map_refs:
                                     map_bytes = document.xref_stream(map_refs[0]) or b""
                                     cid_to_gid_sample = _cid_to_gid_mapping_sample(map_bytes)
+                                    cid_to_gid_map_odd_byte_count = len(map_bytes) % 2
+                                    cid_to_gid_map_malformed = bool(cid_to_gid_map_odd_byte_count)
                                     cid_to_gid_sample_truncated = (
                                         len(map_bytes) > 4 * 1024 * 1024
                                         or len(map_bytes) // 2 > len(cid_to_gid_sample)
                                     )
                             descendant = {
                                 "xref": descendant_xref,
-                                "subtype": _object_key(document, descendant_xref, "Subtype"),
+                                "subtype": descendant_subtype,
                                 "cid_system_info": _object_key(document, descendant_xref, "CIDSystemInfo"),
                                 "cid_to_gid_map": cid_to_gid_map,
                                 "cid_to_gid_map_kind": cid_to_gid_map_kind,
                                 "cid_to_gid_mapping_sample": cid_to_gid_sample,
                                 "cid_to_gid_mapping_sample_truncated": cid_to_gid_sample_truncated,
+                                "cid_to_gid_map_odd_byte_count": cid_to_gid_map_odd_byte_count,
+                                "cid_to_gid_map_malformed": cid_to_gid_map_malformed,
                                 "default_width_dw": _object_key(document, descendant_xref, "DW"),
                                 "widths_w": _object_key(document, descendant_xref, "W"),
                                 "glyph_mapping_resolved": False,
