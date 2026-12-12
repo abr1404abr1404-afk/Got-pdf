@@ -213,12 +213,12 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     assert.ok(caretReady, "RTL editor must expose a text caret.");
     await editor.press("Backspace");
     const afterDelete = (await editor.textContent() || "")
-      .replace(/[\\u200B\\u2060]/g, "");
+      .replace(/[\u200B\u2060]/g, "");
     assert.ok(afterDelete.endsWith("بنجا"),
       "Backspace at the logical end must remove the final Arabic character: " + afterDelete);
     await editor.type("ح");
     const afterReinsert = (await editor.textContent() || "")
-      .replace(/[\\u200B\\u2060]/g, "");
+      .replace(/[\u200B\u2060]/g, "");
     assert.ok(afterReinsert.includes("تم تعديل النص العربي بنجاح"),
       "Typing at the RTL caret must restore the intended Arabic phrase: " + afterReinsert);
 
