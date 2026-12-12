@@ -2818,8 +2818,18 @@ function keepActiveEditorVisible(){
             const visibleBottom=(vvNow?.offsetTop||0)+(vvNow?.height||innerHeight)-margin;
             const stillHidden=latest.getBoundingClientRect().bottom-visibleBottom;
             if(stillHidden>1){
-              const root=document.scrollingElement||document.documentElement;
-              root.scrollTop+=stillHidden+8;
+              // The viewer's main element is the actual scroll container
+              // (its horizontal overflow makes vertical overflow scrollable too).
+              // Scrolling the document root here has no effect when main owns
+              // the PDF pages, leaving the caret just below the keyboard.
+              const main=document.querySelector("main");
+              const mainStyle=main&&getComputedStyle(main);
+              if(main&&main.scrollHeight>main.clientHeight+1&&/(auto|scroll|overlay)/.test(mainStyle.overflowY)){
+                main.scrollTop+=stillHidden+8;
+              }else{
+                const root=document.scrollingElement||document.documentElement;
+                root.scrollTop+=stillHidden+8;
+              }
             }
             redock();
           });
