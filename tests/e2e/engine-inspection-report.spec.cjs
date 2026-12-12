@@ -115,6 +115,23 @@ function syntheticReconciliation(browserSnapshot) {
     await page.locator("#file").setInputFiles(fixture);
     await page.locator(".wrap").first().waitFor({ state: "visible", timeout: 90000 });
 
+    // The Render tools panel must open the already-selected PDF directly,
+    // without showing the diagnostics modal or asking for a second file.
+    await page.locator("#hybrid-tab-smart").click();
+    const renderEditorButton = page.locator("#renderToolsButton");
+    await renderEditorButton.waitFor({ state: "visible" });
+    await renderEditorButton.click();
+    await page.locator("#nativePdfEditorFrame").waitFor({ state: "visible", timeout: 90000 });
+    const renderEditorFrame = page.frameLocator("#nativePdfEditorFrame");
+    await renderEditorFrame.locator("#text-editor-app[data-opened-file-name="real-dubai-law.pdf"]")
+      .waitFor({ state: "visible", timeout: 120000 });
+    if (await page.locator("#renderToolsModal.on").count()) {
+      throw new Error("Opening the current PDF from Render tools unexpectedly showed the diagnostics modal.");
+    }
+    await page.locator("#nativePdfEditorOverlayClose").click();
+    await page.locator("#nativePdfEditorOverlay").waitFor({ state: "detached" });
+    await page.locator("#hybrid-tab-file").click();
+
     // The current product exposes one Smart Edit action, not the retired
     // hybrid tabs or a separate "inspect engines" toolbar button.
     const smartEditButton = page.locator("#smartEditPdf");
