@@ -39,9 +39,15 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     });
     if (!before.found || !before.focused) throw new Error("New text overlay did not enter edit mode: " + JSON.stringify(before));
 
-    // Shrinking the emulated viewport models the visual-viewport reduction
-    // caused by a mobile on-screen keyboard.
-    await page.setViewportSize({ width: 390, height: 500 });
+    // Keep the layout viewport stable while reducing only VisualViewport,
+    // matching the common mobile keyboard overlay behavior.
+    await page.evaluate(() => {
+      Object.defineProperty(window, "visualViewport", {
+        configurable: true,
+        value: { width: 390, height: 360, offsetLeft: 0, offsetTop: 0, scale: 1 }
+      });
+      window.dispatchEvent(new Event("resize"));
+    });
     await page.waitForTimeout(250);
     const after = await page.evaluate(() => {
       const t = document.querySelector(".ov.edit .t");
