@@ -39,8 +39,15 @@
       const check = el("button", "فحص اتصال Render", "primary");
       check.type = "button";
       check.addEventListener("click", checkHealth);
-      const editor = el("a", "فتح محرر النص الأصلي داخل PDF", "render-tools-link");
+      const editor = el("a", "فتح محرر الملف الحالي", "render-tools-link");
       editor.href = "./edit-pdf-text.html";
+      editor.addEventListener("click", (event) => {
+        const openCurrent = window.openAlFaqiNativeEditorForCurrentDocument;
+        if (typeof openCurrent !== "function") return;
+        event.preventDefault();
+        modal.classList.remove("on");
+        openCurrent();
+      });
       const docs = el("a", "واجهة API والتوثيق", "render-tools-link");
       docs.href = (API() || "https://got-pdf.onrender.com") + "/docs";
       docs.target = "_blank";
