@@ -28,15 +28,25 @@ def run(manifest_path: Path) -> dict:
         raise ValueError("Ground-truth manifest has no samples")
 
     results = []
+    unscored_samples = []
     for sample in samples:
         sample_id = str(sample.get("id") or sample.get("image") or "sample")
         image_path = (manifest_path.parent / sample["image"]).resolve()
         if not image_path.is_file():
             raise FileNotFoundError(f"{sample_id}: missing image {image_path}")
         reference = str(sample.get("reference") or "")
-        if not reference.strip():
-            raise ValueError(f"{sample_id}: missing ground-truth reference")
         category = str(sample.get("category") or "uncategorized")
+        if not reference.strip():
+            # Keep raster-only samples visible in the report, but do not invent
+            # CER/WER without an independently reviewed transcription.
+            unscored_samples.append({
+                "sample_id": sample_id,
+                "category": category,
+                "status": "unscored",
+                "reason": "missing_ground_truth_reference",
+                "image": str(sample.get("image") or ""),
+            })
+            continue
         image = ocr._decode_image(image_path.read_bytes())
         row = {"sample_id": sample_id, "category": category, "variants": {}}
 
@@ -74,6 +84,8 @@ def run(manifest_path: Path) -> dict:
             )
         results.append(row)
 
+    if not results:
+        raise ValueError("No samples have independent ground-truth references")
     categories = sorted({row["category"] for row in results})
 
     def summarize(rows: list[dict]) -> dict:
@@ -99,6 +111,8 @@ def run(manifest_path: Path) -> dict:
         "method": "paired same-image Tesseract runs; only language pack differs; heuristic retry disabled",
         "warning": "Diagnostic only. Keep bilingual production behavior unless representative paired CER/WER results justify a separately reviewed change.",
         "overall": summarize(results),
+        "unscored_samples": unscored_samples,
+        "unscored_sample_count": len(unscored_samples),
         "by_category": {
             category: summarize([row for row in results if row["category"] == category])
             for category in categories
