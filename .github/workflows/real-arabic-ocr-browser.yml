@@ -62,6 +62,15 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Test native Arabic RTL editing and saved-PDF round-trip
         run: node --test tests/ui/editcore-arabic-roundtrip.test.mjs
+      - name: Upload native Arabic editor round-trip artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-arabic-editcore-roundtrip
+          path: |
+            tests/e2e/artifacts/editcore-arabic-roundtrip.pdf
+            tests/e2e/artifacts/editcore-arabic-roundtrip.json
+          if-no-files-found: ignore
   browser-ocr:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
