@@ -390,10 +390,10 @@ if len(normalize(scanned_text)) < 10:
 
 native_docx_render = render_docx_metrics(native_docx, reference_page)
 
-# Full-document experiment: opt in to the native editable layout only when every
-# page is searchable, single-column, and free of detected tables/illustrations.
-# Keep this diagnostic separate from the default production setting until the
-# complete real PDF passes page-count and text-coverage gates.
+# Bounded multi-page experiment: opt in to native editable layout only when
+# each tested page is searchable, single-column, and free of unsupported structures.
+# The source may exceed the public API request cap; this run tests the first
+# supported window and records any pages not covered rather than claiming a full-file pass.
 # The public conversion API intentionally caps each request at 20 pages.
 # Exercise its maximum supported document size without turning that guard into
 # a CI failure for a longer authentic source; report the remaining pages clearly.
@@ -528,7 +528,7 @@ full_document_report = {
         full_quality.get("text_coverage_percent", 0) >= 95
         and full_quality.get("text_precision_percent", 0) >= 95
         and full_render.get("page_count") == full_test_source.page_count
-        and sum(1 for item in full_hybrid_diagnostics if item["hybrid_page_accepted"]) == source.page_count
+        and sum(1 for item in full_hybrid_diagnostics if item["hybrid_page_accepted"]) == full_test_source.page_count
         and not any(not item["hybrid_page_accepted"] for item in full_hybrid_diagnostics)
         # The authentic source pages 12 and 13 are ordinary Arabic prose,
         # not tables. A correct converter must reject PyMuPDF's false positives.
@@ -543,7 +543,8 @@ full_document_report = {
         and (full_structure.get("reading_sequence_cer") is not None)
         and full_structure.get("reading_sequence_cer") <= 0.10
     ) else "quality_warning",
-    "requested_experiment": "native-hybrid-pages",
+    "requested_experiment": "native-hybrid-pages-within-request-limit",
+    "coverage_status": "complete_source" if full_test_source.page_count == source.page_count else "bounded_to_request_limit",
     "hybrid_native_pages_enabled": True,
     "engine": full_response.headers.get("X-Conversion-Engine", "unknown"),
     "source_page_count": source.page_count,
