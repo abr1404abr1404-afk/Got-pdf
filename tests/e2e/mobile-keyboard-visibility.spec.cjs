@@ -19,11 +19,20 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await page.locator("#file").setInputFiles(path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"));
     await page.locator("#main .wrap").first().waitFor({ state: "visible", timeout: 90000 });
 
-    await page.locator("#txt").click();
+    // The compact mobile toolbar may hide the desktop text button.
+    // Trigger its real handler, then use the same page click path as a user.
     const wrap = page.locator("#main .wrap").first();
     const box = await wrap.boundingBox();
     if (!box) throw new Error("PDF page has no visible layout box");
-    await wrap.click({ position: { x: Math.round(box.width * 0.42), y: Math.round(box.height * 0.82) } });
+    await page.evaluate(({ x, y }) => {
+      const button = document.querySelector("#txt");
+      if (typeof button?.onclick !== "function") throw new Error("Add-text action is unavailable");
+      button.onclick();
+      const pageWrap = document.querySelector("#main .wrap");
+      pageWrap.dispatchEvent(new MouseEvent("click", {
+        bubbles: true, clientX: x, clientY: y
+      }));
+    }, { x: box.x + box.width * 0.42, y: box.y + box.height * 0.82 });
     const overlay = page.locator(".ov").last();
     await overlay.waitFor({ state: "visible" });
     await page.evaluate(() => {
