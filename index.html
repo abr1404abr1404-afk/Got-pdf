@@ -4222,6 +4222,17 @@ function pdfWorkflowDocumentIndex(){
   if(documentIndexes.length!==1)throw new Error("جلسة التحرير المشتركة تعمل على ملف PDF واحد في كل مرة. افتح الملف المطلوب وحده ثم أعد المحاولة.");
   return documentIndexes[0];
 }
+window.openAlFaqiNativeEditorForCurrentDocument=()=>{
+  try{
+    const documentIndex=pdfWorkflowDocumentIndex();
+    closeEngineInspectionReport();
+    openNativeEditorForDocument(documentIndex);
+    return true;
+  }catch(error){
+    toast(error?.message||"تعذّر فتح محرر الملف الحالي.");
+    return false;
+  }
+};
 function hasPendingBrowserOverlayChanges(ignoreRedactionMarks=false,documentIndex=null){
   return pages.some(page=>{
     if(documentIndex!==null&&page.d!==documentIndex)return false;
