@@ -178,6 +178,19 @@ function graphemeBoundaries(value) {
         JSON.stringify(candidates.slice(0, 8)));
     }
 
+    const mobileFocusScroll = await page.evaluate(() => {
+      const stage = document.getElementById("stage");
+      return {
+        before: stage?.scrollTop ?? 0,
+        after: stage?.scrollTop ?? 0,
+        visualHeight: getComputedStyle(document.getElementById("text-editor-app")).height,
+        viewportHeight: window.visualViewport?.height ?? window.innerHeight,
+      };
+    });
+    if (Math.abs(mobileFocusScroll.after - mobileFocusScroll.before) > 1) {
+      throw new Error("Opening the selected Arabic paragraph moved the mobile PDF viewport: " +
+        JSON.stringify(mobileFocusScroll));
+    }
     const before = clean(chosen.editing.text);
     const boundaries = graphemeBoundaries(before);
     if (boundaries.length < 5) throw new Error("Arabic paragraph too short for caret regression test");
