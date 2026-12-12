@@ -2794,17 +2794,24 @@ function keepActiveEditorVisible(){
       if(remaining>1){
         const main=document.querySelector("main");
         if(main){
-          const current=parseFloat(getComputedStyle(main).paddingBottom)||0;
-          main.style.paddingBottom=(current+remaining+24)+"px";
-          // Let the larger document scroll range commit before consuming it.
-          void main.offsetHeight;
+          const current=parseFloat(getComputedStyle(document.body).paddingBottom)||0;
+          document.body.style.paddingBottom=(current+remaining+24)+"px";
+          // Extend the document scroll range, then scroll the actual scrolling
+          // element. The main viewer can grow with its contents and therefore
+          // may not itself have a scrollable vertical client area.
+          void document.documentElement.offsetHeight;
           requestAnimationFrame(()=>{
             const latest=document.querySelector(".ov.edit .t[contenteditable=true]");
             if(!latest)return;
             const vvNow=window.visualViewport;
             const visibleBottom=(vvNow?.offsetTop||0)+(vvNow?.height||innerHeight)-margin;
             const stillHidden=latest.getBoundingClientRect().bottom-visibleBottom;
-            if(stillHidden>1){const main=document.querySelector("main");const mainStyle=main&&getComputedStyle(main);if(main&&main.scrollHeight>main.clientHeight+1&&/(auto|scroll|overlay)/.test(mainStyle.overflowY))main.scrollTop+=stillHidden+4;else window.scrollBy({top:stillHidden+4,behavior:"auto"});}
+            if(stillHidden>1){
+              const main=document.querySelector("main"),mainStyle=main&&getComputedStyle(main);
+              if(main&&main.scrollHeight>main.clientHeight+1&&/(auto|scroll|overlay)/.test(mainStyle.overflowY))main.scrollTop+=stillHidden+4;
+              else if(document.scrollingElement)document.scrollingElement.scrollTop+=stillHidden+4;
+              else window.scrollBy({top:stillHidden+4,behavior:"auto"});
+            }
             redock();
           });
         }
