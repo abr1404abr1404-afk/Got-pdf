@@ -72,7 +72,7 @@ class PdfFontEncodingInspectorTests(unittest.TestCase):
             _cid_to_gid_mapping_sample(mapping, limit=2),
             [{"cid": 0, "glyph_id": 1}, {"cid": 1, "glyph_id": 7}],
         )
-        self.assertEqual(_cid_to_gid_mapping_sample(b"\\x00", limit=4), [])
+        self.assertEqual(_cid_to_gid_mapping_sample(bytes([0]), limit=4), [])
 
     def test_reads_tounicode_bfchar_and_bfrange_samples(self):
         cmap = (
