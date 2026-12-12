@@ -2768,7 +2768,15 @@ function keepActiveEditorVisible(){
     const layoutHeight=document.documentElement.clientHeight||innerHeight;
     // A substantial visual-viewport reduction is the reliable cross-browser
     // signal that the on-screen keyboard is covering part of the document.
-    if(vv.height>=layoutHeight-120)return;
+    if(vv.height>=layoutHeight-120){
+      const main=document.querySelector("main");
+      if(main&&main.dataset.keyboardBasePaddingBottom){
+        main.style.paddingBottom=main.dataset.keyboardBasePaddingBottom;
+        delete main.dataset.keyboardBasePaddingBottom;
+        delete main.dataset.keyboardRunway;
+      }
+      return;
+    }
     const r=active.getBoundingClientRect(),top=vv.offsetTop||0,bottom=top+vv.height,margin=16;
     let delta=0;
     if(r.bottom>bottom-margin)delta=r.bottom-(bottom-margin);
@@ -2787,19 +2795,21 @@ function keepActiveEditorVisible(){
       }else{
         window.scrollBy({top:delta,behavior:"auto"});
       }
-      // Absolute PDF overlays can extend slightly beyond the document's
-      // natural scroll range. Add only the missing scroll runway while the
-      // keyboard is open, then use it to bring the caret fully into view.
+      // PDF text overlays are absolutely positioned inside the viewer. Extend
+      // the viewer's normal-flow height so the document can scroll the caret
+      // above an overlaid mobile keyboard, even when the overlay is near the
+      // bottom edge of the last rendered page.
       let remaining=active.getBoundingClientRect().bottom-(bottom-margin);
       if(remaining>1){
         const main=document.querySelector("main");
         if(main){
-          const root=document.scrollingElement||document.documentElement;
-          const current=parseFloat(getComputedStyle(root).paddingBottom)||0;
-          root.style.paddingBottom=(current+remaining+24)+"px";
-          // Extend the document scroll range, then scroll the actual scrolling
-          // element. The main viewer can grow with its contents and therefore
-          // may not itself have a scrollable vertical client area.
+          if(!main.dataset.keyboardBasePaddingBottom){
+            main.dataset.keyboardBasePaddingBottom=getComputedStyle(main).paddingBottom;
+          }
+          const base=parseFloat(main.dataset.keyboardBasePaddingBottom)||0;
+          const runway=Math.max(parseFloat(main.dataset.keyboardRunway)||0,remaining+32);
+          main.dataset.keyboardRunway=String(runway);
+          main.style.paddingBottom=(base+runway)+"px";
           void document.documentElement.offsetHeight;
           requestAnimationFrame(()=>{
             const latest=document.querySelector(".ov.edit .t[contenteditable=true]");
@@ -2808,10 +2818,8 @@ function keepActiveEditorVisible(){
             const visibleBottom=(vvNow?.offsetTop||0)+(vvNow?.height||innerHeight)-margin;
             const stillHidden=latest.getBoundingClientRect().bottom-visibleBottom;
             if(stillHidden>1){
-              const main=document.querySelector("main"),mainStyle=main&&getComputedStyle(main);
-              if(main&&main.scrollHeight>main.clientHeight+1&&/(auto|scroll|overlay)/.test(mainStyle.overflowY))main.scrollTop+=stillHidden+4;
-              else if(document.scrollingElement)document.scrollingElement.scrollTop+=stillHidden+4;
-              else window.scrollBy({top:stillHidden+4,behavior:"auto"});
+              const root=document.scrollingElement||document.documentElement;
+              root.scrollTop+=stillHidden+8;
             }
             redock();
           });
