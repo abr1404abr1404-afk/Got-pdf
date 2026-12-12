@@ -72,8 +72,13 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await page.locator("#hybrid-tab-view").click();
     for(let i=0;i<6;i++) await page.locator("#zi").click();
     await page.waitForTimeout(400);
-    await page.locator(".ov").last().click({force:true});
-    const zoomedToolbar=page.locator(".ov.sel .tb").first();
+    // Target the editable text itself: the overlay container can extend over
+    // adjacent page space at high zoom, so a center click may land outside it.
+    const zoomedText=page.locator(".ov").last().locator(".t");
+    await zoomedText.click({force:true,position:{x:4,y:4}});
+    const selectedOverlay=page.locator(".ov.sel").last();
+    await selectedOverlay.waitFor({state:"visible"});
+    const zoomedToolbar=selectedOverlay.locator(".tb");
     await zoomedToolbar.waitFor({state:"visible"});
     const r=await zoomedToolbar.boundingBox(),vp=page.viewportSize();
     if(!r) throw new Error("Zoomed toolbar is missing");
