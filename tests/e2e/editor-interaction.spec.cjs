@@ -76,15 +76,30 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     // adjacent page space at high zoom, so a center click may land outside it.
     const zoomedText=page.locator(".ov").last().locator(".t");
     const zoomedTextBox=await zoomedText.boundingBox();
-    if(!zoomedTextBox||zoomedTextBox.width<2||zoomedTextBox.height<2)
-      throw new Error("Zoomed editable text has no usable hit area: "+JSON.stringify(zoomedTextBox));
-    // Hit the rendered text glyph area rather than the top-left padding/line
-    // box, which may contain no glyph after Arabic shaping and zoom scaling.
-    await zoomedText.click({force:true,position:{
-      x:Math.max(1,zoomedTextBox.width*.5),y:Math.max(1,zoomedTextBox.height*.5)
-    }});
+    const glyphBox=await zoomedText.evaluate(el=>{
+      const range=document.createRange();
+      range.selectNodeContents(el);
+      const rects=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0);
+      if(!rects.length)return null;
+      const r=rects.reduce((a,b)=>({left:Math.min(a.left,b.left),top:Math.min(a.top,b.top),
+        right:Math.max(a.right,b.right),bottom:Math.max(a.bottom,b.bottom)}));
+      return {x:r.left,y:r.top,width:r.right-r.left,height:r.bottom-r.top};
+    });
+    if(!zoomedTextBox||zoomedTextBox.width<2||zoomedTextBox.height<2||!glyphBox||glyphBox.width<2||glyphBox.height<2)
+      throw new Error("Zoomed editable text has no usable glyph hit area: "+JSON.stringify({zoomedTextBox,glyphBox}));
+    // Click the actual shaped glyph bounds. The editable span may occupy a
+    // wider line box, whose geometric center can be empty for right-aligned Arabic.
+    await page.mouse.click(glyphBox.x+glyphBox.width*.5,glyphBox.y+glyphBox.height*.5);
     const selectedOverlay=page.locator(".ov.sel").last();
-    await selectedOverlay.waitFor({state:"visible"});
+    await selectedOverlay.waitFor({state:"visible",timeout:5000}).catch(async()=>{
+      const state=await page.evaluate(()=>({
+        overlays:[...document.querySelectorAll(".ov")].map(el=>({className:el.className,
+          text:el.querySelector(".t")?.textContent,rect:(()=>{const r=el.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height}})()})),
+        active:document.activeElement?.outerHTML?.slice(0,240),
+        hit:(()=>{const e=document.elementFromPoint(0,0);return e?.outerHTML?.slice(0,120)})()
+      }));
+      throw new Error("Zoomed text tap did not select its overlay: "+JSON.stringify({glyphBox,state}));
+    });
     const zoomedToolbar=selectedOverlay.locator(".tb");
     await zoomedToolbar.waitFor({state:"visible"});
     const r=await zoomedToolbar.boundingBox(),vp=page.viewportSize();
