@@ -2823,8 +2823,11 @@ function keepActiveEditorVisible(){
               // Scrolling the document root here has no effect when main owns
               // the PDF pages, leaving the caret just below the keyboard.
               const main=document.querySelector("main");
-              const mainStyle=main&&getComputedStyle(main);
-              if(main&&main.scrollHeight>main.clientHeight+1&&/(auto|scroll|overlay)/.test(mainStyle.overflowY)){
+              if(main){
+                // main is the PDF viewer's horizontal-overflow container;
+                // browsers compute its vertical overflow as auto. Apply the
+                // correction directly instead of relying on a height heuristic
+                // that can be stale immediately after changing its padding.
                 main.scrollTop+=stillHidden+8;
               }else{
                 const root=document.scrollingElement||document.documentElement;
