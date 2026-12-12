@@ -62,6 +62,57 @@ def _cmap_cid_mapping_sample(data: bytes | None, *, limit: int = 64) -> list[dic
     return mappings
 
 
+
+def _decode_cmap_unicode(destination_hex: str) -> str:
+    """Decode a ToUnicode destination string as UTF-16BE."""
+    raw = bytes.fromhex(destination_hex)
+    return raw.decode("utf-16-be", errors="replace")
+
+
+def _cmap_unicode_mapping_sample(data: bytes | None, *, limit: int = 64) -> list[dict[str, Any]]:
+    """Read bounded ToUnicode bfchar/bfrange mappings (PDF charcode -> Unicode)."""
+    if not data or limit < 1:
+        return []
+    sample = data[:4 * 1024 * 1024].decode("latin-1", errors="ignore")
+    mappings: list[dict[str, Any]] = []
+    for block in re.findall(r"\d+\s+beginbfchar\b(.*?)\bendbfchar\b", sample, re.S):
+        for source, destination in re.findall(r"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>", block):
+            try:
+                mappings.append({"charcode": int(source, 16), "unicode": _decode_cmap_unicode(destination)})
+            except (ValueError, UnicodeError):
+                continue
+            if len(mappings) >= limit:
+                return mappings
+    for block in re.findall(r"\d+\s+beginbfrange\b(.*?)\bendbfrange\b", sample, re.S):
+        pattern = re.compile(
+            r"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(<([0-9A-Fa-f]+)>|\[(.*?)\])",
+            re.S,
+        )
+        for match in pattern.finditer(block):
+            start_hex, end_hex, _token, scalar_hex, array_body = match.groups()
+            start, end = int(start_hex, 16), int(end_hex, 16)
+            if end < start:
+                continue
+            count = min(end - start + 1, limit - len(mappings))
+            if count <= 0:
+                return mappings
+            if scalar_hex is not None:
+                initial = int(scalar_hex, 16)
+                width = len(scalar_hex) // 2
+                for offset in range(count):
+                    encoded = (initial + offset).to_bytes(width, "big")
+                    mappings.append({"charcode": start + offset, "unicode": encoded.decode("utf-16-be", errors="replace")})
+            else:
+                destinations = re.findall(r"<([0-9A-Fa-f]+)>", array_body or "")
+                for offset, destination in enumerate(destinations[:count]):
+                    try:
+                        mappings.append({"charcode": start + offset, "unicode": _decode_cmap_unicode(destination)})
+                    except (ValueError, UnicodeError):
+                        continue
+            if len(mappings) >= limit:
+                return mappings
+    return mappings
+
 def _cmap_summary(data: bytes | None) -> dict[str, Any]:
     if not data:
         return {
@@ -156,7 +207,7 @@ def inspect_pdf_font_encodings(pdf_bytes: bytes, *, max_pages: int = 12) -> dict
                                       "bfrange_block_count": 0, "bfrange_entry_count": 0,
                                       "cidchar_block_count": 0, "cidchar_entry_count": 0,
                                       "cidrange_block_count": 0, "cidrange_entry_count": 0,
-                                      "cid_mapping_sample": [], "sample_truncated": False},
+                                      "cid_mapping_sample": [], "unicode_mapping_sample": [], "sample_truncated": False},
                     "font_subtype": None,
                     "encoding_object": None,
                     "descendant_fonts_object": None,
@@ -220,7 +271,9 @@ def inspect_pdf_font_encodings(pdf_bytes: bytes, *, max_pages: int = 12) -> dict
                         kind, value = document.xref_get_key(xref, "ToUnicode")
                         cmap_xref = _xref_from_value(value) if kind == "xref" else None
                         if cmap_xref:
-                            entry["to_unicode"] = _cmap_summary(document.xref_stream(cmap_xref))
+                            to_unicode_bytes = document.xref_stream(cmap_xref)
+                            entry["to_unicode"] = _cmap_summary(to_unicode_bytes)
+                            entry["to_unicode"]["unicode_mapping_sample"] = _cmap_unicode_mapping_sample(to_unicode_bytes)
                     except (RuntimeError, ValueError, IndexError):
                         entry["object_inspection_error"] = True
 
