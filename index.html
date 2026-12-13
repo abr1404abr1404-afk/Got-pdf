@@ -2818,16 +2818,13 @@ function keepActiveEditorVisible(){
             const visibleBottom=(vvNow?.offsetTop||0)+(vvNow?.height||innerHeight)-margin;
             const stillHidden=latest.getBoundingClientRect().bottom-visibleBottom;
             if(stillHidden>1){
-              // The viewer's main element is the actual scroll container
-              // (its horizontal overflow makes vertical overflow scrollable too).
-              // Scrolling the document root here has no effect when main owns
-              // the PDF pages, leaving the caret just below the keyboard.
+              // Choose the scroll container from its measured overflow.
+              // On the mobile viewer, <main> can have overflow-y:auto while
+              // still having no vertical overflow; in that case the document
+              // root owns scrolling and must receive the correction.
               const main=document.querySelector("main");
-              if(main){
-                // main is the PDF viewer's horizontal-overflow container;
-                // browsers compute its vertical overflow as auto. Apply the
-                // correction directly instead of relying on a height heuristic
-                // that can be stale immediately after changing its padding.
+              const mainCanScroll=main&&main.scrollHeight>main.clientHeight+1;
+              if(mainCanScroll){
                 main.scrollTop+=stillHidden+8;
               }else{
                 const root=document.scrollingElement||document.documentElement;
