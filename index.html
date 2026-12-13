@@ -2845,7 +2845,16 @@ function keepActiveEditorVisible(){
                 // may under-apply the correction with a keyboard-sized
                 // visual viewport over an unchanged layout viewport.
                 const root=document.scrollingElement||document.documentElement;
+                const rootBefore=root.scrollTop;
                 root.scrollTop+=stillHidden+8;
+                body.dataset.keyboardCorrectionAttempted="true";
+                body.dataset.keyboardCorrectionHidden=String(stillHidden);
+                body.dataset.keyboardCorrectionBefore=String(rootBefore);
+                body.dataset.keyboardCorrectionAfter=String(root.scrollTop);
+                body.dataset.keyboardCorrectionMax=String(root.scrollHeight-root.clientHeight);
+                requestAnimationFrame(()=>{
+                  body.dataset.keyboardCorrectionFrameAfter=String(root.scrollTop);
+                });
               }
             }
             redock();
