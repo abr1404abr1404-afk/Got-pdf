@@ -28,10 +28,29 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await text.press("End");
     const textBox=await text.boundingBox();
     if(!textBox) throw new Error("New text overlay has no visible text box");
-    const tapX=textBox.x+textBox.width*.45;
-    const tapY=textBox.y+textBox.height*.5;
-    await page.touchscreen.tap(tapX,tapY);
-    await page.touchscreen.tap(tapX,tapY);
+    const tapPoint=await text.evaluate(el=>{
+      const range=document.createRange();
+      range.selectNodeContents(el);
+      const textRects=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0);
+      const box=el.closest(".ov").getBoundingClientRect();
+      for(const r of textRects){
+        const left=Math.max(r.left,box.left),right=Math.min(r.right,box.right);
+        const top=Math.max(r.top,box.top),bottom=Math.min(r.bottom,box.bottom);
+        if(right<=left||bottom<=top)continue;
+        for(const fx of [.5,.25,.75]){
+          for(const fy of [.5,.35,.65]){
+            const x=left+(right-left)*fx,y=top+(bottom-top)*fy;
+            const hit=document.elementFromPoint(x,y);
+            if(hit&&hit.closest(".ov")===el.closest(".ov")&&hit.closest(".t")===el)
+              return {x,y,hit:hit.tagName};
+          }
+        }
+      }
+      return null;
+    });
+    if(!tapPoint)throw new Error("No tappable point exists inside the visible Arabic text glyphs");
+    await page.touchscreen.tap(tapPoint.x,tapPoint.y);
+    await page.touchscreen.tap(tapPoint.x,tapPoint.y);
     const tappedCaret=await page.evaluate(()=>{
       const node=document.querySelector(".ov.sel .t");
       const selection=window.getSelection();
@@ -80,20 +99,27 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await zoomedText.scrollIntoViewIfNeeded();
     await page.waitForTimeout(100);
     const zoomedTextBox=await zoomedText.boundingBox();
-    const glyphBox=await zoomedText.evaluate(el=>{
+    const glyphHit=await zoomedText.evaluate(el=>{
       const range=document.createRange();
       range.selectNodeContents(el);
       const rects=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0);
-      if(!rects.length)return null;
-      const r=rects.reduce((a,b)=>({left:Math.min(a.left,b.left),top:Math.min(a.top,b.top),
-        right:Math.max(a.right,b.right),bottom:Math.max(a.bottom,b.bottom)}));
-      return {x:r.left,y:r.top,width:r.right-r.left,height:r.bottom-r.top};
+      const box=el.closest(".ov").getBoundingClientRect();
+      for(const r of rects){
+        const left=Math.max(r.left,box.left),right=Math.min(r.right,box.right);
+        const top=Math.max(r.top,box.top),bottom=Math.min(r.bottom,box.bottom);
+        if(right<=left||bottom<=top)continue;
+        for(const fx of [.5,.25,.75])for(const fy of [.5,.35,.65]){
+          const x=left+(right-left)*fx,y=top+(bottom-top)*fy,hit=document.elementFromPoint(x,y);
+          if(hit&&hit.closest(".ov")===el.closest(".ov")&&hit.closest(".t")===el)
+            return {x,y,rect:{left,top,right,bottom},hit:hit.tagName};
+        }
+      }
+      return null;
     });
-    if(!zoomedTextBox||zoomedTextBox.width<2||zoomedTextBox.height<2||!glyphBox||glyphBox.width<2||glyphBox.height<2)
-      throw new Error("Zoomed editable text has no usable glyph hit area: "+JSON.stringify({zoomedTextBox,glyphBox}));
-    // Click the actual shaped glyph bounds. The editable span may occupy a
-    // wider line box, whose geometric center can be empty for right-aligned Arabic.
-    await page.mouse.click(glyphBox.x+glyphBox.width*.5,glyphBox.y+glyphBox.height*.5);
+    if(!zoomedTextBox||zoomedTextBox.width<2||zoomedTextBox.height<2||!glyphHit)
+      throw new Error("Zoomed Arabic text has no actual hit-testable glyph point: "+JSON.stringify({zoomedTextBox,glyphHit}));
+    // Hit-test against the visible intersection of shaped glyph and overlay bounds.
+    await page.mouse.click(glyphHit.x,glyphHit.y);
     const selectedOverlay=page.locator(".ov.sel").last();
     await selectedOverlay.waitFor({state:"visible",timeout:5000}).catch(async()=>{
       const state=await page.evaluate(()=>({
