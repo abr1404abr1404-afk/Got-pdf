@@ -53,11 +53,20 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await page.touchscreen.tap(tapPoint.x,tapPoint.y);
     const tappedCaret=await page.evaluate(()=>{
       const node=document.querySelector(".ov.sel .t");
-      const selection=window.getSelection();
+      const selection=window.getSelection(),anchor=selection?.anchorNode;
+      let textOffset=-1;
+      if(node&&anchor&&node.contains(anchor)){
+        const range=document.createRange();range.selectNodeContents(node);
+        try{range.setEnd(anchor,selection.anchorOffset);textOffset=range.toString().length}catch(e){}
+      }
       return {editable:node?.getAttribute("contenteditable"),offset:selection?.anchorOffset??-1,
+        textOffset,anchorType:anchor?.nodeType??null,anchorName:anchor?.nodeName??null,
+        anchorText:anchor?.textContent?.slice(0,80)??null,focusOffset:selection?.focusOffset??-1,
+        activeElement:document.activeElement?.className??document.activeElement?.tagName??null,
+        collapsed:selection?.isCollapsed??null,selected:!!node?.closest(".ov")?.classList.contains("sel"),
         length:node?.textContent?.length??0,text:node?.textContent??""};
     });
-    if(tappedCaret.editable!=="true"||tappedCaret.offset<=0||tappedCaret.offset>=tappedCaret.length){
+    if(tappedCaret.editable!=="true"||tappedCaret.textOffset<=0||tappedCaret.textOffset>=tappedCaret.length){
       throw new Error("Tapping the middle of mobile overlay text did not place the caret at the tapped word: "+JSON.stringify(tappedCaret));
     }
     await page.locator("body").click({position:{x:8,y:8},force:true}).catch(()=>{});
