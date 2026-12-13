@@ -28,18 +28,67 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await text.press("End");
     const textBox=await text.boundingBox();
     if(!textBox) throw new Error("New text overlay has no visible text box");
-    const tapX=textBox.x+textBox.width*.45;
-    const tapY=textBox.y+textBox.height*.5;
-    await page.touchscreen.tap(tapX,tapY);
-    await page.touchscreen.tap(tapX,tapY);
+    const tapPoint=await text.evaluate(el=>{
+      const range=document.createRange();
+      range.selectNodeContents(el);
+      const textRects=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0);
+      const box=el.closest(".ov").getBoundingClientRect();
+      for(const r of textRects){
+        const left=Math.max(r.left,box.left),right=Math.min(r.right,box.right);
+        const top=Math.max(r.top,box.top),bottom=Math.min(r.bottom,box.bottom);
+        if(right<=left||bottom<=top)continue;
+        for(const fx of [.5,.25,.75]){
+          for(const fy of [.5,.35,.65]){
+            const x=left+(right-left)*fx,y=top+(bottom-top)*fy;
+            const hit=document.elementFromPoint(x,y);
+            if(hit&&hit.closest(".ov")===el.closest(".ov")&&hit.closest(".t")===el)
+              return {x,y,hit:hit.tagName,hitClass:String(hit.className||""),textRect:{left,top,right,bottom},overlayRect:{left:box.left,top:box.top,right:box.right,bottom:box.bottom}};
+          }
+        }
+      }
+      return null;
+    });
+    if(!tapPoint)throw new Error("No tappable point exists inside the visible Arabic text glyphs");
+    // Capture the real touch/focus/selection sequence without changing it.
+    await page.evaluate(() => {
+      window.__tapTrace = [];
+      for (const type of ["pointerdown","pointerup","click","focusin","focusout","selectionchange"]) {
+        document.addEventListener(type, event => {
+          const overlay = document.querySelector(".ov");
+          const active = document.activeElement;
+          const selection = window.getSelection();
+          window.__tapTrace.push({
+            type, pointerType:event.pointerType||null, clientX:event.clientX??null, clientY:event.clientY??null, target:event.target?.className||event.target?.tagName||null,
+            selected:!!overlay?.classList.contains("sel"), editing:!!overlay?.classList.contains("edit"),
+            contentEditable:overlay?.querySelector(".t")?.getAttribute("contenteditable"),
+            active:active?.className||active?.tagName||null,
+            anchorInside:!!selection?.anchorNode&&!!overlay?.querySelector(".t")?.contains(selection.anchorNode),
+            anchorOffset:selection?.anchorOffset??-1
+          });
+        }, true);
+      }
+    });
+    const preTap=await page.evaluate(({x,y})=>{const el=document.elementFromPoint(x,y);return {x,y,tag:el?.tagName??null,className:String(el?.className||""),html:el?.outerHTML?.slice(0,180)??null,viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY}}},tapPoint);
+    await page.touchscreen.tap(tapPoint.x,tapPoint.y);
+    await page.touchscreen.tap(tapPoint.x,tapPoint.y);
     const tappedCaret=await page.evaluate(()=>{
       const node=document.querySelector(".ov.sel .t");
-      const selection=window.getSelection();
+      const selection=window.getSelection(),anchor=selection?.anchorNode;
+      let textOffset=-1;
+      if(node&&anchor&&node.contains(anchor)){
+        const range=document.createRange();range.selectNodeContents(node);
+        try{range.setEnd(anchor,selection.anchorOffset);textOffset=range.toString().length}catch(e){}
+      }
       return {editable:node?.getAttribute("contenteditable"),offset:selection?.anchorOffset??-1,
+        textOffset,anchorType:anchor?.nodeType??null,anchorName:anchor?.nodeName??null,
+        anchorText:anchor?.textContent?.slice(0,80)??null,focusOffset:selection?.focusOffset??-1,
+        activeElement:document.activeElement?.className??document.activeElement?.tagName??null,
+        collapsed:selection?.isCollapsed??null,selected:!!node?.closest(".ov")?.classList.contains("sel"),
         length:node?.textContent?.length??0,text:node?.textContent??""};
     });
-    if(tappedCaret.editable!=="true"||tappedCaret.offset<=0||tappedCaret.offset>=tappedCaret.length){
-      throw new Error("Tapping the middle of mobile overlay text did not place the caret at the tapped word: "+JSON.stringify(tappedCaret));
+    if(tappedCaret.editable!=="true"||tappedCaret.textOffset<=0||tappedCaret.textOffset>=tappedCaret.length){
+      const tapTrace=await page.evaluate(()=>window.__tapTrace||[]);
+      throw new Error("Tapping the middle of mobile overlay text did not place the caret at the tapped word: "+JSON.stringify({tappedCaret,tapPoint,preTap,tapTrace}));
     }
     await page.locator("body").click({position:{x:8,y:8},force:true}).catch(()=>{});
     await overlay.click({force:true});
@@ -72,8 +121,46 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await page.locator("#hybrid-tab-view").click();
     for(let i=0;i<6;i++) await page.locator("#zi").click();
     await page.waitForTimeout(400);
-    await page.locator(".ov").last().click({force:true});
-    const zoomedToolbar=page.locator(".ov.sel .tb").first();
+    // Target the editable text itself: the overlay container can extend over
+    // adjacent page space at high zoom, so a center click may land outside it.
+    const zoomedText=page.locator(".ov").last().locator(".t");
+    // A high zoom level can move the edited text beyond both viewport edges.
+    // Bring the actual editable text into view before deriving its glyph hit area.
+    await zoomedText.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(100);
+    const zoomedTextBox=await zoomedText.boundingBox();
+    const glyphHit=await zoomedText.evaluate(el=>{
+      const range=document.createRange();
+      range.selectNodeContents(el);
+      const rects=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0);
+      const box=el.closest(".ov").getBoundingClientRect();
+      for(const r of rects){
+        const left=Math.max(r.left,box.left),right=Math.min(r.right,box.right);
+        const top=Math.max(r.top,box.top),bottom=Math.min(r.bottom,box.bottom);
+        if(right<=left||bottom<=top)continue;
+        for(const fx of [.5,.25,.75])for(const fy of [.5,.35,.65]){
+          const x=left+(right-left)*fx,y=top+(bottom-top)*fy,hit=document.elementFromPoint(x,y);
+          if(hit&&hit.closest(".ov")===el.closest(".ov")&&hit.closest(".t")===el)
+            return {x,y,rect:{left,top,right,bottom},hit:hit.tagName};
+        }
+      }
+      return null;
+    });
+    if(!zoomedTextBox||zoomedTextBox.width<2||zoomedTextBox.height<2||!glyphHit)
+      throw new Error("Zoomed Arabic text has no actual hit-testable glyph point: "+JSON.stringify({zoomedTextBox,glyphHit}));
+    // Hit-test against the visible intersection of shaped glyph and overlay bounds.
+    await page.mouse.click(glyphHit.x,glyphHit.y);
+    const selectedOverlay=page.locator(".ov.sel").last();
+    await selectedOverlay.waitFor({state:"visible",timeout:5000}).catch(async()=>{
+      const state=await page.evaluate(()=>({
+        overlays:[...document.querySelectorAll(".ov")].map(el=>({className:el.className,
+          text:el.querySelector(".t")?.textContent,rect:(()=>{const r=el.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height}})()})),
+        active:document.activeElement?.outerHTML?.slice(0,240),
+        hit:(()=>{const e=document.elementFromPoint(0,0);return e?.outerHTML?.slice(0,120)})()
+      }));
+      throw new Error("Zoomed text tap did not select its overlay: "+JSON.stringify({glyphBox,state}));
+    });
+    const zoomedToolbar=selectedOverlay.locator(".tb");
     await zoomedToolbar.waitFor({state:"visible"});
     const r=await zoomedToolbar.boundingBox(),vp=page.viewportSize();
     if(!r) throw new Error("Zoomed toolbar is missing");
