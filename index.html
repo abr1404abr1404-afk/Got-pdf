@@ -2799,7 +2799,11 @@ function keepActiveEditorVisible(){
       if(scroller&&scroller!==document.body&&scroller!==document.documentElement){
         scroller.scrollTop+=delta;
       }else{
-        window.scrollBy({top:delta,behavior:"auto"});
+        // Write to the document's actual scrolling element. In mobile
+        // viewport emulation, window.scrollBy can under-scroll when the
+        // visual viewport is reduced independently of the layout viewport.
+        const root=document.scrollingElement||document.documentElement;
+        root.scrollTop+=delta;
       }
       // PDF text overlays are absolutely positioned inside the viewer. Extend
       // the viewer's normal-flow height so the document can scroll the caret
@@ -2837,10 +2841,11 @@ function keepActiveEditorVisible(){
               if(mainCanScroll){
                 main.scrollTop+=stillHidden+8;
               }else{
-                // Use the window scrolling API for the document viewport.
-                // It is the same path used for the initial correction and
-                // remains reliable when the root element is the scroll owner.
-                window.scrollBy({top:stillHidden+8,behavior:"auto"});
+                // Correct the root scroll offset directly; window.scrollBy
+                // may under-apply the correction with a keyboard-sized
+                // visual viewport over an unchanged layout viewport.
+                const root=document.scrollingElement||document.documentElement;
+                root.scrollTop+=stillHidden+8;
               }
             }
             redock();
