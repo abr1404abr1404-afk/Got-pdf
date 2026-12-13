@@ -2844,19 +2844,27 @@ function keepActiveEditorVisible(){
                 // Correct the root scroll offset directly; window.scrollBy
                 // may under-apply the correction with a keyboard-sized
                 // visual viewport over an unchanged layout viewport.
-                const root=document.documentElement;
+                const root=document.scrollingElement||document.documentElement;
                 const rootBefore=root.scrollTop;
-                root.scrollTop+=stillHidden+8;
+                const windowBefore=window.scrollY;
+                // The visual-viewport keyboard emulation can expose the
+                // page offset through window.scrollY while root.scrollTop
+                // remains zero. Use the window scrolling API for this
+                // delayed correction after the runway has extended the page.
+                window.scrollBy(0,stillHidden+8);
                 body.dataset.keyboardCorrectionAttempted="true";
                 body.dataset.keyboardCorrectionHidden=String(stillHidden);
                 body.dataset.keyboardCorrectionBefore=String(rootBefore);
                 body.dataset.keyboardCorrectionAfter=String(root.scrollTop);
+                body.dataset.keyboardCorrectionWindowBefore=String(windowBefore);
+                body.dataset.keyboardCorrectionWindowAfter=String(window.scrollY);
                 body.dataset.keyboardCorrectionMax=String(root.scrollHeight-root.clientHeight);
                 body.dataset.keyboardCorrectionRoot=root.tagName;
                 body.dataset.keyboardCorrectionWindowY=String(window.scrollY);
                 body.dataset.keyboardCorrectionBodyY=String(body.scrollTop);
                 requestAnimationFrame(()=>{
                   body.dataset.keyboardCorrectionFrameAfter=String(root.scrollTop);
+                  body.dataset.keyboardCorrectionWindowFrameAfter=String(window.scrollY);
                 });
               }
             }
