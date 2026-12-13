@@ -2851,7 +2851,7 @@ function keepActiveEditorVisible(){
                 // page offset through window.scrollY while root.scrollTop
                 // remains zero. Use the window scrolling API for this
                 // delayed correction after the runway has extended the page.
-                window.scrollBy(0,stillHidden+8);
+                root.scrollTop=Math.min(root.scrollHeight-root.clientHeight,rootBefore+stillHidden+8);
                 body.dataset.keyboardCorrectionAttempted="true";
                 body.dataset.keyboardCorrectionHidden=String(stillHidden);
                 body.dataset.keyboardCorrectionBefore=String(rootBefore);
