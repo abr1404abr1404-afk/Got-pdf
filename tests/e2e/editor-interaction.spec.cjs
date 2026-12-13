@@ -165,7 +165,7 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
         active:document.activeElement?.outerHTML?.slice(0,240),
         hit:(()=>{const e=document.elementFromPoint(0,0);return e?.outerHTML?.slice(0,120)})()
       }));
-      throw new Error("Zoomed text tap did not select its overlay: "+JSON.stringify({glyphBox,state}));
+      throw new Error("Zoomed text tap did not select its overlay: "+JSON.stringify({zoomedTextBox,glyphHit,state}));
     });
     const zoomedToolbar=selectedOverlay.locator(".tb");
     await zoomedToolbar.waitFor({state:"visible"});
