@@ -69,8 +69,15 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
       }
     });
     const preTap=await page.evaluate(({x,y})=>{const el=document.elementFromPoint(x,y);return {x,y,tag:el?.tagName??null,className:String(el?.className||""),html:el?.outerHTML?.slice(0,180)??null,viewport:{width:innerWidth,height:innerHeight,clientWidth:document.documentElement.clientWidth,clientHeight:document.documentElement.clientHeight,scrollX,scrollY,visualViewport:window.visualViewport?{width:visualViewport.width,height:visualViewport.height,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop,pageLeft:visualViewport.pageLeft,pageTop:visualViewport.pageTop,scale:visualViewport.scale}:null}}},tapPoint);
-    await page.touchscreen.tap(tapPoint.x,tapPoint.y);
-    await page.touchscreen.tap(tapPoint.x,tapPoint.y);
+    // Playwright touchscreen.tap coordinates are relative to the visual
+    // viewport. The hit-test point above comes from layout-viewport geometry,
+    // so translate it when the visual viewport is offset.
+    const touchPoint=await page.evaluate(({x,y})=>({
+      x:x-(window.visualViewport?.offsetLeft||0),
+      y:y-(window.visualViewport?.offsetTop||0)
+    }),tapPoint);
+    await page.touchscreen.tap(touchPoint.x,touchPoint.y);
+    await page.touchscreen.tap(touchPoint.x,touchPoint.y);
     const tappedCaret=await page.evaluate(()=>{
       const node=document.querySelector(".ov.sel .t");
       const selection=window.getSelection(),anchor=selection?.anchorNode;
