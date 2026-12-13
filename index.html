@@ -2827,8 +2827,10 @@ function keepActiveEditorVisible(){
               if(mainCanScroll){
                 main.scrollTop+=stillHidden+8;
               }else{
-                const root=document.scrollingElement||document.documentElement;
-                root.scrollTop+=stillHidden+8;
+                // Use the window scrolling API for the document viewport.
+                // It is the same path used for the initial correction and
+                // remains reliable when the root element is the scroll owner.
+                window.scrollBy({top:stillHidden+8,behavior:"auto"});
               }
             }
             redock();
