@@ -3100,14 +3100,21 @@ function mkOv(pg,o,s,wrap){
   let lastValidText=o.t;t.oninput=()=>{    o.t=t.innerText;    if(o.ocrBoxW)fitOcrOverlay(el,o,t,wrap,s);    if(!textFits()){o.t=lastValidText;t.textContent=lastValidText;if(o.ocrBoxW)fitOcrOverlay(el,o,t,wrap,s);toast("لا يمكن توسيع النص بعد تدويره خارج حدود الصفحة. قلّصه أو حرّكه أولًا.");return}    lastValidText=o.t;anch();place()  };
   const act=()=>{pick(el);cur={o,el,k:s};Object.assign(def,{f:o.f,c:o.c,s:o.s});place()};
   t.onfocus=act;
+  let lastBodyTap=null;
   const drag=(src,stopTap)=>e=>{
     if(src===el&&e.target.closest(".tb,.rzt"))return;
     if(el.classList.contains("edit")&&src===el)return;
     const was=el.classList.contains("sel");
     act();
-    // On touch, touching the text body selects it but preserves native page panning.
-    // Precise touch dragging is reserved for the explicit move handle in the toolbar.
-    if(e.pointerType==="touch"&&src===el){if(was&&!stopTap)startEdit(e.clientX,e.clientY);return}
+    // On touch, a second tap on the same text enters editing without taking
+    // away the browser's native pan gesture on the first tap.
+    if(e.pointerType==="touch"&&src===el){
+      const now=performance.now(),dx=lastBodyTap?e.clientX-lastBodyTap.x:Infinity,dy=lastBodyTap?e.clientY-lastBodyTap.y:Infinity;
+      const doubleTap=!!lastBodyTap&&now-lastBodyTap.time<700&&Math.hypot(dx,dy)<28;
+      lastBodyTap={time:now,x:e.clientX,y:e.clientY};
+      if((was||doubleTap)&&!stopTap)startEdit(e.clientX,e.clientY);
+      return;
+    }
     e.preventDefault();
     if(src.setPointerCapture)src.setPointerCapture(e.pointerId);
     const r=wrap.getBoundingClientRect(),x0=o.x,y0=o.y,sx=e.clientX,sy=e.clientY;let moved=false;
