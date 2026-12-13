@@ -88,7 +88,13 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
           overflowX:getComputedStyle(main).overflowX,overflowY:getComputedStyle(main).overflowY,
           paddingBottom:getComputedStyle(main).paddingBottom,dataset:{...main.dataset}} : null,
         windowScrollY:window.scrollY,
-        documentScroller:root?{tag:root.tagName,scrollTop:root.scrollTop,scrollHeight:root.scrollHeight,clientHeight:root.clientHeight}:null,
+        documentScroller:root?{tag:root.tagName,scrollTop:root.scrollTop,scrollHeight:root.scrollHeight,clientHeight:root.clientHeight,
+          maxScrollTop:root.scrollHeight-root.clientHeight,overflowY:getComputedStyle(root).overflowY}:null,
+        body:document.body?{scrollHeight:document.body.scrollHeight,clientHeight:document.body.clientHeight,
+          paddingBottom:getComputedStyle(document.body).paddingBottom,stylePaddingBottom:document.body.style.paddingBottom,
+          dataset:{...document.body.dataset},position:getComputedStyle(document.body).position}:null,
+        documentElement:document.documentElement?{scrollHeight:document.documentElement.scrollHeight,
+          clientHeight:document.documentElement.clientHeight,overflowY:getComputedStyle(document.documentElement).overflowY}:null,
         visualViewport:window.visualViewport?{height:visualViewport.height,offsetTop:visualViewport.offsetTop,pageTop:visualViewport.pageTop}:null,
         ancestors
       };
