@@ -156,10 +156,11 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     });
     if(!zoomedTextBox||zoomedTextBox.width<2||zoomedTextBox.height<2||!glyphHit)
       throw new Error("Zoomed Arabic text has no actual hit-testable glyph point: "+JSON.stringify({zoomedTextBox,glyphHit}));
-    // Use the glyph point relative to the text node. Locator.click applies
-    // Playwright's scrolling and mobile viewport coordinate mapping; raw
-    // page.mouse coordinates can diverge from the visual viewport after zoom.
-    await zoomedText.click({position:{x:glyphHit.localX,y:glyphHit.localY}});
+    // getClientRects()/elementFromPoint() return viewport CSS coordinates.
+    // Locator.boundingBox() is page-relative after scrolling, so a locator
+    // click can target a different vertical position when the document is
+    // scrolled. Use the already hit-tested viewport point directly.
+    await page.mouse.click(glyphHit.x,glyphHit.y);
     const selectedOverlay=page.locator(".ov.sel").last();
     await selectedOverlay.waitFor({state:"visible",timeout:5000}).catch(async()=>{
       const state=await page.evaluate(()=>({
