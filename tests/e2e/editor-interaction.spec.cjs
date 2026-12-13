@@ -49,6 +49,25 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
       return null;
     });
     if(!tapPoint)throw new Error("No tappable point exists inside the visible Arabic text glyphs");
+    // Capture the real touch/focus/selection sequence without changing it.
+    await page.evaluate(() => {
+      window.__tapTrace = [];
+      for (const type of ["pointerdown","pointerup","click","focusin","focusout","selectionchange"]) {
+        document.addEventListener(type, event => {
+          const overlay = document.querySelector(".ov");
+          const active = document.activeElement;
+          const selection = window.getSelection();
+          window.__tapTrace.push({
+            type, pointerType:event.pointerType||null, target:event.target?.className||event.target?.tagName||null,
+            selected:!!overlay?.classList.contains("sel"), editing:!!overlay?.classList.contains("edit"),
+            contentEditable:overlay?.querySelector(".t")?.getAttribute("contenteditable"),
+            active:active?.className||active?.tagName||null,
+            anchorInside:!!selection?.anchorNode&&!!overlay?.querySelector(".t")?.contains(selection.anchorNode),
+            anchorOffset:selection?.anchorOffset??-1
+          });
+        }, true);
+      }
+    });
     await page.touchscreen.tap(tapPoint.x,tapPoint.y);
     await page.touchscreen.tap(tapPoint.x,tapPoint.y);
     const tappedCaret=await page.evaluate(()=>{
@@ -67,7 +86,8 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
         length:node?.textContent?.length??0,text:node?.textContent??""};
     });
     if(tappedCaret.editable!=="true"||tappedCaret.textOffset<=0||tappedCaret.textOffset>=tappedCaret.length){
-      throw new Error("Tapping the middle of mobile overlay text did not place the caret at the tapped word: "+JSON.stringify(tappedCaret));
+      const tapTrace=await page.evaluate(()=>window.__tapTrace||[]);
+      throw new Error("Tapping the middle of mobile overlay text did not place the caret at the tapped word: "+JSON.stringify({tappedCaret,tapTrace}));
     }
     await page.locator("body").click({position:{x:8,y:8},force:true}).catch(()=>{});
     await overlay.click({force:true});
