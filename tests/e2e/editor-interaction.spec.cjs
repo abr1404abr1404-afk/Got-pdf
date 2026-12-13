@@ -141,6 +141,7 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
       range.selectNodeContents(el);
       const rects=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0);
       const box=el.closest(".ov").getBoundingClientRect();
+      const textBox=el.getBoundingClientRect();
       for(const r of rects){
         const left=Math.max(r.left,box.left),right=Math.min(r.right,box.right);
         const top=Math.max(r.top,box.top),bottom=Math.min(r.bottom,box.bottom);
@@ -148,15 +149,17 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
         for(const fx of [.5,.25,.75])for(const fy of [.5,.35,.65]){
           const x=left+(right-left)*fx,y=top+(bottom-top)*fy,hit=document.elementFromPoint(x,y);
           if(hit&&hit.closest(".ov")===el.closest(".ov")&&hit.closest(".t")===el)
-            return {x,y,rect:{left,top,right,bottom},hit:hit.tagName};
+            return {x,y,localX:x-textBox.left,localY:y-textBox.top,rect:{left,top,right,bottom},hit:hit.tagName};
         }
       }
       return null;
     });
     if(!zoomedTextBox||zoomedTextBox.width<2||zoomedTextBox.height<2||!glyphHit)
       throw new Error("Zoomed Arabic text has no actual hit-testable glyph point: "+JSON.stringify({zoomedTextBox,glyphHit}));
-    // Hit-test against the visible intersection of shaped glyph and overlay bounds.
-    await page.mouse.click(glyphHit.x,glyphHit.y);
+    // Use the glyph point relative to the text node. Locator.click applies
+    // Playwright's scrolling and mobile viewport coordinate mapping; raw
+    // page.mouse coordinates can diverge from the visual viewport after zoom.
+    await zoomedText.click({position:{x:glyphHit.localX,y:glyphHit.localY}});
     const selectedOverlay=page.locator(".ov.sel").last();
     await selectedOverlay.waitFor({state:"visible",timeout:5000}).catch(async()=>{
       const state=await page.evaluate(()=>({
