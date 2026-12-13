@@ -58,7 +58,7 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
           const active = document.activeElement;
           const selection = window.getSelection();
           window.__tapTrace.push({
-            type, pointerType:event.pointerType||null, clientX:event.clientX??null, clientY:event.clientY??null, target:event.target?.className||event.target?.tagName||null,
+            type, pointerType:event.pointerType||null, clientX:event.clientX??null, clientY:event.clientY??null, pageX:event.pageX??null, pageY:event.pageY??null, screenX:event.screenX??null, screenY:event.screenY??null, target:event.target?.className||event.target?.tagName||null,
             selected:!!overlay?.classList.contains("sel"), editing:!!overlay?.classList.contains("edit"),
             contentEditable:overlay?.querySelector(".t")?.getAttribute("contenteditable"),
             active:active?.className||active?.tagName||null,
@@ -68,7 +68,7 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
         }, true);
       }
     });
-    const preTap=await page.evaluate(({x,y})=>{const el=document.elementFromPoint(x,y);return {x,y,tag:el?.tagName??null,className:String(el?.className||""),html:el?.outerHTML?.slice(0,180)??null,viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY}}},tapPoint);
+    const preTap=await page.evaluate(({x,y})=>{const el=document.elementFromPoint(x,y);return {x,y,tag:el?.tagName??null,className:String(el?.className||""),html:el?.outerHTML?.slice(0,180)??null,viewport:{width:innerWidth,height:innerHeight,clientWidth:document.documentElement.clientWidth,clientHeight:document.documentElement.clientHeight,scrollX,scrollY,visualViewport:window.visualViewport?{width:visualViewport.width,height:visualViewport.height,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop,pageLeft:visualViewport.pageLeft,pageTop:visualViewport.pageTop,scale:visualViewport.scale}:null}}},tapPoint);
     await page.touchscreen.tap(tapPoint.x,tapPoint.y);
     await page.touchscreen.tap(tapPoint.x,tapPoint.y);
     const tappedCaret=await page.evaluate(()=>{
