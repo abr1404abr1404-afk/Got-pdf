@@ -42,7 +42,7 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
             const x=left+(right-left)*fx,y=top+(bottom-top)*fy;
             const hit=document.elementFromPoint(x,y);
             if(hit&&hit.closest(".ov")===el.closest(".ov")&&hit.closest(".t")===el)
-              return {x,y,hit:hit.tagName};
+              return {x,y,hit:hit.tagName,hitClass:String(hit.className||""),textRect:{left,top,right,bottom},overlayRect:{left:box.left,top:box.top,right:box.right,bottom:box.bottom}};
           }
         }
       }
@@ -58,7 +58,7 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
           const active = document.activeElement;
           const selection = window.getSelection();
           window.__tapTrace.push({
-            type, pointerType:event.pointerType||null, target:event.target?.className||event.target?.tagName||null,
+            type, pointerType:event.pointerType||null, clientX:event.clientX??null, clientY:event.clientY??null, target:event.target?.className||event.target?.tagName||null,
             selected:!!overlay?.classList.contains("sel"), editing:!!overlay?.classList.contains("edit"),
             contentEditable:overlay?.querySelector(".t")?.getAttribute("contenteditable"),
             active:active?.className||active?.tagName||null,
@@ -68,6 +68,7 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
         }, true);
       }
     });
+    const preTap=await page.evaluate(({x,y})=>{const el=document.elementFromPoint(x,y);return {x,y,tag:el?.tagName??null,className:String(el?.className||""),html:el?.outerHTML?.slice(0,180)??null,viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY}}},tapPoint);
     await page.touchscreen.tap(tapPoint.x,tapPoint.y);
     await page.touchscreen.tap(tapPoint.x,tapPoint.y);
     const tappedCaret=await page.evaluate(()=>{
@@ -87,7 +88,7 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     });
     if(tappedCaret.editable!=="true"||tappedCaret.textOffset<=0||tappedCaret.textOffset>=tappedCaret.length){
       const tapTrace=await page.evaluate(()=>window.__tapTrace||[]);
-      throw new Error("Tapping the middle of mobile overlay text did not place the caret at the tapped word: "+JSON.stringify({tappedCaret,tapTrace}));
+      throw new Error("Tapping the middle of mobile overlay text did not place the caret at the tapped word: "+JSON.stringify({tappedCaret,tapPoint,preTap,tapTrace}));
     }
     await page.locator("body").click({position:{x:8,y:8},force:true}).catch(()=>{});
     await overlay.click({force:true});
