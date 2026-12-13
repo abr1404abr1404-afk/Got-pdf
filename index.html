@@ -2775,6 +2775,12 @@ function keepActiveEditorVisible(){
         delete main.dataset.keyboardBasePaddingBottom;
         delete main.dataset.keyboardRunway;
       }
+      const body=document.body;
+      if(body&&body.dataset.keyboardBasePaddingBottom){
+        body.style.paddingBottom=body.dataset.keyboardBasePaddingBottom;
+        delete body.dataset.keyboardBasePaddingBottom;
+        delete body.dataset.keyboardRunway;
+      }
       return;
     }
     const r=active.getBoundingClientRect(),top=vv.offsetTop||0,bottom=top+vv.height,margin=16;
@@ -2801,15 +2807,19 @@ function keepActiveEditorVisible(){
       // bottom edge of the last rendered page.
       let remaining=active.getBoundingClientRect().bottom-(bottom-margin);
       if(remaining>1){
-        const main=document.querySelector("main");
-        if(main){
-          if(!main.dataset.keyboardBasePaddingBottom){
-            main.dataset.keyboardBasePaddingBottom=getComputedStyle(main).paddingBottom;
+        const body=document.body;
+        if(body){
+          // The document root owns scrolling on mobile. Extending <main>'s
+          // padding does not necessarily extend the root scroll range when
+          // the viewer has a fixed/contained layout, so place the runway on
+          // the body itself.
+          if(!body.dataset.keyboardBasePaddingBottom){
+            body.dataset.keyboardBasePaddingBottom=getComputedStyle(body).paddingBottom;
           }
-          const base=parseFloat(main.dataset.keyboardBasePaddingBottom)||0;
-          const runway=Math.max(parseFloat(main.dataset.keyboardRunway)||0,remaining+32);
-          main.dataset.keyboardRunway=String(runway);
-          main.style.paddingBottom=(base+runway)+"px";
+          const base=parseFloat(body.dataset.keyboardBasePaddingBottom)||0;
+          const runway=Math.max(parseFloat(body.dataset.keyboardRunway)||0,remaining+32);
+          body.dataset.keyboardRunway=String(runway);
+          body.style.paddingBottom=(base+runway)+"px";
           void document.documentElement.offsetHeight;
           requestAnimationFrame(()=>{
             const latest=document.querySelector(".ov.edit .t[contenteditable=true]");
