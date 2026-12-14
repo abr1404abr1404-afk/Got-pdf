@@ -211,9 +211,8 @@ else:
     if not second_response.content.startswith(b"%PDF-"):
         raise RuntimeError("Independent Arabic PDF fixture is not a valid PDF")
     second_doc = pymupdf.open(stream=second_response.content, filetype="pdf")
-if second_doc.page_count < 3:
-    raise RuntimeError("Independent Arabic PDF fixture must contain at least 3 pages")
-if selected_url != SECOND_URL:
+    if second_doc.page_count < 3:
+        raise RuntimeError("Independent Arabic PDF fixture must contain at least 3 pages")
     second_page_indices = sorted({
         0, 1, 2, second_doc.page_count // 2, second_doc.page_count - 1,
     })
