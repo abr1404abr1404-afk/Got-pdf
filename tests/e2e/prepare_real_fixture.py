@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Download and rasterize a real, public Arabic legal PDF page for browser OCR tests."""
 from pathlib import Path
+import re
 import json
 import requests
 from requests.adapters import HTTPAdapter
