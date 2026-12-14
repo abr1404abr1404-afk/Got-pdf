@@ -451,3 +451,15 @@ The paired five-page Muharaf handwriting benchmark recorded mean CER of 47.63% f
 - Add OCR region segmentation for mixed pages and reconcile candidate boxes against native text and image regions without duplicating recognized text.
 - Connect handwriting/decorative analysis candidates to user-reviewed editable text objects while preserving confidence, provenance and source geometry.
 - Add real-file round-trip tests for native text, image edits, OCR layers, redaction, overlays, PDFium/EditCore, handwriting, decorative lettering, mixed pages, tables, forms and complex backgrounds.
+
+## OCR-to-canonical snapshot bridge — 14 December 2026
+
+The PDF OCR endpoint now has an opt-in canonical snapshot response:
+
+- POST /api/ocr/pdf accepts include_document_snapshot=true. The default response remains unchanged.
+- ocr_document_adapter.py maps recognized line boxes from rendered-image pixels into the canonical unrotated CropBox coordinate space, including 90/180/270-degree page rotations.
+- Snapshot identity is tied to the uploaded PDF SHA-256 and deterministic page/line identities. OCR confidence, engine provenance, reading order, direction and normalized word boxes are retained as evidence.
+- Imported OCR text remains read-only (editable=false). This adapter does not write PDF bytes, assert recognition correctness, or replace the native text layer.
+- The API integration and adapter tests cover geometry, rotated pages, confidence normalization, deterministic identity, malformed lines and the unchanged default response shape.
+
+This is a bridge for downstream reconciliation, not yet mixed-page OCR segmentation. The next gate remains selective OCR region detection on pages that contain both native text and images, followed by geometry-aware reconciliation that avoids duplicating already-readable text.
