@@ -3990,6 +3990,21 @@ async def _ocr_embedded_image_regions(
     page_width = int(native_result.get("image_width") or 0)
     page_height = int(native_result.get("image_height") or 0)
     existing_lines = [dict(line) for line in (native_result.get("lines") or [])]
+    if int(getattr(page, "rotation", 0) or 0) % 360:
+        # Native text boxes are in unrotated page coordinates; normalize them
+        # to the same rotated render space used for the embedded-image regions.
+        for line in existing_lines:
+            box = line.get("bbox") or []
+            if len(box) != 4:
+                continue
+            try:
+                rect = pymupdf.Rect(*(float(value) / scale for value in box)) * page.rotation_matrix
+                line["bbox"] = [
+                    round(rect.x0 * scale, 2), round(rect.y0 * scale, 2),
+                    round(rect.x1 * scale, 2), round(rect.y1 * scale, 2),
+                ]
+            except (TypeError, ValueError, RuntimeError):
+                line["bbox"] = []
     added_lines = []
     deduplicated = 0
     skipped = int(extraction.get("skipped_count", 0) or 0)
