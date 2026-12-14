@@ -57,7 +57,7 @@ doc = pymupdf.open(pdf_path)
 primary_page_index = next(
     (
         index for index in range(doc.page_count)
-        if len(re.sub(r"\\s+", "", doc[index].get_text("text") or "")) >= 100
+        if len(re.sub(r"\s+", "", doc[index].get_text("text") or "")) >= 100
     ),
     None,
 )
@@ -69,8 +69,8 @@ page_indices = [primary_page_index] + [
 for sample_index, page_index in enumerate(page_indices):
     page = doc[page_index]
     pix = page.get_pixmap(matrix=pymupdf.Matrix(2.5, 2.5), alpha=False)
-    image_name = "real-dubai-law-page" + str(page_index + 1) + ".png"
-    text_name = "real-dubai-law-page" + str(page_index + 1) + ".txt"
+    image_name = "real-dubai-law-page" + str(sample_index + 1) + ".png"
+    text_name = "real-dubai-law-page" + str(sample_index + 1) + ".txt"
     pix.save(OUT / image_name)
     if sample_index == 0:
         # The OCR fixture stays full-resolution; use a bounded-size copy only
@@ -82,7 +82,7 @@ for sample_index, page_index in enumerate(page_indices):
     reference = page.get_text("text")
     (OUT / text_name).write_text(reference, encoding="utf-8")
     samples.append({
-        "id": "dubai-law-page" + str(page_index + 1) + "-real-raster",
+        "id": "dubai-law-page" + str(sample_index + 1) + "-real-raster",
         "image": image_name,
         "reference": reference,
         "category": "printed_legal",
