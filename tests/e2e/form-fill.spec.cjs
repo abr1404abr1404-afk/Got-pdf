@@ -57,6 +57,15 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
     }, { timeout: 15000 });
     const status = await statusNode.textContent();
     if (!status.includes("2 حقل")) throw new Error("JSON autofill did not match both fields: " + status);
+    const importedValues = await rows.evaluateAll(elements => elements.map(row => {
+      const input = row.querySelector("input,select");
+      return { name: input?.name || "", type: input?.type || "", value: input?.type === "checkbox" ? input.checked : input?.value };
+    }));
+    const importedText = importedValues.find(field => field.name === "applicant_name");
+    const importedCheck = importedValues.find(field => field.name === "agree_terms");
+    if (importedText?.value !== "AUTO-FILL-VERIFIED" || importedCheck?.value !== true) {
+      throw new Error("JSON fields were reported as matched but the controls do not hold the imported values: " + JSON.stringify(importedValues));
+    }
 
     await page.locator("#pdfFillApply").click();
     await page.locator("#pdfFillModal.on").waitFor({ state: "hidden" });
@@ -95,7 +104,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
     }, bytes.toString("base64"));
 
     if (!verified.text.includes("AUTO-FILL-VERIFIED")) {
-      throw new Error("The saved PDF does not contain the imported text field value.");
+      throw new Error("The saved PDF does not contain the imported text field value: " + JSON.stringify(verified));
     }
     if (verified.remainingFields !== 0) {
       throw new Error("Form fields were not flattened into the saved PDF: " + JSON.stringify(verified));
