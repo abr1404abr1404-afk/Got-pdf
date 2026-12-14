@@ -194,7 +194,7 @@ def ocr_pages_to_snapshot(
         render_width = _finite_positive(entry.get("width_points"), "width_points")
         render_height = _finite_positive(entry.get("height_points"), "height_points")
         rotation = entry.get("rotation", 0)
-        if isinstance(rotation, bool) or rotation not in {0, 90, 180, 270}:
+        if isinstance(rotation, bool) or not isinstance(rotation, int) or rotation not in {0, 90, 180, 270}:
             raise ValueError("rotation must be one of 0, 90, 180, 270.")
 
         default_page_width = render_height if rotation in {90, 270} else render_width
@@ -288,11 +288,13 @@ def ocr_pages_to_snapshot(
                         "confidence": _confidence(word.get("confidence")),
                     })
 
+            layout = ocr.get("layout")
+            layout_direction = layout.get("direction") if isinstance(layout, dict) else None
             metadata = {
                 "source_engine": line_engine,
                 "source_line_index": line_index,
                 "reading_order": line.get("reading_order", line_index),
-                "direction": line.get("direction") or (ocr.get("layout") or {}).get("direction"),
+                "direction": line.get("direction") or layout_direction,
                 "column": line.get("column"),
                 "region": line.get("region"),
                 "words": word_metadata,
