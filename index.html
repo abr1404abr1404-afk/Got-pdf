@@ -2781,8 +2781,24 @@ function keepActiveEditorVisible(){
         delete body.dataset.keyboardBasePaddingBottom;
         delete body.dataset.keyboardRunway;
       }
+      const root=document.scrollingElement||document.documentElement;
+      if(root&&root.dataset.keyboardBaseScrollBehavior!==undefined){
+        root.style.scrollBehavior=root.dataset.keyboardBaseScrollBehavior;
+        root.style.overflowAnchor="";
+        delete root.dataset.keyboardBaseScrollBehavior;
+      }
+      if(body)body.style.overflowAnchor="";
       return;
     }
+    const root=document.scrollingElement||document.documentElement;
+    const body=document.body;
+    // Disable scroll anchoring and smooth scrolling while the keyboard is
+    // open; both can counteract a programmatic caret-visibility correction.
+    if(root&&root.dataset.keyboardBaseScrollBehavior===undefined){
+      root.dataset.keyboardBaseScrollBehavior=root.style.scrollBehavior||"";
+    }
+    if(root){root.style.scrollBehavior="auto";root.style.overflowAnchor="none";}
+    if(body)body.style.overflowAnchor="none";
     const r=active.getBoundingClientRect(),top=vv.offsetTop||0,bottom=top+vv.height,margin=16;
     let delta=0;
     if(r.bottom>bottom-margin)delta=r.bottom-(bottom-margin);
