@@ -4096,7 +4096,7 @@ async def _ocr_embedded_image_regions(
                     deduplicated += 1
                 else:
                     added_lines.append(mapped)
-        except (ValueError, OSError, RuntimeError, cv2.error, pymupdf.MuPDFError):
+        except (ValueError, OSError, RuntimeError, cv2.error):
             skipped += 1
         except Exception:
             # A region failure must never discard the native page text or source PDF.
