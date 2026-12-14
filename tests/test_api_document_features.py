@@ -170,6 +170,43 @@ class ApiDocumentFeatureTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(payload.get("pages"))
         self.assertTrue(payload["pages"][0]["ocr"].get("lines"))
 
+    async def test_image_region_extraction_rejects_oversized_dimensions_before_decode(self):
+        from unittest.mock import MagicMock
+        source_image = MagicMock()
+        source_image.__enter__.return_value = source_image
+        source_image.__exit__.return_value = False
+        source_image.width = 10000
+        source_image.height = 10000
+        page = MagicMock()
+        page.get_text.return_value = {"blocks": [{
+            "type": 1, "bbox": [10, 10, 100, 100], "width": 1, "height": 1,
+            "image": b"small-compressed-payload", "ext": "png",
+        }]}
+        with patch("PIL.Image.open", return_value=source_image):
+            result = main.extract_pdf_image_regions(page)
+        self.assertEqual(result["exported_count"], 0)
+        self.assertEqual(result["skipped_count"], 1)
+        source_image.load.assert_not_called()
+
+    async def test_image_region_extraction_rejects_oversized_soft_mask(self):
+        from unittest.mock import MagicMock
+        source_image = MagicMock()
+        source_image.__enter__.return_value = source_image
+        source_image.__exit__.return_value = False
+        source_image.width = 10
+        source_image.height = 10
+        page = MagicMock()
+        page.get_text.return_value = {"blocks": [{
+            "type": 1, "bbox": [10, 10, 100, 100], "width": 10, "height": 10,
+            "image": b"small-image", "mask": b"x" * (8 * 1024 * 1024 + 1), "ext": "png",
+        }]}
+        with patch("PIL.Image.open", return_value=source_image) as image_open:
+            result = main.extract_pdf_image_regions(page)
+        self.assertEqual(result["exported_count"], 0)
+        self.assertEqual(result["skipped_count"], 1)
+        image_open.assert_not_called()
+        source_image.load.assert_not_called()
+
     async def test_mixed_pdf_opt_in_ocr_extracts_embedded_image_text(self):
         fake_result = {
             "engine": "tesseract",
