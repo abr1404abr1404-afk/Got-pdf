@@ -65,6 +65,10 @@ def _meaningful_pdf_image_bbox(page, bbox) -> bool:
     try:
         x0, y0, x1, y1 = (float(value) for value in bbox)
         page_rect = page.rect
+        # PyMuPDF text/image block bboxes remain unrotated even when page.rect
+        # reports the rotated display dimensions.
+        if int(getattr(page, "rotation", 0) or 0) % 180:
+            page_rect = pymupdf.Rect(0, 0, page.rect.height, page.rect.width)
         if x1 <= x0 or y1 <= y0:
             return False
         visible_x0 = max(float(page_rect.x0), x0)
