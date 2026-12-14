@@ -394,14 +394,26 @@ native_docx_render = render_docx_metrics(native_docx, source_page)
 # page is searchable, single-column, and free of detected tables/illustrations.
 # Keep this diagnostic separate from the default production setting until the
 # complete real PDF passes page-count and text-coverage gates.
-full_source_bytes = source.tobytes()
-full_reference = "\n".join(page.get_text("text") or "" for page in source)
+# The converter API deliberately caps each request at 20 pages. For longer
+# public fixtures, exercise the first bounded segment and label it as partial;
+# never send an oversized request or describe the segment as a full-document pass.
+full_experiment_page_count = min(source.page_count, 20)
+full_experiment = pymupdf.open()
+full_experiment.insert_pdf(
+    source, from_page=0, to_page=full_experiment_page_count - 1
+)
+full_source_bytes = full_experiment.tobytes()
+full_experiment.close()
+full_reference = "\n".join(
+    source[index].get_text("text") or ""
+    for index in range(full_experiment_page_count)
+)
 full_page_gate_diagnostics = []
 full_hybrid_diagnostics = []
 full_hybrid_vector_total_bytes = 0
 full_hybrid_image_total_bytes = 0
 native_scale = main.OCR_DPI / 72.0
-for page_index in range(source.page_count):
+for page_index in range(full_experiment_page_count):
     page = source.load_page(page_index)
     page_result = main._native_pdf_page_result(page, native_scale)
     rejection_reasons = (
@@ -518,7 +530,10 @@ full_document_report = {
     # A full-document pass requires pagination, text completeness and reading order.
     # Keep a warning when any one of these gates fails; do not silently bless a
     # visually plausible DOCX whose text sequence is scrambled.
-    "status": "passed" if (
+    "status": (
+        "partial_page_limit"
+        if source.page_count > full_experiment_page_count
+        else "passed" if (
         full_quality.get("text_coverage_percent", 0) >= 95
         and full_quality.get("text_precision_percent", 0) >= 95
         and full_render.get("page_count") == source.page_count
@@ -536,8 +551,12 @@ full_document_report = {
         and full_structure.get("reading_sequence_order_preserved") is True
         and (full_structure.get("reading_sequence_cer") is not None)
         and full_structure.get("reading_sequence_cer") <= 0.10
-    ) else "quality_warning",
+    ) else "quality_warning"
+    ),
     "requested_experiment": "native-hybrid-pages",
+    "api_page_limit": 20,
+    "tested_page_count": full_experiment_page_count,
+    "partial_due_to_api_page_limit": source.page_count > full_experiment_page_count,
     "hybrid_native_pages_enabled": True,
     "engine": full_response.headers.get("X-Conversion-Engine", "unknown"),
     "source_page_count": source.page_count,
