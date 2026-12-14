@@ -4170,6 +4170,8 @@ async def ocr_pdf(request: Request, file: UploadFile = File(...), language: str 
             # Prefer the original text layer: it is faster and more accurate than
             # raster OCR for digitally-created PDFs and retains exact selectable text.
             result = _native_pdf_page_result(page, scale)
+            used_native_text = result is not None
+            image_region_report = None
             if result is None:
                 # PyMuPDF document operations stay on this request thread.
                 pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
