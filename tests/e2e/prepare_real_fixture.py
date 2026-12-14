@@ -51,13 +51,28 @@ except (requests.RequestException, RuntimeError) as primary_error:
 pdf_path = OUT / "real-dubai-law.pdf"
 pdf_path.write_bytes(response.content)
 doc = pymupdf.open(pdf_path)
-for page_index in range(min(5, doc.page_count)):
+# Government PDFs may begin with a cover or image-only page. Pick the first
+# page with enough selectable text for conversion-quality reference checks,
+# then keep the source PDF itself and its original page order unchanged.
+primary_page_index = next(
+    (
+        index for index in range(doc.page_count)
+        if len(re.sub(r"\\s+", "", doc[index].get_text("text") or "")) >= 100
+    ),
+    None,
+)
+if primary_page_index is None:
+    raise RuntimeError("Official Arabic PDF has no page with sufficient selectable reference text")
+page_indices = [primary_page_index] + [
+    index for index in range(doc.page_count) if index != primary_page_index
+][:4]
+for sample_index, page_index in enumerate(page_indices):
     page = doc[page_index]
     pix = page.get_pixmap(matrix=pymupdf.Matrix(2.5, 2.5), alpha=False)
     image_name = "real-dubai-law-page" + str(page_index + 1) + ".png"
     text_name = "real-dubai-law-page" + str(page_index + 1) + ".txt"
     pix.save(OUT / image_name)
-    if page_index == 0:
+    if sample_index == 0:
         # The OCR fixture stays full-resolution; use a bounded-size copy only
         # for the browser save-flow image-overlay test to avoid embedding a
         # multi-megapixel PNG in the exported PDF.
@@ -73,10 +88,10 @@ for page_index in range(min(5, doc.page_count)):
         "category": "printed_legal",
         "language": "ara"
     })
-    if page_index == 0:
-        metadata = {"source": selected_url, "requested_source": URL, "page": 1, "pdf_bytes": len(response.content),
+    if sample_index == 0:
+        metadata = {"source": selected_url, "requested_source": URL, "page": page_index + 1, "pdf_bytes": len(response.content),
                     "image_width": pix.width, "image_height": pix.height,
-                    "reference_chars": len(reference)}
+                    "reference_chars": len(reference), "selected_as_primary_sample": True}
         (OUT / "fixture-metadata.json").write_text(
             json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"
         )
@@ -164,7 +179,7 @@ manifest = {"language": "ara", "samples": samples}
 # Derive a disposable form fixture from the same authentic public PDF.
 # The added AcroForm fields let the browser test the complete fill/import/flatten/save path.
 form_doc = pymupdf.open(pdf_path)
-form_page = form_doc[0]
+form_page = form_doc[primary_page_index]
 page_rect = form_page.rect
 field_y = max(24, page_rect.height - 64)
 text_widget = pymupdf.Widget()
@@ -242,5 +257,6 @@ else:
 print(json.dumps({
     **metadata,
     "form_fixture": str(form_path),
+    "primary_sample_page": primary_page_index + 1,
     "independent_arabic_pdf": second_metadata,
 }, ensure_ascii=False))
