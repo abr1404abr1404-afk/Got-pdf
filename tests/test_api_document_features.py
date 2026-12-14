@@ -197,6 +197,43 @@ class ApiDocumentFeatureTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(image_lines[0]["text"], "IMAGE LABEL")
         self.assertTrue(ocr.await_count >= 1)
 
+    async def test_mixed_pdf_region_ocr_maps_rotated_image_geometry(self):
+        document = pymupdf.open()
+        page = document.new_page(width=300, height=200)
+        page.insert_text((40, 80), "A searchable page with enough native text to qualify.", fontsize=12)
+        page.insert_image(pymupdf.Rect(230, 30, 280, 80), stream=make_ocr_image())
+        page.set_rotation(90)
+        payload = document.tobytes()
+        document.close()
+        fake_result = {
+            "engine": "tesseract",
+            "image_width": 1100,
+            "image_height": 300,
+            "lines": [{
+                "text": "ROTATED LABEL",
+                "bbox": [100, 80, 800, 180],
+                "confidence": 96,
+                "engine": "tesseract",
+            }],
+        }
+        with patch.object(main, "_run_ocr", new=AsyncMock(return_value=fake_result)):
+            response = await self.client.post(
+                "/api/ocr/pdf",
+                files=self.upload(payload=payload),
+                data={"language": "eng", "dpi": "180", "include_image_region_ocr": "true"},
+            )
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        page_result = response.json()["pages"][0]
+        self.assertEqual(page_result["image_region_ocr"]["regions_processed"], 1)
+        line = next(
+            line for line in page_result["ocr"]["lines"]
+            if line.get("source") == "embedded-image-region"
+        )
+        self.assertGreater(line["bbox"][0], 0)
+        self.assertGreater(line["bbox"][1], 0)
+        self.assertLessEqual(line["bbox"][2], page_result["ocr"]["image_width"])
+        self.assertLessEqual(line["bbox"][3], page_result["ocr"]["image_height"])
+
     async def test_mixed_pdf_region_ocr_deduplicates_native_text(self):
         document = pymupdf.open()
         page = document.new_page(width=300, height=200)
