@@ -178,6 +178,7 @@ class ApiDocumentFeatureTests(unittest.IsolatedAsyncioTestCase):
         source_image.width = 10000
         source_image.height = 10000
         page = MagicMock()
+        page.rect = pymupdf.Rect(0, 0, 200, 200)
         page.get_text.return_value = {"blocks": [{
             "type": 1, "bbox": [10, 10, 100, 100], "width": 1, "height": 1,
             "image": b"small-compressed-payload", "ext": "png",
@@ -196,6 +197,7 @@ class ApiDocumentFeatureTests(unittest.IsolatedAsyncioTestCase):
         source_image.width = 10
         source_image.height = 10
         page = MagicMock()
+        page.rect = pymupdf.Rect(0, 0, 200, 200)
         page.get_text.return_value = {"blocks": [{
             "type": 1, "bbox": [10, 10, 100, 100], "width": 10, "height": 10,
             "image": b"small-image", "mask": b"x" * (8 * 1024 * 1024 + 1), "ext": "png",
