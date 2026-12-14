@@ -213,13 +213,21 @@ if not FIXTURE.is_file():
 source = pymupdf.open(FIXTURE)
 if source.page_count < 1:
     raise SystemExit("Real PDF has no pages.")
-reference = source[0].get_text("text") or ""
-if len(normalize(reference)) < 100:
-    raise SystemExit("Real PDF page 1 has insufficient selectable reference text.")
+primary_page_index = next(
+    (
+        index for index in range(source.page_count)
+        if len(normalize(source[index].get_text("text") or "")) >= 100
+    ),
+    None,
+)
+if primary_page_index is None:
+    raise SystemExit("Real PDF has no page with sufficient selectable reference text.")
+source_page = source[primary_page_index]
+reference = source_page.get_text("text") or ""
 
 # Limit the live test to one authentic page while preserving its original structure.
 one_page = pymupdf.open()
-one_page.insert_pdf(source, from_page=0, to_page=0)
+one_page.insert_pdf(source, from_page=primary_page_index, to_page=primary_page_index)
 native_pdf = one_page.tobytes()
 one_page.close()
 
@@ -244,7 +252,7 @@ native_quality = analyze_pdf_docx_quality(native_pdf, native_docx)
 
 # Experimental alternative: rebuild a native text PDF from line geometry rather than pdf2docx.
 # This is diagnostic only; the production route is not switched unless the candidate wins.
-native_layout_result = main._native_pdf_page_result(source[0], main.OCR_DPI / 72.0)
+native_layout_result = main._native_pdf_page_result(source_page, main.OCR_DPI / 72.0)
 native_layout_candidate = None
 native_merged_candidate = None
 if native_layout_result and native_layout_result.get("lines"):
@@ -252,8 +260,8 @@ if native_layout_result and native_layout_result.get("lines"):
     merged_bytes = create_ocr_docx([{
         "page": 1,
         "dpi": main.OCR_DPI,
-        "page_width_pt": float(source[0].rect.width),
-        "page_height_pt": float(source[0].rect.height),
+        "page_width_pt": float(source_page.rect.width),
+        "page_height_pt": float(source_page.rect.height),
         "direction": (native_layout_result.get("layout") or {}).get("direction", "rtl"),
         "lines": merged_lines,
     }])
@@ -266,7 +274,7 @@ if native_layout_result and native_layout_result.get("lines"):
         "images": merged_images,
         "quality": analyze_pdf_docx_quality(native_pdf, merged_bytes),
         "cer_vs_pdf_text": cer(reference, merged_text),
-        "render": render_docx_metrics(merged_bytes, source[0]),
+        "render": render_docx_metrics(merged_bytes, source_page),
     }
     (OUT / "real-dubai-law-native-merged-candidate.docx").write_bytes(merged_bytes)
     render_check = native_merged_candidate["render"]
@@ -281,14 +289,14 @@ if native_layout_result and native_layout_result.get("lines"):
         "text_coverage_complete": native_merged_candidate["quality"].get("text_coverage_percent") == 100.0,
         "production_eligible": False,
     }
-native_words_result = main._native_pdf_page_result_words(source[0], main.OCR_DPI / 72.0)
+native_words_result = main._native_pdf_page_result_words(source_page, main.OCR_DPI / 72.0)
 native_words_candidate = None
 if native_words_result and native_words_result.get("lines"):
     native_words_bytes = create_ocr_docx([{
         "page": 1,
         "dpi": main.OCR_DPI,
-        "page_width_pt": float(source[0].rect.width),
-        "page_height_pt": float(source[0].rect.height),
+        "page_width_pt": float(source_page.rect.width),
+        "page_height_pt": float(source_page.rect.height),
         "direction": (native_words_result.get("layout") or {}).get("direction", "rtl"),
         "lines": native_words_result["lines"],
     }])
@@ -322,8 +330,8 @@ if native_layout_result and native_layout_result.get("lines"):
     native_layout_bytes = create_ocr_docx([{
         "page": 1,
         "dpi": main.OCR_DPI,
-        "page_width_pt": float(source[0].rect.width),
-        "page_height_pt": float(source[0].rect.height),
+        "page_width_pt": float(source_page.rect.width),
+        "page_height_pt": float(source_page.rect.height),
         "direction": (native_layout_result.get("layout") or {}).get("direction", "rtl"),
         "lines": native_layout_result["lines"],
     }])
@@ -336,7 +344,7 @@ if native_layout_result and native_layout_result.get("lines"):
         "images": native_layout_images,
         "quality": analyze_pdf_docx_quality(native_pdf, native_layout_bytes),
         "cer_vs_pdf_text": cer(reference, native_layout_text),
-        "render": render_docx_metrics(native_layout_bytes, source[0]),
+        "render": render_docx_metrics(native_layout_bytes, source_page),
     }
     (OUT / "real-dubai-law-native-layout-candidate.docx").write_bytes(native_layout_bytes)
 
@@ -355,7 +363,7 @@ if len(normalize(export_text)) < 30:
 (OUT / "real-dubai-law-text-export.docx").write_bytes(text_export)
 
 # Also exercise the formatted converter's scanned-PDF fallback with a real raster page.
-page = source[0]
+page = source_page
 pix = page.get_pixmap(matrix=pymupdf.Matrix(2.5, 2.5), alpha=False)
 scanned = pymupdf.open()
 scan_page = scanned.new_page(width=page.rect.width, height=page.rect.height)
@@ -375,12 +383,12 @@ if not scanned_docx.startswith(b"PK"):
     raise SystemExit("Scanned-PDF OCR conversion did not produce a DOCX package.")
 scanned_text, scanned_paragraphs, scanned_images = read_docx(scanned_docx)
 scanned_structure = docx_structure_metrics(scanned_docx, reference)
-scanned_render = render_docx_metrics(scanned_docx, source[0])
+scanned_render = render_docx_metrics(scanned_docx, source_page)
 if len(normalize(scanned_text)) < 10:
     raise SystemExit("Scanned-PDF OCR-to-Word output contains too little editable text.")
 (OUT / "real-dubai-law-scanned-ocr.docx").write_bytes(scanned_docx)
 
-native_docx_render = render_docx_metrics(native_docx, source[0])
+native_docx_render = render_docx_metrics(native_docx, source_page)
 
 # Full-document experiment: opt in to the native editable layout only when every
 # page is searchable, single-column, and free of detected tables/illustrations.
@@ -503,7 +511,7 @@ if not full_docx.startswith(b"PK"):
     raise SystemExit("Full-document conversion did not produce a DOCX package.")
 full_text, full_paragraphs, full_images = read_docx(full_docx)
 full_quality = analyze_pdf_docx_quality(full_source_bytes, full_docx)
-full_render = render_docx_metrics(full_docx, source[0])
+full_render = render_docx_metrics(full_docx, source_page)
 full_structure = docx_structure_metrics(full_docx, full_reference)
 (OUT / "real-dubai-law-full-document-candidate.docx").write_bytes(full_docx)
 full_document_report = {
@@ -752,7 +760,7 @@ try:
             "quality": hybrid_quality,
             "structure": hybrid_structure,
             "cer_vs_pdf_text": cer(independent_reference, hybrid_text),
-            "render": render_docx_metrics(hybrid_docx, independent_source[0]),
+            "render": render_docx_metrics(hybrid_docx, independent_source_page),
         }
         (OUT / "real-roads-buildings-arabic-native-hybrid-candidate.docx").write_bytes(
             hybrid_docx
@@ -781,7 +789,7 @@ independent_report = {
     "paragraphs": independent_paragraphs,
     "images": independent_images,
     "quality": independent_quality,
-    "render": render_docx_metrics(independent_docx, independent_source[0]),
+    "render": render_docx_metrics(independent_docx, independent_source_page),
 }
 (OUT / "real-roads-buildings-arabic-selected-pages.docx").write_bytes(independent_docx)
 independent_source.close()
@@ -811,7 +819,7 @@ report = {
         "structure": native_structure,
         "api_status": native_response.status_code,
         "cer_vs_pdf_text": cer(reference, native_text),
-        "render": render_docx_metrics(native_docx, source[0]),
+        "render": render_docx_metrics(native_docx, source_page),
     },
     "text_export_to_docx": {
         "status": "passed",
