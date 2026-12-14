@@ -170,6 +170,67 @@ class ApiDocumentFeatureTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(payload.get("pages"))
         self.assertTrue(payload["pages"][0]["ocr"].get("lines"))
 
+    async def test_mixed_pdf_opt_in_ocr_extracts_embedded_image_text(self):
+        fake_result = {
+            "engine": "tesseract",
+            "image_width": 1100,
+            "image_height": 300,
+            "lines": [{
+                "text": "IMAGE LABEL",
+                "bbox": [100, 80, 800, 180],
+                "confidence": 96,
+                "engine": "tesseract",
+            }],
+        }
+        with patch.object(main, "_run_ocr", new=AsyncMock(return_value=fake_result)) as ocr:
+            response = await self.client.post(
+                "/api/ocr/pdf",
+                files=self.upload(),
+                data={"language": "eng", "dpi": "180", "include_image_region_ocr": "true"},
+            )
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        page = response.json()["pages"][0]
+        self.assertEqual(page["image_region_ocr"]["regions_processed"], 1)
+        self.assertEqual(page["image_region_ocr"]["lines_added"], 1)
+        image_lines = [line for line in page["ocr"]["lines"] if line.get("source") == "embedded-image-region"]
+        self.assertEqual(len(image_lines), 1)
+        self.assertEqual(image_lines[0]["text"], "IMAGE LABEL")
+        self.assertTrue(ocr.await_count >= 1)
+
+    async def test_mixed_pdf_region_ocr_deduplicates_native_text(self):
+        document = pymupdf.open()
+        page = document.new_page(width=300, height=200)
+        page.insert_text((40, 80), "Alfalqi PDF API test", fontsize=16)
+        page.insert_text((40, 150), "Public sample text", fontsize=11)
+        page.insert_image(pymupdf.Rect(30, 35, 250, 95), stream=make_ocr_image())
+        payload = document.tobytes()
+        document.close()
+        fake_result = {
+            "engine": "tesseract",
+            "image_width": 1100,
+            "image_height": 300,
+            "lines": [{
+                "text": "Alfalqi PDF API test",
+                "bbox": [0, 0, 1100, 300],
+                "confidence": 95,
+                "engine": "tesseract",
+            }],
+        }
+        with patch.object(main, "_run_ocr", new=AsyncMock(return_value=fake_result)):
+            response = await self.client.post(
+                "/api/ocr/pdf",
+                files=self.upload(payload=payload),
+                data={"language": "eng", "dpi": "180", "include_image_region_ocr": "true"},
+            )
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        page_result = response.json()["pages"][0]
+        self.assertGreaterEqual(page_result["image_region_ocr"]["lines_deduplicated"], 1)
+        self.assertFalse(any(
+            line.get("source") == "embedded-image-region"
+            and line.get("text") == "Alfalqi PDF API test"
+            for line in page_result["ocr"]["lines"]
+        ))
+
     async def test_searchable_pdf_route_returns_searchable_pdf(self):
         ocr_data = {
             "pages": [{
