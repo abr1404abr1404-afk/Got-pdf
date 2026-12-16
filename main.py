@@ -58,6 +58,7 @@ from optional_ocr_workers import run_optional_ocr_worker
 from ocr_region_fusion import fuse_ocr_regions
 from pdf_engine_planner import build_operation_plan
 from pymupdf_adapter import inspect_pdf_to_snapshot
+from ocr_document_adapter import ocr_pages_to_snapshot
 from document_reconciliation import reconcile_document_snapshots
 from pdf_paragraph_model import build_text_paragraphs, paragraph_native_editability_evidence
 from document_snapshot_codec import snapshot_from_browser_dict, MAX_BROWSER_SNAPSHOT_BYTES
@@ -3973,7 +3974,7 @@ async def ocr_image(request: Request, file: UploadFile = File(...), language: st
 
 
 @app.post("/api/ocr/pdf")
-async def ocr_pdf(request: Request, file: UploadFile = File(...), language: str = Form("ara+eng"), dpi: int = Form(OCR_DPI, ge=72, le=288)):
+async def ocr_pdf(request: Request, file: UploadFile = File(...), language: str = Form("ara+eng"), dpi: int = Form(OCR_DPI, ge=72, le=288), include_document_snapshot: bool = Form(False)):
     _guard_expensive_request(request, "ocr", client_limit=6, global_limit=24)
     data = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
     _check_size(data)
@@ -3991,6 +3992,7 @@ async def ocr_pdf(request: Request, file: UploadFile = File(...), language: str 
             raise HTTPException(413, f"عدد الصفحات يتجاوز الحد ({MAX_PDF_PAGES})")
         scale = dpi / 72.0
         pages = []
+        snapshot_pages = []
         total_rendered_pixels = 0
         for index in range(doc.page_count):
             page = doc.load_page(index)
@@ -4021,7 +4023,24 @@ async def ocr_pdf(request: Request, file: UploadFile = File(...), language: str 
                 result = attach_table_regions(result, result["tables"])
             pages.append({"page": index + 1, "width_points": page.rect.width, "height_points": page.rect.height,
                           "ocr": result})
-        return {"pages": pages, "page_count": len(pages)}
+            if include_document_snapshot:
+                snapshot_pages.append({
+                    "page": index + 1,
+                    "width_points": page.rect.width,
+                    "height_points": page.rect.height,
+                    "crop_width_points": page.cropbox.width,
+                    "crop_height_points": page.cropbox.height,
+                    "rotation": int(page.rotation) % 360,
+                    "ocr": result,
+                })
+        response = {"pages": pages, "page_count": len(pages)}
+        if include_document_snapshot:
+            snapshot = ocr_pages_to_snapshot(
+                snapshot_pages,
+                source_sha256=hashlib.sha256(data).hexdigest(),
+            )
+            response["document_snapshot"] = snapshot.to_dict()
+        return response
     finally:
         doc.close()
 
