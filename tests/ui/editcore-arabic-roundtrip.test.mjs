@@ -16,7 +16,7 @@ const preservedArabicCases = [
   "رقم الطلب 12345",
   "المرجع العربي",
   "Order A-17",
-  "Invoice A-17",
+  "Customer Invoice A-17",
   "الأرقام العربية",
   "اللاتينية 67890",
   "علامات الترقيم",
