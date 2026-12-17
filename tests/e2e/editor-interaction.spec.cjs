@@ -77,7 +77,27 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
       y:y-(window.visualViewport?.offsetTop||0)
     }),tapPoint);
     await page.touchscreen.tap(touchPoint.x,touchPoint.y);
-    await page.touchscreen.tap(touchPoint.x,touchPoint.y);
+    // Selecting the overlay can re-dock its floating toolbar and shift the
+    // emulated visual viewport. Re-measure the same visible glyph before the
+    // second tap so the double-tap lands on the text rather than stale page
+    // coordinates.
+    const secondTouchPoint=await text.evaluate(el=>{
+      const range=document.createRange();
+      range.selectNodeContents(el);
+      const overlay=el.closest(".ov").getBoundingClientRect();
+      const rects=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0);
+      for(const r of rects){
+        const left=Math.max(r.left,overlay.left),right=Math.min(r.right,overlay.right);
+        const top=Math.max(r.top,overlay.top),bottom=Math.min(r.bottom,overlay.bottom);
+        if(right<=left||bottom<=top)continue;
+        const x=(left+right)/2,y=(top+bottom)/2,hit=document.elementFromPoint(x,y);
+        if(hit&&hit.closest(".ov")===el.closest(".ov")&&hit.closest(".t")===el)
+          return {x:x-(window.visualViewport?.offsetLeft||0),y:y-(window.visualViewport?.offsetTop||0)};
+      }
+      return null;
+    });
+    if(!secondTouchPoint)throw new Error("Could not re-measure the visible text after selecting its overlay");
+    await page.touchscreen.tap(secondTouchPoint.x,secondTouchPoint.y);
     const tappedCaret=await page.evaluate(()=>{
       const node=document.querySelector(".ov.sel .t");
       const selection=window.getSelection(),anchor=selection?.anchorNode;
