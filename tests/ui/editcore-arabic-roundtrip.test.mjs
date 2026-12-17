@@ -16,6 +16,7 @@ const preservedArabicCases = [
   "رقم الطلب 12345",
   "المرجع العربي",
   "Order A-17",
+  "Invoice A-17",
   "الأرقام العربية",
   "اللاتينية 67890",
   "علامات الترقيم",
@@ -182,8 +183,8 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     const editableBoxes = page.locator("#overlay .para-box:not(.block-box)");
     const editableParagraphs = await editableBoxes.count();
     assert.ok(
-      editableParagraphs >= 5,
-      "PDFium must expose all five Arabic/RTL source paragraphs as editable. Diagnostics: " +
+      editableParagraphs >= 6,
+      "PDFium must expose all six Arabic/RTL source paragraphs as editable. Diagnostics: " +
         JSON.stringify(diagnostics)
     );
 
@@ -195,6 +196,14 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     assert.equal(await mixedScriptEditor.evaluate(element => getComputedStyle(element).direction), "rtl",
       "An Arabic-dominant paragraph with a leading Latin run must infer RTL automatically.");
     await mixedScriptEditor.press("Escape");
+
+    // A Latin-dominant paragraph with an Arabic suffix must remain LTR.
+    await editableBoxes.nth(5).click({ force: true });
+    const latinDominantEditor = page.locator("#overlay .editor [contenteditable=true]");
+    await latinDominantEditor.waitFor({ state: "visible", timeout: 15000 });
+    assert.equal(await latinDominantEditor.evaluate(element => getComputedStyle(element).direction), "ltr",
+      "A Latin-dominant paragraph with Arabic text must infer LTR automatically.");
+    await latinDominantEditor.press("Escape");
 
     await editableBoxes.first().click({ force: true });
     const editor = page.locator("#overlay .editor [contenteditable=true]");
@@ -349,7 +358,7 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     });
     await page.waitForFunction(() =>
       document.querySelector("#docName").textContent === "arabic-edited.pdf" &&
-      document.querySelectorAll("#overlay .para-box:not(.block-box)").length >= 5,
+      document.querySelectorAll("#overlay .para-box:not(.block-box)").length >= 6,
       null, { timeout: 60000 });
 
     const reopenedBoxes = page.locator("#overlay .para-box:not(.block-box)");
