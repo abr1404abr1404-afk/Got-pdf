@@ -30,9 +30,11 @@ css = (
 )
 for index, paragraph in enumerate(PARAGRAPHS):
     top = 55 + index * 125
+    direction = "auto" if index == len(PARAGRAPHS) - 1 else "rtl"
+    alignment = "start" if direction == "auto" else "right"
     html = (
-        '<div dir="rtl" style="font-family: AlfalqiNotoNaskh; '
-        'font-size: 22pt; text-align: right;">'
+        f'<div dir="{direction}" style="font-family: AlfalqiNotoNaskh; '
+        f'font-size: 22pt; text-align: {alignment};">'
         + paragraph
         + "</div>"
     )
