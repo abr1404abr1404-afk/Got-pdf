@@ -69,12 +69,12 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
       }
     });
     const preTap=await page.evaluate(({x,y})=>{const el=document.elementFromPoint(x,y);return {x,y,tag:el?.tagName??null,className:String(el?.className||""),html:el?.outerHTML?.slice(0,180)??null,viewport:{width:innerWidth,height:innerHeight,clientWidth:document.documentElement.clientWidth,clientHeight:document.documentElement.clientHeight,scrollX,scrollY,visualViewport:window.visualViewport?{width:visualViewport.width,height:visualViewport.height,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop,pageLeft:visualViewport.pageLeft,pageTop:visualViewport.pageTop,scale:visualViewport.scale}:null}}},tapPoint);
-    // Playwright touchscreen.tap coordinates are relative to the visual
-    // viewport. The hit-test point above comes from layout-viewport geometry,
-    // so translate it when the visual viewport is offset.
+    // Playwright's emulated touch coordinates are screen-relative, while
+    // getClientRects()/elementFromPoint use client coordinates. Account for
+    // the emulated screen origin as well as any visual-viewport offset.
     const touchPoint=await page.evaluate(({x,y})=>({
-      x:x-(window.visualViewport?.offsetLeft||0),
-      y:y-(window.visualViewport?.offsetTop||0)
+      x:x+(window.screenX||0)-(window.visualViewport?.offsetLeft||0),
+      y:y+(window.screenY||0)-(window.visualViewport?.offsetTop||0)
     }),tapPoint);
     await page.touchscreen.tap(touchPoint.x,touchPoint.y);
     // Selecting the overlay can re-dock its floating toolbar and shift the
@@ -92,7 +92,8 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
         if(right<=left||bottom<=top)continue;
         const x=(left+right)/2,y=(top+bottom)/2,hit=document.elementFromPoint(x,y);
         if(hit&&hit.closest(".ov")===el.closest(".ov")&&hit.closest(".t")===el)
-          return {x:x-(window.visualViewport?.offsetLeft||0),y:y-(window.visualViewport?.offsetTop||0)};
+          return {x:x+(window.screenX||0)-(window.visualViewport?.offsetLeft||0),
+            y:y+(window.screenY||0)-(window.visualViewport?.offsetTop||0)};
       }
       return null;
     });
