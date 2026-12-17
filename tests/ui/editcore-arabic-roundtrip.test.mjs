@@ -14,6 +14,7 @@ const preservedArabicCases = [
   "السلام",
   "عليكم",
   "رقم الطلب 12345",
+  "المرجع العربي",
   "Order A-17",
   "الأرقام العربية",
   "اللاتينية 67890",
@@ -185,6 +186,15 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
       "PDFium must expose all five Arabic/RTL source paragraphs as editable. Diagnostics: " +
         JSON.stringify(diagnostics)
     );
+
+    // The third source paragraph begins with Latin text but is Arabic-dominant.
+    // Its automatic base direction must still be RTL when first opened.
+    await editableBoxes.nth(2).click({ force: true });
+    const mixedScriptEditor = page.locator("#overlay .editor [contenteditable=true]");
+    await mixedScriptEditor.waitFor({ state: "visible", timeout: 15000 });
+    assert.equal(await mixedScriptEditor.evaluate(element => getComputedStyle(element).direction), "rtl",
+      "An Arabic-dominant paragraph with a leading Latin run must infer RTL automatically.");
+    await mixedScriptEditor.press("Escape");
 
     await editableBoxes.first().click({ force: true });
     const editor = page.locator("#overlay .editor [contenteditable=true]");
