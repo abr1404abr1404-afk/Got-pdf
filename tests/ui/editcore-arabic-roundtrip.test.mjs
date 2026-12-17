@@ -358,7 +358,7 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
       // PDF text extraction may expose combining marks as a separate editable
       // run. Such a run has no strong bidi character, so dir=auto is correct;
       // assert RTL only when the reopened run contains an Arabic base letter.
-      if (/[\\u0621-\\u064A\\u066E-\\u06D3\\u06FA-\\u06FC]/u.test(reopenedText)) {
+      if (/[\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC]/u.test(reopenedText)) {
         assert.equal(reopenedDirection, "rtl",
           "Reopened Arabic text must resolve to RTL direction (paragraph " + i + "): " +
             JSON.stringify({ text: reopenedText, dir: await reopenedEditor.getAttribute("dir"),
