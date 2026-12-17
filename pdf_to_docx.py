@@ -64,7 +64,10 @@ def _meaningful_pdf_image_bbox(page, bbox) -> bool:
     """Return whether an image occurrence is a visible illustration, not a page scan."""
     try:
         x0, y0, x1, y1 = (float(value) for value in bbox)
-        page_rect = page.rect
+        # Text-dictionary image boxes use unrotated page coordinates, while
+        # page.rect reflects the displayed rotation. Compare them in the same
+        # coordinate space so images near the long edge are not discarded.
+        page_rect = page.rect * page.derotation_matrix
         if x1 <= x0 or y1 <= y0:
             return False
         visible_x0 = max(float(page_rect.x0), x0)
