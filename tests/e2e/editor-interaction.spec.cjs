@@ -26,6 +26,11 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     const text=overlay.locator(".t");
     await text.fill("اختبار تحريك النص أسفل الصفحة");
     await text.press("End");
+    // The newly inserted overlay can sit below the mobile visual viewport
+    // even while it remains inside the layout viewport. Bring its glyphs into
+    // the actual touchable viewport before deriving screen-relative tap data.
+    await text.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(100);
     const textBox=await text.boundingBox();
     if(!textBox) throw new Error("New text overlay has no visible text box");
     const tapPoint=await text.evaluate(el=>{
