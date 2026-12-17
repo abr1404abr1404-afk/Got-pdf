@@ -22,3 +22,10 @@ test("OCR failure remains optional and does not abort the existing smart inspect
   assert.match(html, /Optional scanned-page OCR analysis unavailable/);
   assert.match(html, /اكتمل تحليل بنية PDF، لكن تعذّر OCR/);
 });
+
+test("maps OCR snapshot pages to inspection pages by page number, not unrelated IDs", () => {
+  assert.match(html, /const scanPageNumbers\s*=\s*new Set/);
+  assert.match(html, /const ocrPageNumbers\s*=\s*new Map/);
+  assert.match(html, /scanPageNumbers\.has\(ocrPageNumbers\.get\(object\.page_id\)\)/);
+  assert.doesNotMatch(html, /scanPageIds/);
+});
