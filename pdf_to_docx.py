@@ -67,7 +67,12 @@ def _meaningful_pdf_image_bbox(page, bbox) -> bool:
         # Text-dictionary image boxes use unrotated page coordinates, while
         # page.rect reflects the displayed rotation. Compare them in the same
         # coordinate space so images near the long edge are not discarded.
-        page_rect = page.rect * page.derotation_matrix
+        page_rect = page.rect
+        try:
+            page_rect = page_rect * page.derotation_matrix
+        except (AttributeError, TypeError, ValueError):
+            # Lightweight page doubles and older adapters may not expose a matrix.
+            pass
         if x1 <= x0 or y1 <= y0:
             return False
         visible_x0 = max(float(page_rect.x0), x0)
