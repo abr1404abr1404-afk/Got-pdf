@@ -352,6 +352,9 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
       const reopenedText = (await reopenedEditor.textContent()) || "";
       assert.ok(reopenedText.trim().length > 0,
         "Every Arabic/RTL paragraph must remain editable after reopening (paragraph " + i + ")");
+      assert.equal(await reopenedEditor.getAttribute("dir"), "rtl",
+        "Every reopened source paragraph must retain RTL editing direction (paragraph " + i + "): " +
+          JSON.stringify({ text: reopenedText, dir: await reopenedEditor.getAttribute("dir") }));
       if (i === 0) {
         assert.ok(reopenedText.normalize("NFKC").includes("تم تعديل النص العربي بنجاح"),
           "Reopened PDFium model must contain the edited Arabic text: " + reopenedText);
