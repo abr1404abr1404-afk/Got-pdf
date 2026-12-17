@@ -5801,6 +5801,7 @@ if(engineInspectButton){
       const doc=docs[index];
       if(doc){
         delete doc.engineInspection;
+        delete doc.engineOcrSnapshot;
         delete doc.engineInspectionBrowserTextCount;
         delete doc.engineInspectionTimestamp;
         delete doc.engineWorkflowPlan;
@@ -5886,6 +5887,55 @@ if(engineInspectButton){
             reason:evidence.reason||paragraph.read_only_reason||"يلزم التحقق من الخطوط والتخطيط قبل تحرير النص الأصلي."
           };
         });
+        // Run OCR only for pages already classified as image-only scans.
+        // Native-text pages keep the existing reconciliation path and are not rasterized.
+        if(imageOnlyPages>0){
+          try{
+            const ocrForm=new FormData();
+            ocrForm.append("file",new Blob([doc.bytes],{type:"application/pdf"}),doc.name||"document.pdf");
+            ocrForm.append("include_document_snapshot","true");
+            const ocrResponse=await fetch(base+"/api/ocr/pdf",{method:"POST",body:ocrForm});
+            const ocrPayload=await ocrResponse.json().catch(()=>({}));
+            if(!ocrResponse.ok)throw new Error(ocrPayload.detail||("تعذّر فحص صفحات OCR ("+ocrResponse.status+")."));
+            const ocrSnapshot=ocrPayload.document_snapshot;
+            if(!ocrSnapshot||!Array.isArray(ocrSnapshot.pages)||!Array.isArray(ocrSnapshot.objects)){
+              throw new Error("استجابة OCR لا تحتوي لقطة مستند صالحة.");
+            }
+            const scanPageIds=new Set((result.pages||[]).filter(page=>
+              page.content_type==="possible_scan"||
+              (Number(page.counts?.text)===0&&Number(page.counts?.image)>0)
+            ).map(page=>page.page_id).filter(Boolean));
+            const scanPageIndexes=new Set(ocrSnapshot.pages.filter(page=>scanPageIds.has(page.page_id)).map(page=>Number(page.index)));
+            const ocrPlans=ocrSnapshot.objects.filter(object=>
+              object&&object.kind==="text"&&typeof object.text==="string"&&object.text.trim()&&
+              scanPageIndexes.has(Number(ocrSnapshot.pages.find(page=>page.page_id===object.page_id)?.index))
+            ).map((object,index)=>{
+              const pageIndex=ocrSnapshot.pages.findIndex(page=>page.page_id===object.page_id);
+              return {
+                paragraphId:"ocr-"+(object.object_id||index+1),
+                pageId:object.page_id||"",
+                pageNumber:pageIndex>=0?pageIndex+1:"—",
+                text:object.text,
+                bounds:object.bounds||{},
+                spanCount:0,
+                route:"manual_review",
+                editable:false,
+                candidateForPreview:false,
+                previewOperation:null,
+                label:"نص OCR يحتاج مراجعة",
+                reason:"نص مستخرج بصريًا؛ راجع دقته وموضعه يدويًا. لا يُعد نصًا أصليًا قابلًا للتحرير.",
+                confidence:object.confidence??null
+              };
+            });
+            doc.engineOcrSnapshot=ocrSnapshot;
+            doc.engineParagraphPlans.push(...ocrPlans);
+            const recognized=ocrPlans.length;
+            toast("أُضيفت "+recognized+" سطر OCR من الصفحات الممسوحة إلى تقرير المراجعة فقط؛ لم يُجرَ أي تعديل على PDF.");
+          }catch(ocrError){
+            console.warn("Optional scanned-page OCR analysis unavailable:",ocrError);
+            toast("اكتمل تحليل بنية PDF، لكن تعذّر OCR لبعض الصفحات الممسوحة: "+(ocrError.message||"خطأ غير معروف"));
+          }
+        }
         doc.enginePagePlans=(result.pages||[]).map(page=>{
           const textCount=Number(page.counts?.text)||0;
           const imageCount=Number(page.counts?.image)||0;
