@@ -177,15 +177,26 @@ def extract_pdf_image_regions(page, scale: float = 1.0, total_bytes: int = 0) ->
             result["skipped_count"] += 1
             continue
         mask_data = block.get("mask")
+        if mask_data and (
+            not isinstance(mask_data, bytes) or len(mask_data) > max_image_bytes
+        ):
+            result["skipped_count"] += 1
+            continue
         extension = str(block.get("ext") or "").lower()
         supported_extensions = {"bmp", "gif", "jpeg", "jpg", "png", "tif", "tiff"}
         try:
             from PIL import Image
 
             with Image.open(io.BytesIO(image_data)) as source_image:
-                source_image.load()
-                if source_image.width * source_image.height > max_image_pixels:
+                # Validate decoded dimensions before load() to avoid allocating
+                # memory for oversized/decompression-bomb image payloads.
+                if (
+                    source_image.width < 1
+                    or source_image.height < 1
+                    or source_image.width * source_image.height > max_image_pixels
+                ):
                     raise ValueError("image pixel limit exceeded")
+                source_image.load()
                 needs_conversion = bool(mask_data) or extension not in supported_extensions
                 if needs_conversion:
                     output_image = source_image.copy()
