@@ -202,7 +202,8 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     const latinDominantEditor = page.locator("#overlay .editor [contenteditable=true]");
     await latinDominantEditor.waitFor({ state: "visible", timeout: 15000 });
     assert.equal(await latinDominantEditor.evaluate(element => getComputedStyle(element).direction), "ltr",
-      "A Latin-dominant paragraph with Arabic text must infer LTR automatically.");
+      "A Latin-dominant paragraph with Arabic text must infer LTR automatically. Extracted paragraph: " +
+      JSON.stringify(diagnostics.paragraphs[5]));
     await latinDominantEditor.press("Escape");
 
     await editableBoxes.first().click({ force: true });
