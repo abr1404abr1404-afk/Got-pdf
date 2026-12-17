@@ -5901,16 +5901,16 @@ if(engineInspectButton){
             if(!ocrSnapshot||!Array.isArray(ocrSnapshot.pages)||!Array.isArray(ocrSnapshot.objects)){
               throw new Error("استجابة OCR لا تحتوي لقطة مستند صالحة.");
             }
-            const scanPageIds=new Set((result.pages||[]).filter(page=>
+            const scanPageNumbers=new Set((result.pages||[]).filter(page=>
               page.content_type==="possible_scan"||
               (Number(page.counts?.text)===0&&Number(page.counts?.image)>0)
-            ).map(page=>page.page_id).filter(Boolean));
-            const scanPageIndexes=new Set(ocrSnapshot.pages.filter(page=>scanPageIds.has(page.page_id)).map(page=>Number(page.index)));
+            ).map(page=>Number(page.page_number)||Number(page.index)+1).filter(number=>number>0));
+            const ocrPageNumbers=new Map(ocrSnapshot.pages.map(page=>[page.page_id,Number(page.index)+1]));
             const ocrPlans=ocrSnapshot.objects.filter(object=>
               object&&object.kind==="text"&&typeof object.text==="string"&&object.text.trim()&&
-              scanPageIndexes.has(Number(ocrSnapshot.pages.find(page=>page.page_id===object.page_id)?.index))
+              scanPageNumbers.has(ocrPageNumbers.get(object.page_id))
             ).map((object,index)=>{
-              const pageIndex=ocrSnapshot.pages.findIndex(page=>page.page_id===object.page_id);
+              const pageIndex=ocrPageNumbers.get(object.page_id)-1;
               return {
                 paragraphId:"ocr-"+(object.object_id||index+1),
                 pageId:object.page_id||"",
