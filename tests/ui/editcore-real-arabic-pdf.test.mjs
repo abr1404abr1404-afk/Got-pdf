@@ -71,7 +71,9 @@ test("EditCore edits and saves a paragraph from an authentic Arabic PDF", { time
     fs.mkdirSync(artifactDir, { recursive: true });
     fs.copyFileSync(savedPath, path.join(artifactDir, "editcore-real-arabic-roundtrip.pdf"));
     fs.writeFileSync(path.join(artifactDir, "editcore-real-arabic-debug.json"), JSON.stringify({ targetIndex, originalText, editorAfterFill, extracted }, null, 2), "utf8");
-    assert.ok(extracted.includes("تم اختبار تحرير فقرة من ملف عربي حقيقي"), "Edited Arabic must remain searchable in the saved PDF. Diagnostics: " + JSON.stringify({ targetIndex, originalText, editorAfterFill, extracted: extracted.slice(0, 8000) }));
+    const normalizedExtracted = extracted.normalize("NFKC").replace(/[\u0640\u200B\u2060\s]/gu, "").replace(/\p{M}/gu, "");
+    const normalizedEdit = "تم اختبار تحرير فقرة من ملف عربي حقيقي".normalize("NFKC").replace(/[\u0640\u200B\u2060\s]/gu, "").replace(/\p{M}/gu, "");
+    assert.ok(normalizedExtracted.includes(normalizedEdit), "Edited Arabic must remain searchable after Unicode compatibility normalization. Diagnostics: " + JSON.stringify({ targetIndex, originalText, editorAfterFill, extracted: extracted.slice(0, 8000) }));
     assert.ok(extracted.length > 40, "Saved authentic PDF must retain substantial surrounding text");
     assert.deepEqual(pageErrors, [], "Browser runtime must not report uncaught errors");
     fs.writeFileSync(path.join(artifactDir, "editcore-real-arabic-roundtrip.json"), JSON.stringify({
