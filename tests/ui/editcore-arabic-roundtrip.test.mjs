@@ -188,22 +188,39 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
         JSON.stringify(diagnostics)
     );
 
-    // The third source paragraph begins with Latin text but is Arabic-dominant.
-    // Its automatic base direction must still be RTL when first opened.
-    await editableBoxes.nth(2).click({ force: true });
+    // PDFium may split one source paragraph into multiple editable boxes
+    // (for example, when Arabic combining marks become separate text runs).
+    // Locate mixed-script paragraphs by extracted content, never by source index.
+    const paragraphTexts = diagnostics.paragraphs.map(paragraph => paragraph.text || "");
+    const arabicDominantIndex = paragraphTexts.findIndex(text =>
+      text.includes("Order A-17") && /[\\u0600-\\u06FF]/u.test(text)
+    );
+    const latinDominantIndex = paragraphTexts.findIndex(text =>
+      text.includes("Customer Invoice A-17") && /[\\u0600-\\u06FF]/u.test(text)
+    );
+    assert.ok(arabicDominantIndex >= 0,
+      "PDFium diagnostics must expose the Arabic-dominant mixed-script paragraph: " +
+      JSON.stringify(diagnostics.paragraphs));
+    assert.ok(latinDominantIndex >= 0,
+      "PDFium diagnostics must expose the Latin-dominant mixed-script paragraph: " +
+      JSON.stringify(diagnostics.paragraphs));
+
+    // Arabic-dominant text with a Latin run must resolve to RTL.
+    await editableBoxes.nth(arabicDominantIndex).click({ force: true });
     const mixedScriptEditor = page.locator("#overlay .editor [contenteditable=true]");
     await mixedScriptEditor.waitFor({ state: "visible", timeout: 15000 });
     assert.equal(await mixedScriptEditor.evaluate(element => getComputedStyle(element).direction), "rtl",
-      "An Arabic-dominant paragraph with a leading Latin run must infer RTL automatically.");
+      "An Arabic-dominant paragraph with a Latin run must infer RTL automatically: " +
+      paragraphTexts[arabicDominantIndex]);
     await mixedScriptEditor.press("Escape");
 
-    // A Latin-dominant paragraph with an Arabic suffix must remain LTR.
-    await editableBoxes.nth(5).click({ force: true });
+    // Latin-dominant text with an Arabic suffix must resolve to LTR.
+    await editableBoxes.nth(latinDominantIndex).click({ force: true });
     const latinDominantEditor = page.locator("#overlay .editor [contenteditable=true]");
     await latinDominantEditor.waitFor({ state: "visible", timeout: 15000 });
     assert.equal(await latinDominantEditor.evaluate(element => getComputedStyle(element).direction), "ltr",
-      "A Latin-dominant paragraph with Arabic text must infer LTR automatically. Extracted paragraphs: " +
-      JSON.stringify(diagnostics.paragraphs));
+      "A Latin-dominant paragraph with Arabic text must infer LTR automatically: " +
+      paragraphTexts[latinDominantIndex]);
     await latinDominantEditor.press("Escape");
 
     await editableBoxes.first().click({ force: true });
