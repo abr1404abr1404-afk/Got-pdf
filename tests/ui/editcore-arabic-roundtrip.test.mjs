@@ -193,10 +193,10 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     // Locate mixed-script paragraphs by extracted content, never by source index.
     const paragraphTexts = diagnostics.paragraphs.map(paragraph => paragraph.text || "");
     const arabicDominantIndex = paragraphTexts.findIndex(text =>
-      text.includes("Order A-17") && /[\\u0600-\\u06FF]/u.test(text)
+      text.includes("Order A-17") && /[\u0600-\u06FF]/u.test(text)
     );
     const latinDominantIndex = paragraphTexts.findIndex(text =>
-      text.includes("Customer Invoice A-17") && /[\\u0600-\\u06FF]/u.test(text)
+      text.includes("Customer Invoice A-17") && /[\u0600-\u06FF]/u.test(text)
     );
     assert.ok(arabicDominantIndex >= 0,
       "PDFium diagnostics must expose the Arabic-dominant mixed-script paragraph: " +
