@@ -392,10 +392,16 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
       const reopenedDirection = await reopenedEditor.evaluate(element =>
         getComputedStyle(element).direction
       );
-      // PDF text extraction may expose combining marks as a separate editable
-      // run. Such a run has no strong bidi character, so dir=auto is correct;
-      // assert RTL only when the reopened run contains an Arabic base letter.
-      if (/[\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC]/u.test(reopenedText)) {
+      // The final fixture paragraph is intentionally dir=auto and begins
+      // with an English phrase, so its correct base direction is LTR even
+      // though Arabic text follows. Arabic-first/explicit-RTL paragraphs
+      // must remain RTL after reopening.
+      if (reopenedText.includes("Customer Invoice A-17")) {
+        assert.equal(reopenedDirection, "ltr",
+          "English-first mixed text must retain its LTR base direction (paragraph " + i + "): " +
+            JSON.stringify({ text: reopenedText, dir: await reopenedEditor.getAttribute("dir"),
+              computedDirection: reopenedDirection }));
+      } else if (/[\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC]/u.test(reopenedText)) {
         assert.equal(reopenedDirection, "rtl",
           "Reopened Arabic text must resolve to RTL direction (paragraph " + i + "): " +
             JSON.stringify({ text: reopenedText, dir: await reopenedEditor.getAttribute("dir"),
