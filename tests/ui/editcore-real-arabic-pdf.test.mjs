@@ -56,6 +56,7 @@ test("EditCore edits and saves a paragraph from an authentic Arabic PDF", { time
     await editor.waitFor({ state: "visible", timeout: 20000 });
     assert.match(await editor.textContent(), /[\u0600-\u06FF]/u, "Selected native editor must contain Arabic text");
     await editor.fill("تم اختبار تحرير فقرة من ملف عربي حقيقي");
+    const editorAfterFill = await editor.textContent();
     await editor.press("Tab");
     await page.waitForFunction(() => !document.querySelector("#save")?.disabled, null, { timeout: 20000 });
     const downloadPromise = page.waitForEvent("download");
@@ -66,12 +67,13 @@ test("EditCore edits and saves a paragraph from an authentic Arabic PDF", { time
     const saved = fs.readFileSync(savedPath);
     assert.equal(saved.subarray(0, 5).toString(), "%PDF-");
     const extracted = execFileSync("python", ["-c", "import pymupdf,sys; d=pymupdf.open(sys.argv[1]); print(chr(10).join(p.get_text() for p in d))", savedPath], { encoding: "utf8" });
-    assert.ok(extracted.includes("تم اختبار تحرير فقرة من ملف عربي حقيقي"), "Edited Arabic must remain searchable in the saved PDF");
-    assert.ok(extracted.length > 40, "Saved authentic PDF must retain substantial surrounding text");
-    assert.deepEqual(pageErrors, [], "Browser runtime must not report uncaught errors");
     const artifactDir = path.join(root, "tests/e2e/artifacts");
     fs.mkdirSync(artifactDir, { recursive: true });
     fs.copyFileSync(savedPath, path.join(artifactDir, "editcore-real-arabic-roundtrip.pdf"));
+    fs.writeFileSync(path.join(artifactDir, "editcore-real-arabic-debug.json"), JSON.stringify({ targetIndex, originalText, editorAfterFill, extracted }, null, 2), "utf8");
+    assert.ok(extracted.includes("تم اختبار تحرير فقرة من ملف عربي حقيقي"), "Edited Arabic must remain searchable in the saved PDF. Diagnostics: " + JSON.stringify({ targetIndex, originalText, editorAfterFill, extracted: extracted.slice(0, 8000) }));
+    assert.ok(extracted.length > 40, "Saved authentic PDF must retain substantial surrounding text");
+    assert.deepEqual(pageErrors, [], "Browser runtime must not report uncaught errors");
     fs.writeFileSync(path.join(artifactDir, "editcore-real-arabic-roundtrip.json"), JSON.stringify({
       result: "pass", source_page_text: originalText.slice(0, 500), edited_text: "تم اختبار تحرير فقرة من ملف عربي حقيقي",
       saved_bytes: saved.length, searchable_edit_verified: true, remaining_extracted_chars: extracted.length
