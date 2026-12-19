@@ -145,6 +145,32 @@ class OcrDocumentAdapterTests(unittest.TestCase):
         self.assertEqual(snapshot.metadata["skipped_text_chars"], len("مرحبا بالعالم"))
         self.assertEqual(snapshot.metadata["skipped_lines"], 1)
 
+    def test_word_evidence_obeys_character_budget_and_reports_skipped_text(self):
+        entry = page_entry(lines=[{
+            "text": "ok",
+            "bbox": [10, 10, 40, 30],
+            "words": [
+                {"text": "كلمة", "bbox": [10, 10, 20, 30]},
+                {"text": "ثانية", "bbox": [21, 10, 40, 30]},
+            ],
+        }])
+        with patch.object(ocr_document_adapter, "MAX_TEXT_CHARS_PER_DOCUMENT", 5):
+            snapshot = ocr_pages_to_snapshot([entry], source_sha256=SOURCE)
+        self.assertEqual(snapshot.metadata["imported_text_chars"], 5)
+        self.assertEqual(snapshot.metadata["skipped_text_chars"], len("ثانية"))
+        self.assertEqual(snapshot.metadata["imported_words"], 1)
+        self.assertEqual(snapshot.metadata["skipped_words"], 1)
+        self.assertEqual(len(snapshot.objects[0].metadata["words"]), 1)
+
+    def test_invalid_line_geometry_does_not_consume_text_budget(self):
+        entry = page_entry(lines=[
+            {"text": "invalid geometry", "bbox": [5000, 5000, 5100, 5100]},
+            {"text": "valid", "bbox": [10, 10, 40, 30]},
+        ])
+        snapshot = ocr_pages_to_snapshot([entry], source_sha256=SOURCE)
+        self.assertEqual([item.text for item in snapshot.objects], ["valid"])
+        self.assertEqual(snapshot.metadata["imported_text_chars"], len("valid"))
+
     def test_rejects_invalid_source_hash_page_order_and_dimensions(self):
         with self.assertRaisesRegex(ValueError, "source_sha256"):
             ocr_pages_to_snapshot([page_entry()], source_sha256="bad")
