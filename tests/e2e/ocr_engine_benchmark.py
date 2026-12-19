@@ -85,38 +85,59 @@ def render_fixture(text: str, size: int, mixed: bool = False, degraded: bool = F
 
 
 def real_pdf_page_fixture() -> dict:
-    """Rasterize page one of a public Arabic government PDF for identical engine tests."""
-    url = (
-        "https://dlp.dubai.gov.ae/Legislation%20Ar%20Reference/2025/"
-        "%D9%82%D8%A7%D9%86%D9%88%D9%86%20%D8%B1%D9%82%D9%85%20(7)%20"
-        "%D9%84%D8%B3%D9%86%D8%A9%202025%20%D8%A8%D8%B4%D8%A3%D9%86%20"
-        "%D8%AA%D9%86%D8%B8%D9%8A%D9%85%20%D9%85%D8%B2%D8%A7%D9%88%D9%84%D8%A9%20"
-        "%D8%A3%D9%86%D8%B4%D8%B7%D8%A9%20%D8%A7%D9%84%D9%85%D9%82%D8%A7%D9%88%D9%84%D8%A7%D8%AA.pdf"
-    )
-    response = SESSION.get(url, timeout=(20, 180), headers={"User-Agent": "GotPDF-OCR-benchmark/1.0"})
-    response.raise_for_status()
-    document = pymupdf.open(stream=response.content, filetype="pdf")
-    try:
-        page = document[0]
-        reference = page.get_text("text") or ""
-        if len(normalize(reference)) < 100:
-            raise RuntimeError("Public Arabic PDF page one has insufficient reference text")
-        # Keep the raster within the API normal 1400px edge budget.
-        scale = min(1.6, 1200.0 / max(page.rect.width, page.rect.height))
-        pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
-        image_bytes = pixmap.tobytes("png")
-        return {
-            "id": "real_dubai_law_pdf_page1",
-            "text": reference,
-            "language": "ara+eng",
-            "bytes": image_bytes,
-            "source_url": url,
-            "source_page": 1,
-            "image_width": pixmap.width,
-            "image_height": pixmap.height,
-        }
-    finally:
-        document.close()
+    """Rasterize a public Arabic government PDF, falling back if a publisher is offline."""
+    sources = [
+        (
+            "real_dubai_law_pdf_page1",
+            "https://dlp.dubai.gov.ae/Legislation%20Ar%20Reference/2025/"
+            "%D9%82%D8%A7%D9%86%D9%88%D9%86%20%D8%B1%D9%82%D9%85%20(7)%20"
+            "%D9%84%D8%B3%D9%86%D8%A9%202025%20%D8%A8%D8%B4%D8%A3%D9%86%20"
+            "%D8%AA%D9%86%D8%B8%D9%8A%D9%85%20%D9%85%D8%B2%D8%A7%D9%88%D9%84%D8%A9%20"
+            "%D8%A3%D9%86%D8%B4%D8%B7%D8%A9%20%D8%A7%D9%84%D9%85%D9%82%D8%A7%D9%88%D9%84%D8%A7%D8%AA.pdf",
+        ),
+        (
+            "real_mohre_labour_law_pdf_page1",
+            "https://mohre.gov.ae/assets/download/43e39236/"
+            "%D9%85%D8%B1%D8%B3%D9%88%D9%85%20%D8%A8%D9%82%D8%A7%D9%86%D9%88%D9%86%20"
+            "%D8%A7%D8%AA%D8%AD%D8%A7%D8%AF%D9%8A%20%D8%B1%D9%82%D9%85%2033%20"
+            "%D9%84%D8%B3%D9%86%D8%A9%202021%20%D8%A8%D8%B4%D8%A3%D9%86%20"
+            "%D8%AA%D9%86%D8%B8%D9%8A%D9%85%20%D8%B9%D9%84%D8%A7%D9%82%D8%A7%D8%AA%20"
+            "%D8%A7%D9%84%D8%B9%D9%85%D9%84%20%D9%88%D8%AA%D8%B9%D8%AF%D9%8A%D9%84%D8%A7%D8%AA%D9%87_638990570577815564.pdf.aspx",
+        ),
+    ]
+    failures = []
+    for fixture_id, url in sources:
+        try:
+            response = SESSION.get(
+                url, timeout=(12, 90),
+                headers={"User-Agent": "GotPDF-OCR-benchmark/1.1"},
+            )
+            response.raise_for_status()
+            if not response.content.startswith(b"%PDF-"):
+                raise RuntimeError("Publisher response is not a PDF")
+            document = pymupdf.open(stream=response.content, filetype="pdf")
+            try:
+                page = document[0]
+                reference = page.get_text("text") or ""
+                if len(normalize(reference)) < 100:
+                    raise RuntimeError("Public Arabic PDF page one has insufficient reference text")
+                scale = min(1.6, 1200.0 / max(page.rect.width, page.rect.height))
+                pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+                return {
+                    "id": fixture_id,
+                    "text": reference,
+                    "language": "ara+eng",
+                    "bytes": pixmap.tobytes("png"),
+                    "source_url": url,
+                    "source_page": 1,
+                    "image_width": pixmap.width,
+                    "image_height": pixmap.height,
+                }
+            finally:
+                document.close()
+        except (requests.RequestException, RuntimeError, ValueError) as exc:
+            failures.append(f"{fixture_id}: {type(exc).__name__}: {str(exc)[:180]}")
+    raise RuntimeError("No public Arabic PDF fixture could be prepared: " + " | ".join(failures))
 
 
 def post_ocr(image_bytes: bytes, language: str, engine: str) -> dict:
