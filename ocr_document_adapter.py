@@ -25,6 +25,7 @@ from document_model import (
 MAX_PAGES = 500
 MAX_LINES = 50_000
 MAX_WORDS_PER_LINE = 1_000
+MAX_WORDS_PER_DOCUMENT = 250_000
 MAX_TEXT_CHARS = 10_000
 SUPPORTED_ENGINES = {
     "tesseract", "paddleocr", "easyocr", "surya", "paddleocr_vl", "alfalqi", "pymupdf"
@@ -183,6 +184,8 @@ def ocr_pages_to_snapshot(
     document_pages: list[DocumentPage] = []
     objects: list[DocumentObject] = []
     skipped_lines = 0
+    skipped_words = 0
+    imported_words = 0
 
     for expected_index, entry in enumerate(page_rows):
         if not isinstance(entry, dict):
@@ -265,7 +268,13 @@ def ocr_pages_to_snapshot(
             raw_words = line.get("words", [])
             word_metadata: list[dict[str, Any]] = []
             if isinstance(raw_words, list):
-                for word_index, word in enumerate(raw_words[:MAX_WORDS_PER_LINE]):
+                line_word_limit = min(
+                    MAX_WORDS_PER_LINE,
+                    max(0, MAX_WORDS_PER_DOCUMENT - imported_words),
+                )
+                selected_words = raw_words[:line_word_limit]
+                skipped_words += max(0, len(raw_words) - len(selected_words))
+                for word_index, word in enumerate(selected_words):
                     if not isinstance(word, dict):
                         continue
                     word_text = str(word.get("text") or "").strip()
@@ -287,6 +296,7 @@ def ocr_pages_to_snapshot(
                         "bounds": word_bounds.to_dict(),
                         "confidence": _confidence(word.get("confidence")),
                     })
+                    imported_words += 1
 
             layout = ocr.get("layout")
             layout_direction = layout.get("direction") if isinstance(layout, dict) else None
@@ -340,6 +350,8 @@ def ocr_pages_to_snapshot(
             "read_only": True,
             "ocr_adapter_version": "1.0",
             "skipped_lines": skipped_lines,
+            "imported_words": imported_words,
+            "skipped_words": skipped_words,
         },
     )
 
