@@ -57,6 +57,19 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
     }, { timeout: 15000 });
     const status = await statusNode.textContent();
     if (!status.includes("2 حقل")) throw new Error("JSON autofill did not match both fields: " + status);
+    const importedValues = await rows.evaluateAll(elements => elements.map(row => {
+      const input = row.querySelector("input,select");
+      return {
+        name: input?.name || "",
+        type: input?.type || "",
+        value: input?.type === "checkbox" ? input.checked : input?.value
+      };
+    }));
+    const importedText = importedValues.find(field => field.name === "applicant_name");
+    const importedCheck = importedValues.find(field => field.name === "agree_terms");
+    if (importedText?.value !== "AUTO-FILL-VERIFIED" || importedCheck?.value !== true) {
+      throw new Error("JSON fields were reported as matched but the controls do not hold the imported values: " + JSON.stringify(importedValues));
+    }
 
     await page.locator("#pdfFillApply").click();
     await page.locator("#pdfFillModal.on").waitFor({ state: "hidden" });
@@ -81,9 +94,16 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
       const raw = atob(base64);
       const data = Uint8Array.from(raw, char => char.charCodeAt(0));
       const pdf = await pdfjsLib.getDocument({ data: data.slice() }).promise;
-      const page = await pdf.getPage(1);
-      const content = await page.getTextContent();
-      const text = content.items.map(item => item.str || "").join(" ");
+      const pageTexts = [];
+      for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+        const page = await pdf.getPage(pageNumber);
+        const content = await page.getTextContent();
+        pageTexts.push(content.items.map(item => item.str || "").join(" "));
+      }
+      const text = pageTexts.join("\\n");
+      const textFieldPages = pageTexts
+        .map((pageText, index) => pageText.includes("AUTO-FILL-VERIFIED") ? index + 1 : null)
+        .filter(pageNumber => pageNumber !== null);
       let remainingFields = null, remainingFieldNames = [];
       try {
         const editable = await PDFLib.PDFDocument.load(data.slice());
@@ -91,11 +111,14 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
         remainingFields = fields.length;
         remainingFieldNames = fields.map(field => field.getName());
       } catch (error) { remainingFieldNames = ["inspection-error: " + error.message]; }
-      return { pageCount: pdf.numPages, text, remainingFields, remainingFieldNames };
+      return { pageCount: pdf.numPages, text, textFieldPages, remainingFields, remainingFieldNames };
     }, bytes.toString("base64"));
 
     if (!verified.text.includes("AUTO-FILL-VERIFIED")) {
-      throw new Error("The saved PDF does not contain the imported text field value.");
+      throw new Error("The saved PDF does not contain the imported text field value: " + JSON.stringify(verified));
+    }
+    if (verified.textFieldPages.length === 0) {
+      throw new Error("The flattened text field value was not found on any PDF page: " + JSON.stringify(verified));
     }
     if (verified.remainingFields !== 0) {
       throw new Error("Form fields were not flattened into the saved PDF: " + JSON.stringify(verified));
@@ -109,6 +132,8 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-form
       json_fields_matched: 2,
       text_field_persisted: true,
       checkbox_imported: true,
+      imported_control_values_verified: true,
+      text_field_pages: verified.textFieldPages,
       fields_flattened: verified.remainingFields === 0,
       saved_pdf_valid: true,
       page_count: verified.pageCount,

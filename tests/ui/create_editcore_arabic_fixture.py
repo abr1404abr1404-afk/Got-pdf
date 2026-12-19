@@ -16,9 +16,10 @@ if not FONT.is_file():
 PARAGRAPHS = [
     "مرحبا بالعالم",
     "السَّلَامُ عَلَيْكُمْ",
-    "رقم الطلب 12345 - Order A-17",
+    "Order A-17 — رقم الطلب 12345 المرجع العربي",
     "الأرقام العربية ١٢٣٤٥ واللاتينية 67890",
     "علامات الترقيم: (اختبار)، [نص]؛ نهاية.",
+    "Customer Invoice A-17 — رقم الطلب 12345",
 ]
 
 document = fitz.open()
@@ -29,9 +30,11 @@ css = (
 )
 for index, paragraph in enumerate(PARAGRAPHS):
     top = 55 + index * 125
+    direction = "auto" if index == len(PARAGRAPHS) - 1 else "rtl"
+    alignment = "start" if direction == "auto" else "right"
     html = (
-        '<div dir="rtl" style="font-family: AlfalqiNotoNaskh; '
-        'font-size: 22pt; text-align: right;">'
+        f'<div dir="{direction}" style="font-family: AlfalqiNotoNaskh; '
+        f'font-size: 22pt; text-align: {alignment};">'
         + paragraph
         + "</div>"
     )
@@ -61,6 +64,8 @@ required = [
     "السلام عليكم",
     "رقم الطلب",
     "OrderA-17",
+    "CustomerInvoiceA-17",
+    "المرجع العربي",
     "الأرقام العربية",
     "واللاتينية67890",
     "علامات الترقيم",

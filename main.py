@@ -58,6 +58,7 @@ from optional_ocr_workers import run_optional_ocr_worker
 from ocr_region_fusion import fuse_ocr_regions
 from pdf_engine_planner import build_operation_plan
 from pymupdf_adapter import inspect_pdf_to_snapshot
+from ocr_document_adapter import ocr_pages_to_snapshot
 from document_reconciliation import reconcile_document_snapshots
 from pdf_paragraph_model import build_text_paragraphs, paragraph_native_editability_evidence
 from document_snapshot_codec import snapshot_from_browser_dict, MAX_BROWSER_SNAPSHOT_BYTES
@@ -3972,8 +3973,165 @@ async def ocr_image(request: Request, file: UploadFile = File(...), language: st
     return result
 
 
+async def _ocr_embedded_image_regions(
+    page,
+    native_result: dict,
+    *,
+    scale: float,
+    language: str,
+    total_image_bytes: int,
+    total_image_pixels: int,
+) -> tuple[dict, int, int]:
+    """OCR bounded embedded illustrations on a page that already has native text."""
+    extraction = extract_pdf_image_regions(page, scale=1.0, total_bytes=total_image_bytes)
+    total_image_bytes = int(extraction.get("total_bytes", total_image_bytes) or total_image_bytes)
+    page_width = int(native_result.get("image_width") or 0)
+    page_height = int(native_result.get("image_height") or 0)
+    existing_lines = [dict(line) for line in (native_result.get("lines") or [])]
+    if int(getattr(page, "rotation", 0) or 0) % 360:
+        # Native text boxes are in unrotated page coordinates; normalize them
+        # to the same rotated render space used for the embedded-image regions.
+        for line in existing_lines:
+            box = line.get("bbox") or []
+            if len(box) != 4:
+                continue
+            try:
+                rect = pymupdf.Rect(*(float(value) / scale for value in box)) * page.rotation_matrix
+                line["bbox"] = [
+                    round(rect.x0 * scale, 2), round(rect.y0 * scale, 2),
+                    round(rect.x1 * scale, 2), round(rect.y1 * scale, 2),
+                ]
+            except (TypeError, ValueError, RuntimeError):
+                line["bbox"] = []
+    added_lines = []
+    deduplicated = 0
+    skipped = int(extraction.get("skipped_count", 0) or 0)
+    processed = 0
+
+    def normalized_text(value: Any) -> str:
+        value = unicodedata.normalize("NFKC", str(value or "")).casefold()
+        return "".join(
+            char for char in value
+            if not char.isspace()
+            and char != "\u0640"
+            and unicodedata.category(char) != "Mn"
+        )
+
+    def duplicates(candidate: dict) -> bool:
+        box = candidate.get("bbox") or []
+        if len(box) != 4:
+            return False
+        try:
+            x0, y0, x1, y1 = (float(value) for value in box)
+        except (TypeError, ValueError):
+            return False
+        area = max(0.0, x1 - x0) * max(0.0, y1 - y0)
+        if area <= 0:
+            return False
+        candidate_text = normalized_text(candidate.get("text"))
+        if len(candidate_text) < 2:
+            return False
+        for previous in existing_lines + added_lines:
+            previous_box = previous.get("bbox") or []
+            if len(previous_box) != 4:
+                continue
+            try:
+                px0, py0, px1, py1 = (float(value) for value in previous_box)
+            except (TypeError, ValueError):
+                continue
+            overlap = max(0.0, min(x1, px1) - max(x0, px0)) * max(
+                0.0, min(y1, py1) - max(y0, py0)
+            )
+            previous_area = max(0.0, px1 - px0) * max(0.0, py1 - py0)
+            if overlap / max(1.0, min(area, previous_area)) < 0.35:
+                continue
+            previous_text = normalized_text(previous.get("text"))
+            if previous_text and difflib.SequenceMatcher(
+                None, candidate_text, previous_text
+            ).ratio() >= 0.58:
+                return True
+        return False
+
+    for region in extraction.get("images", []):
+        image_data = region.get("data")
+        box = region.get("bbox")
+        if not isinstance(image_data, bytes) or not isinstance(box, (list, tuple)) or len(box) != 4:
+            skipped += 1
+            continue
+        try:
+            with Image.open(io.BytesIO(image_data)) as source_image:
+                width, height = source_image.size
+                pixels = validate_pixel_dimensions(width, height, MAX_IMAGE_PIXELS)
+                if total_image_pixels + pixels > MAX_DOCUMENT_RENDERED_PIXELS:
+                    skipped += 1
+                    continue
+                source_image.load()
+                rgb = np.asarray(source_image.convert("RGB"))
+            image = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+            placed = pymupdf.Rect(*(float(value) for value in box)) * page.rotation_matrix
+            px0 = max(0.0, min(float(page_width), placed.x0 * scale))
+            py0 = max(0.0, min(float(page_height), placed.y0 * scale))
+            px1 = max(0.0, min(float(page_width), placed.x1 * scale))
+            py1 = max(0.0, min(float(page_height), placed.y1 * scale))
+            if px1 <= px0 or py1 <= py0:
+                skipped += 1
+                continue
+            total_image_pixels += pixels
+            processed += 1
+            region_result = await _run_ocr(_hybrid, image, language)
+            source_width = max(1.0, float(region_result.get("image_width") or width))
+            source_height = max(1.0, float(region_result.get("image_height") or height))
+            for line in (region_result.get("lines") or [])[:2000]:
+                text = str(line.get("text") or "").strip()
+                local_box = line.get("bbox")
+                if not text or not isinstance(local_box, (list, tuple)) or len(local_box) != 4:
+                    continue
+                try:
+                    lx0, ly0, lx1, ly1 = (float(value) for value in local_box)
+                except (TypeError, ValueError):
+                    continue
+                mapped = {
+                    "text": text,
+                    "bbox": [
+                        round(px0 + max(0.0, min(source_width, lx0)) * (px1 - px0) / source_width, 2),
+                        round(py0 + max(0.0, min(source_height, ly0)) * (py1 - py0) / source_height, 2),
+                        round(px0 + max(0.0, min(source_width, lx1)) * (px1 - px0) / source_width, 2),
+                        round(py0 + max(0.0, min(source_height, ly1)) * (py1 - py0) / source_height, 2),
+                    ],
+                    "confidence": line.get("confidence"),
+                    "engine": line.get("engine") or region_result.get("engine") or "ocr",
+                    "source": "embedded-image-region",
+                    "region_bbox": [round(px0, 2), round(py0, 2), round(px1, 2), round(py1, 2)],
+                }
+                if mapped["bbox"][2] <= mapped["bbox"][0] or mapped["bbox"][3] <= mapped["bbox"][1]:
+                    continue
+                if duplicates(mapped):
+                    deduplicated += 1
+                else:
+                    added_lines.append(mapped)
+        except (ValueError, OSError, RuntimeError, cv2.error):
+            skipped += 1
+        except Exception:
+            # A region failure must never discard the native page text or source PDF.
+            skipped += 1
+
+    native_result["lines"] = existing_lines + added_lines
+    metadata = {
+        "enabled": True,
+        "regions_detected": int(extraction.get("detected_count", 0) or 0),
+        "regions_processed": processed,
+        "regions_skipped": skipped,
+        "lines_added": len(added_lines),
+        "lines_deduplicated": deduplicated,
+        "coordinate_space": "rotated-rendered-page-pixels",
+        "requires_review": True,
+    }
+    return metadata, total_image_bytes, total_image_pixels
+
+
+
 @app.post("/api/ocr/pdf")
-async def ocr_pdf(request: Request, file: UploadFile = File(...), language: str = Form("ara+eng"), dpi: int = Form(OCR_DPI, ge=72, le=288)):
+async def ocr_pdf(request: Request, file: UploadFile = File(...), language: str = Form("ara+eng"), dpi: int = Form(OCR_DPI, ge=72, le=288), include_document_snapshot: bool = Form(False), include_image_region_ocr: bool = Form(False)):
     _guard_expensive_request(request, "ocr", client_limit=6, global_limit=24)
     data = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
     _check_size(data)
@@ -3991,7 +4149,10 @@ async def ocr_pdf(request: Request, file: UploadFile = File(...), language: str 
             raise HTTPException(413, f"عدد الصفحات يتجاوز الحد ({MAX_PDF_PAGES})")
         scale = dpi / 72.0
         pages = []
+        snapshot_pages = []
         total_rendered_pixels = 0
+        total_image_bytes = 0
+        total_image_pixels = 0
         for index in range(doc.page_count):
             page = doc.load_page(index)
             expected_width = max(1, math.ceil(page.rect.width * scale))
@@ -4008,6 +4169,8 @@ async def ocr_pdf(request: Request, file: UploadFile = File(...), language: str 
             # Prefer the original text layer: it is faster and more accurate than
             # raster OCR for digitally-created PDFs and retains exact selectable text.
             result = _native_pdf_page_result(page, scale)
+            used_native_text = result is not None
+            image_region_report = None
             if result is None:
                 # PyMuPDF document operations stay on this request thread.
                 pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
@@ -4019,9 +4182,38 @@ async def ocr_pdf(request: Request, file: UploadFile = File(...), language: str 
                 result = await _run_ocr(_hybrid, image, language)
                 result["tables"] = await _run_ocr(_detect_tables, image, result["lines"])
                 result = attach_table_regions(result, result["tables"])
-            pages.append({"page": index + 1, "width_points": page.rect.width, "height_points": page.rect.height,
-                          "ocr": result})
-        return {"pages": pages, "page_count": len(pages)}
+            if include_image_region_ocr and used_native_text:
+                image_region_report, total_image_bytes, total_image_pixels = await _ocr_embedded_image_regions(
+                    page,
+                    result,
+                    scale=scale,
+                    language=language,
+                    total_image_bytes=total_image_bytes,
+                    total_image_pixels=total_image_pixels,
+                )
+            page_payload = {"page": index + 1, "width_points": page.rect.width, "height_points": page.rect.height,
+                            "ocr": result}
+            if image_region_report is not None:
+                page_payload["image_region_ocr"] = image_region_report
+            pages.append(page_payload)
+            if include_document_snapshot:
+                snapshot_pages.append({
+                    "page": index + 1,
+                    "width_points": page.rect.width,
+                    "height_points": page.rect.height,
+                    "crop_width_points": page.cropbox.width,
+                    "crop_height_points": page.cropbox.height,
+                    "rotation": int(page.rotation) % 360,
+                    "ocr": result,
+                })
+        response = {"pages": pages, "page_count": len(pages)}
+        if include_document_snapshot:
+            snapshot = ocr_pages_to_snapshot(
+                snapshot_pages,
+                source_sha256=hashlib.sha256(data).hexdigest(),
+            )
+            response["document_snapshot"] = snapshot.to_dict()
+        return response
     finally:
         doc.close()
 

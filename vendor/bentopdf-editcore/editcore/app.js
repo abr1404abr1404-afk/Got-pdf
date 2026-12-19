@@ -3787,7 +3787,7 @@ function openEditor(spec, caret) {
     const para = spec.para;
     // Preserve the paragraph's explicit writing direction in the live editor.
     // "auto" remains available for documents whose direction comes from content.
-    ed.dir = paragraphDirection(para.format);
+    ed.dir = paragraphDirection(para.format, para);
     state.selection = { kind: 'para', para };
     const pl = paraPlacement(para);
     singleLine =
@@ -5514,9 +5514,14 @@ function applyLockedGeom(es, pv) {
   es.editable.scrollLeft = 0;
 }
 
-function paragraphDirection(format) {
+function paragraphDirection(format, para) {
   const direction = Number(format?.dir);
-  return direction === 2 ? 'rtl' : direction === 1 ? 'ltr' : 'auto';
+  if (direction === 2) return 'rtl';
+  if (direction === 1) return 'ltr';
+  // PDFs often omit an explicit paragraph direction. Infer it from the
+  // paragraph's strong characters so mixed Arabic/Latin text keeps its RTL
+  // base direction instead of letting a leading Latin run force LTR.
+  return para && paraIsRtl(para) ? 'rtl' : 'auto';
 }
 
 function beginEdit(para, caret) {
@@ -6524,7 +6529,7 @@ function changeFormat(mutate) {
     if (state.editing) {
       state.editing.para = updated;
       const ed2 = state.editing.editable;
-      ed2.dir = paragraphDirection(updated.format);
+      ed2.dir = paragraphDirection(updated.format, updated);
       ed2.style.textAlign =
         ['left', 'center', 'right', 'justify'][updated.format.align] || 'left';
       if (!state.editing.locked)

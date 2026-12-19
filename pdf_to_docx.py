@@ -64,7 +64,19 @@ def _meaningful_pdf_image_bbox(page, bbox) -> bool:
     """Return whether an image occurrence is a visible illustration, not a page scan."""
     try:
         x0, y0, x1, y1 = (float(value) for value in bbox)
+        # Text-dictionary image boxes use unrotated page coordinates, while
+        # page.rect reflects the displayed rotation. Compare them in the same
+        # coordinate space so images near the long edge are not discarded.
         page_rect = page.rect
+        # Text-dictionary image boxes are unrotated. Apply derotation only for
+        # an explicitly reported quarter-turn rotation; test doubles and older
+        # adapters may expose placeholder attributes rather than real matrices.
+        rotation = getattr(page, "rotation", 0)
+        if isinstance(rotation, int) and rotation % 360:
+            try:
+                page_rect = page_rect * page.derotation_matrix
+            except (AttributeError, TypeError, ValueError):
+                pass
         if x1 <= x0 or y1 <= y0:
             return False
         visible_x0 = max(float(page_rect.x0), x0)
@@ -177,15 +189,26 @@ def extract_pdf_image_regions(page, scale: float = 1.0, total_bytes: int = 0) ->
             result["skipped_count"] += 1
             continue
         mask_data = block.get("mask")
+        if mask_data and (
+            not isinstance(mask_data, bytes) or len(mask_data) > max_image_bytes
+        ):
+            result["skipped_count"] += 1
+            continue
         extension = str(block.get("ext") or "").lower()
         supported_extensions = {"bmp", "gif", "jpeg", "jpg", "png", "tif", "tiff"}
         try:
             from PIL import Image
 
             with Image.open(io.BytesIO(image_data)) as source_image:
-                source_image.load()
-                if source_image.width * source_image.height > max_image_pixels:
+                # Validate decoded dimensions before load() to avoid allocating
+                # memory for oversized/decompression-bomb image payloads.
+                if (
+                    source_image.width < 1
+                    or source_image.height < 1
+                    or source_image.width * source_image.height > max_image_pixels
+                ):
                     raise ValueError("image pixel limit exceeded")
+                source_image.load()
                 needs_conversion = bool(mask_data) or extension not in supported_extensions
                 if needs_conversion:
                     output_image = source_image.copy()

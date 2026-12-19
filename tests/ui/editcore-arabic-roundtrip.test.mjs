@@ -14,7 +14,9 @@ const preservedArabicCases = [
   "السلام",
   "عليكم",
   "رقم الطلب 12345",
+  "المرجع العربي",
   "Order A-17",
+  "Customer Invoice A-17",
   "الأرقام العربية",
   "اللاتينية 67890",
   "علامات الترقيم",
@@ -181,10 +183,45 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     const editableBoxes = page.locator("#overlay .para-box:not(.block-box)");
     const editableParagraphs = await editableBoxes.count();
     assert.ok(
-      editableParagraphs >= 5,
-      "PDFium must expose all five Arabic/RTL source paragraphs as editable. Diagnostics: " +
+      editableParagraphs >= 6,
+      "PDFium must expose all six Arabic/RTL source paragraphs as editable. Diagnostics: " +
         JSON.stringify(diagnostics)
     );
+
+    // PDFium may split one source paragraph into multiple editable boxes
+    // (for example, when Arabic combining marks become separate text runs).
+    // Locate mixed-script paragraphs by extracted content, never by source index.
+    const paragraphTexts = diagnostics.paragraphs.map(paragraph => paragraph.text || "");
+    const arabicDominantIndex = paragraphTexts.findIndex(text =>
+      text.includes("Order A-17") && /[\u0600-\u06FF]/u.test(text)
+    );
+    const latinDominantIndex = paragraphTexts.findIndex(text =>
+      text.includes("Customer Invoice A-17") && /[\u0600-\u06FF]/u.test(text)
+    );
+    assert.ok(arabicDominantIndex >= 0,
+      "PDFium diagnostics must expose the Arabic-dominant mixed-script paragraph: " +
+      JSON.stringify(diagnostics.paragraphs));
+    assert.ok(latinDominantIndex >= 0,
+      "PDFium diagnostics must expose the Latin-dominant mixed-script paragraph: " +
+      JSON.stringify(diagnostics.paragraphs));
+
+    // Arabic-dominant text with a Latin run must resolve to RTL.
+    await editableBoxes.nth(arabicDominantIndex).click({ force: true });
+    const mixedScriptEditor = page.locator("#overlay .editor [contenteditable=true]");
+    await mixedScriptEditor.waitFor({ state: "visible", timeout: 15000 });
+    assert.equal(await mixedScriptEditor.evaluate(element => getComputedStyle(element).direction), "rtl",
+      "An Arabic-dominant paragraph with a Latin run must infer RTL automatically: " +
+      paragraphTexts[arabicDominantIndex]);
+    await mixedScriptEditor.press("Escape");
+
+    // Latin-dominant text with an Arabic suffix must resolve to LTR.
+    await editableBoxes.nth(latinDominantIndex).click({ force: true });
+    const latinDominantEditor = page.locator("#overlay .editor [contenteditable=true]");
+    await latinDominantEditor.waitFor({ state: "visible", timeout: 15000 });
+    assert.equal(await latinDominantEditor.evaluate(element => getComputedStyle(element).direction), "ltr",
+      "A Latin-dominant paragraph with Arabic text must infer LTR automatically: " +
+      paragraphTexts[latinDominantIndex]);
+    await latinDominantEditor.press("Escape");
 
     await editableBoxes.first().click({ force: true });
     const editor = page.locator("#overlay .editor [contenteditable=true]");
@@ -339,7 +376,7 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     });
     await page.waitForFunction(() =>
       document.querySelector("#docName").textContent === "arabic-edited.pdf" &&
-      document.querySelectorAll("#overlay .para-box:not(.block-box)").length >= 5,
+      document.querySelectorAll("#overlay .para-box:not(.block-box)").length >= 6,
       null, { timeout: 60000 });
 
     const reopenedBoxes = page.locator("#overlay .para-box:not(.block-box)");
@@ -352,6 +389,24 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
       const reopenedText = (await reopenedEditor.textContent()) || "";
       assert.ok(reopenedText.trim().length > 0,
         "Every Arabic/RTL paragraph must remain editable after reopening (paragraph " + i + ")");
+      const reopenedDirection = await reopenedEditor.evaluate(element =>
+        getComputedStyle(element).direction
+      );
+      // The final fixture paragraph is intentionally dir=auto and begins
+      // with an English phrase, so its correct base direction is LTR even
+      // though Arabic text follows. Arabic-first/explicit-RTL paragraphs
+      // must remain RTL after reopening.
+      if (reopenedText.includes("Customer Invoice A-17")) {
+        assert.equal(reopenedDirection, "ltr",
+          "English-first mixed text must retain its LTR base direction (paragraph " + i + "): " +
+            JSON.stringify({ text: reopenedText, dir: await reopenedEditor.getAttribute("dir"),
+              computedDirection: reopenedDirection }));
+      } else if (/[\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC]/u.test(reopenedText)) {
+        assert.equal(reopenedDirection, "rtl",
+          "Reopened Arabic text must resolve to RTL direction (paragraph " + i + "): " +
+            JSON.stringify({ text: reopenedText, dir: await reopenedEditor.getAttribute("dir"),
+              computedDirection: reopenedDirection }));
+      }
       if (i === 0) {
         assert.ok(reopenedText.normalize("NFKC").includes("تم تعديل النص العربي بنجاح"),
           "Reopened PDFium model must contain the edited Arabic text: " + reopenedText);

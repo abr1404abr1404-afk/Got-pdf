@@ -145,7 +145,41 @@ const failures = [];
       throw new Error("Arabic OCR replacement is not explicitly RTL-shaped: "+JSON.stringify(shaping));
     let editable=await overlayText.evaluate(el=>el.contentEditable==="true");
     if(!editable){
+      // Reproduce a stale, non-collapsed selection before the toolbar action.
+      // Opening the editor from its button must place the caret at the end,
+      // rather than inheriting that old selection.
+      const seededSelection=await overlayText.evaluate(el=>{
+        const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+        const first=walker.nextNode();
+        if(!first||!first.textContent.length)throw new Error("OCR overlay has no text node for selection regression");
+        const range=document.createRange();
+        range.setStart(first,0);
+        range.setEnd(first,Math.min(2,first.textContent.length));
+        const selection=window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return {selected:selection.toString(),collapsed:selection.isCollapsed};
+      });
+      if(seededSelection.collapsed||!seededSelection.selected)
+        throw new Error("Could not establish the stale-selection regression precondition");
       await imageOverlay.locator('.tb button[aria-label="تعديل النص"]').evaluate(button=>button.click());
+      const caretAfterOpen=await overlayText.evaluate(el=>{
+        const selection=window.getSelection();
+        if(!selection||!selection.rangeCount)return {collapsed:false,inside:false,offset:-1,length:el.textContent.length};
+        const range=selection.getRangeAt(0);
+        const inside=!!selection.anchorNode&&el.contains(selection.anchorNode);
+        let offset=-1;
+        if(inside){
+          const prefix=document.createRange();
+          prefix.selectNodeContents(el);
+          prefix.setEnd(selection.anchorNode,selection.anchorOffset);
+          offset=prefix.toString().length;
+        }
+        return {collapsed:selection.isCollapsed,inside,offset,length:el.textContent.length};
+      });
+      if(!caretAfterOpen.collapsed||!caretAfterOpen.inside||caretAfterOpen.offset!==caretAfterOpen.length)
+        throw new Error("Opening OCR edit mode inherited a stale selection instead of placing the caret at the end: "+
+          JSON.stringify({seededSelection,caretAfterOpen}));
       editable=await overlayText.evaluate(el=>el.contentEditable==="true");
     }
     if(!editable)throw new Error("Arabic OCR overlay did not enter edit mode through its edit control");
