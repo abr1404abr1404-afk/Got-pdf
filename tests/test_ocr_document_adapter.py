@@ -72,6 +72,15 @@ class OcrDocumentAdapterTests(unittest.TestCase):
                 ocr_pages_to_snapshot(page_stream(), source_sha256=SOURCE)
         self.assertEqual(consumed, [0, 1, 2])
 
+    def test_line_budget_counts_all_lines_across_pages_including_invalid_lines(self):
+        entries = [
+            page_entry(page=1, lines=[None, None]),
+            page_entry(page=2, lines=[None]),
+        ]
+        with patch.object(ocr_document_adapter, "MAX_LINES", 2):
+            with self.assertRaisesRegex(ValueError, "2-line document limit"):
+                ocr_pages_to_snapshot(entries, source_sha256=SOURCE)
+
     def test_page_iterator_accepts_exact_document_page_limit(self):
         with patch.object(ocr_document_adapter, "MAX_PAGES", 2):
             snapshot = ocr_pages_to_snapshot(
