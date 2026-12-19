@@ -27,6 +27,7 @@ MAX_LINES = 50_000
 MAX_WORDS_PER_LINE = 1_000
 MAX_WORDS_PER_DOCUMENT = 250_000
 MAX_TEXT_CHARS = 10_000
+MAX_TEXT_CHARS_PER_DOCUMENT = 5_000_000
 SUPPORTED_ENGINES = {
     "tesseract", "paddleocr", "easyocr", "surya", "paddleocr_vl", "alfalqi", "pymupdf"
 }
@@ -186,6 +187,8 @@ def ocr_pages_to_snapshot(
     skipped_lines = 0
     skipped_words = 0
     imported_words = 0
+    imported_text_chars = 0
+    skipped_text_chars = 0
 
     for expected_index, entry in enumerate(page_rows):
         if not isinstance(entry, dict):
@@ -250,6 +253,11 @@ def ocr_pages_to_snapshot(
             if not text or len(text) > MAX_TEXT_CHARS:
                 skipped_lines += 1
                 continue
+            if imported_text_chars + len(text) > MAX_TEXT_CHARS_PER_DOCUMENT:
+                skipped_lines += 1
+                skipped_text_chars += len(text)
+                continue
+            imported_text_chars += len(text)
             bounds = _to_page_rect(
                 line.get("bbox"),
                 image_width=image_width,
@@ -290,9 +298,15 @@ def ocr_pages_to_snapshot(
                     )
                     if not word_text or word_bounds is None:
                         continue
+                    word_text = word_text[:MAX_TEXT_CHARS]
+                    if imported_text_chars + len(word_text) > MAX_TEXT_CHARS_PER_DOCUMENT:
+                        skipped_words += 1
+                        skipped_text_chars += len(word_text)
+                        continue
+                    imported_text_chars += len(word_text)
                     word_metadata.append({
                         "index": word_index,
-                        "text": word_text[:MAX_TEXT_CHARS],
+                        "text": word_text,
                         "bounds": word_bounds.to_dict(),
                         "confidence": _confidence(word.get("confidence")),
                     })
@@ -352,6 +366,8 @@ def ocr_pages_to_snapshot(
             "skipped_lines": skipped_lines,
             "imported_words": imported_words,
             "skipped_words": skipped_words,
+            "imported_text_chars": imported_text_chars,
+            "skipped_text_chars": skipped_text_chars,
         },
     )
 
