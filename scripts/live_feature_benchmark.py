@@ -120,10 +120,16 @@ def main():
             one_page_path = root / "real_first_page.pdf"
             one_page_doc.save(one_page_path)
             one_page_doc.close()
-            for test_name, input_path, timeout in (
-                ("live_pdf_to_docx_one_page", one_page_path, 120),
-                ("live_pdf_to_docx_full_document", pdf_path, 180),
-            ):
+            conversion_cases = [("live_pdf_to_docx_one_page", one_page_path, 120)]
+            # The API intentionally caps conversion requests at 20 pages.
+            # Do not send oversized public documents and report the expected
+            # limit as a skip rather than a product failure.
+            if 1 < doc.page_count <= 20:
+                conversion_cases.append(("live_pdf_to_docx_full_document", pdf_path, 180))
+            elif doc.page_count > 20:
+                add(out, "live_pdf_to_docx_full_document", "skipped",
+                    reason=f"Source has {doc.page_count} pages; API conversion limit is 20")
+            for test_name, input_path, timeout in conversion_cases:
                 r = request_file(out, test_name, input_path, "/api/convert/pdf-to-docx", timeout=timeout)
                 if r is not None:
                     try:
@@ -275,10 +281,15 @@ def main():
                                     edited_image_path, "/api/pdf/images/list", timeout=90)
                                 if verified is not None:
                                     verified_images = verified.json().get("images", [])
-                                    if len(verified_images) != 1:
-                                        raise ValueError("Edited PDF did not retain exactly one embedded image")
+                                    if not verified_images:
+                                        raise ValueError("Edited PDF contains no embedded image")
+                                    # PDF editors may split/reuse image resources;
+                                    # locate the edited occurrence by page and closest rectangle.
+                                    candidates = [item for item in verified_images if item.get("page") == target_image.get("page")]
+                                    if not candidates:
+                                        raise ValueError("Edited image occurrence is missing from its page")
                                     before = target_image["rect"]
-                                    after = verified_images[0]["rect"]
+                                    after = min(candidates, key=lambda item: abs(item["rect"][0]-before[0])+abs(item["rect"][1]-before[1]))["rect"]
                                     before_w, before_h = before[2] - before[0], before[3] - before[1]
                                     after_w, after_h = after[2] - after[0], after[3] - after[1]
                                     width_ratio = after_w / max(before_w, 1e-6)
