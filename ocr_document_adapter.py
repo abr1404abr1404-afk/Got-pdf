@@ -7,6 +7,7 @@ and never grants edit permission to recognized text.
 from __future__ import annotations
 
 from hashlib import sha256
+from itertools import islice
 import json
 import math
 import re
@@ -177,7 +178,9 @@ def ocr_pages_to_snapshot(
     if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
         raise ValueError("revision must be a non-negative integer.")
 
-    page_rows = list(pages)
+    # Bound iterator consumption before materializing input; a lazy or unbounded
+    # page source must not bypass the document page limit during list conversion.
+    page_rows = list(islice(iter(pages), MAX_PAGES + 1))
     if not page_rows or len(page_rows) > MAX_PAGES:
         raise ValueError(f"pages must contain between 1 and {MAX_PAGES} entries.")
 
