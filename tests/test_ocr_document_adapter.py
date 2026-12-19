@@ -154,9 +154,9 @@ class OcrDocumentAdapterTests(unittest.TestCase):
                 {"text": "ثانية", "bbox": [21, 10, 40, 30]},
             ],
         }])
-        with patch.object(ocr_document_adapter, "MAX_TEXT_CHARS_PER_DOCUMENT", 5):
+        with patch.object(ocr_document_adapter, "MAX_TEXT_CHARS_PER_DOCUMENT", 6):
             snapshot = ocr_pages_to_snapshot([entry], source_sha256=SOURCE)
-        self.assertEqual(snapshot.metadata["imported_text_chars"], 5)
+        self.assertEqual(snapshot.metadata["imported_text_chars"], 6)
         self.assertEqual(snapshot.metadata["skipped_text_chars"], len("ثانية"))
         self.assertEqual(snapshot.metadata["imported_words"], 1)
         self.assertEqual(snapshot.metadata["skipped_words"], 1)
