@@ -162,6 +162,22 @@ class OcrDocumentAdapterTests(unittest.TestCase):
         self.assertEqual(snapshot.metadata["skipped_words"], 1)
         self.assertEqual(len(snapshot.objects[0].metadata["words"]), 1)
 
+    def test_invalid_word_evidence_is_counted_as_skipped(self):
+        entry = page_entry(lines=[{
+            "text": "line",
+            "bbox": [10, 10, 40, 30],
+            "words": [
+                {"text": "valid", "bbox": [10, 10, 20, 30]},
+                {"text": "bad geometry", "bbox": [5000, 5000, 5100, 5100]},
+                {"text": "   ", "bbox": [21, 10, 30, 30]},
+                None,
+            ],
+        }])
+        snapshot = ocr_pages_to_snapshot([entry], source_sha256=SOURCE)
+        self.assertEqual(snapshot.metadata["imported_words"], 1)
+        self.assertEqual(snapshot.metadata["skipped_words"], 3)
+        self.assertEqual([word["text"] for word in snapshot.objects[0].metadata["words"]], ["valid"])
+
     def test_invalid_line_geometry_does_not_consume_text_budget(self):
         entry = page_entry(lines=[
             {"text": "invalid geometry", "bbox": [5000, 5000, 5100, 5100]},
