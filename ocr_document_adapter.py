@@ -188,6 +188,7 @@ def ocr_pages_to_snapshot(
     document_pages: list[DocumentPage] = []
     objects: list[DocumentObject] = []
     skipped_lines = 0
+    processed_lines = 0
     skipped_words = 0
     imported_words = 0
     imported_text_chars = 0
@@ -219,8 +220,9 @@ def ocr_pages_to_snapshot(
         lines = ocr.get("lines", [])
         if not isinstance(lines, list):
             raise ValueError("OCR lines must be a list.")
-        if len(lines) > MAX_LINES or len(objects) + len(lines) > MAX_LINES:
+        if len(lines) > MAX_LINES or processed_lines + len(lines) > MAX_LINES:
             raise ValueError(f"OCR output exceeds the {MAX_LINES}-line document limit.")
+        processed_lines += len(lines)
 
         page_index = expected_index
         page_id = _page_uuid(document_id, page_index)
