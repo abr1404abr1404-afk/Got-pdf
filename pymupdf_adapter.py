@@ -10,6 +10,9 @@ import json
 from uuid import NAMESPACE_URL, uuid5
 from typing import Any
 
+MAX_OBJECTS = 250_000
+MAX_TEXT_CHARS = 5_000_000
+
 import pymupdf
 
 from document_model import (
@@ -23,7 +26,11 @@ def _digest(value: Any) -> str:
     return sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def inspect_pdf_to_snapshot(pdf_bytes: bytes, *, max_pages: int = 500) -> DocumentSnapshot:
+def inspect_pdf_to_snapshot(
+    pdf_bytes: bytes, *, max_pages: int = 500,
+    max_objects: int = MAX_OBJECTS,
+    max_text_chars: int = MAX_TEXT_CHARS,
+) -> DocumentSnapshot:
     """Inspect PDF pages and native text spans without changing input bytes.
 
     Page geometry uses unrotated CropBox coordinates with a top-left origin.
@@ -37,6 +44,11 @@ def inspect_pdf_to_snapshot(pdf_bytes: bytes, *, max_pages: int = 500) -> Docume
         raise ValueError("The uploaded file does not have a PDF header.")
     if not isinstance(max_pages, int) or max_pages < 1 or max_pages > 2000:
         raise ValueError("max_pages must be an integer between 1 and 2000.")
+
+    if not isinstance(max_objects, int) or isinstance(max_objects, bool) or not 1 <= max_objects <= MAX_OBJECTS:
+        raise ValueError(f"max_objects must be an integer between 1 and {MAX_OBJECTS}.")
+    if not isinstance(max_text_chars, int) or isinstance(max_text_chars, bool) or not 1 <= max_text_chars <= MAX_TEXT_CHARS:
+        raise ValueError(f"max_text_chars must be an integer between 1 and {MAX_TEXT_CHARS}.")
 
     source_hash = sha256(raw).hexdigest()
     document_id = str(uuid5(NAMESPACE_URL, "alfaqi:pdf:sha256:" + source_hash))
@@ -54,7 +66,19 @@ def inspect_pdf_to_snapshot(pdf_bytes: bytes, *, max_pages: int = 500) -> Docume
             raise ValueError(f"The PDF has {document.page_count} pages; the inspection limit is {max_pages}.")
 
         pages: list[DocumentPage] = []
-        objects: list[DocumentObject] = []
+        class _BoundedObjects(list):
+            text_chars = 0
+
+            def append(self, item: DocumentObject) -> None:
+                if len(self) >= max_objects:
+                    raise ValueError(f"PDF object count exceeds the inspection limit of {max_objects}.")
+                text_length = len(item.text or "") if item.kind == "text" else 0
+                if self.text_chars + text_length > max_text_chars:
+                    raise ValueError(f"PDF text exceeds the inspection limit of {max_text_chars} characters.")
+                self.text_chars += text_length
+                super().append(item)
+
+        objects: _BoundedObjects = _BoundedObjects()
         for page_index in range(document.page_count):
             page = document.load_page(page_index)
             crop = page.cropbox
@@ -333,4 +357,4 @@ def inspect_pdf_to_snapshot(pdf_bytes: bytes, *, max_pages: int = 500) -> Docume
         document.close()
 
 
-__all__ = ["inspect_pdf_to_snapshot"]
+__all__ = ["inspect_pdf_to_snapshot", "MAX_OBJECTS", "MAX_TEXT_CHARS"]
