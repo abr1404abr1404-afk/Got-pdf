@@ -288,8 +288,12 @@ def ocr_pages_to_snapshot(
                 skipped_words += max(0, len(raw_words) - len(selected_words))
                 for word_index, word in enumerate(selected_words):
                     if not isinstance(word, dict):
+                        skipped_words += 1
                         continue
                     word_text = str(word.get("text") or "").strip()
+                    if not word_text:
+                        skipped_words += 1
+                        continue
                     word_bounds = _to_page_rect(
                         word.get("bbox"),
                         image_width=image_width,
@@ -300,7 +304,8 @@ def ocr_pages_to_snapshot(
                         page_height_points=page_height,
                         rotation=rotation,
                     )
-                    if not word_text or word_bounds is None:
+                    if word_bounds is None:
+                        skipped_words += 1
                         continue
                     if len(word_text) > MAX_TEXT_CHARS:
                         skipped_words += 1
