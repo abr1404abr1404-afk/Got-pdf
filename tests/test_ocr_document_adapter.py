@@ -59,6 +59,19 @@ def page_entry(
 
 
 class OcrDocumentAdapterTests(unittest.TestCase):
+    def test_page_iterator_consumption_is_bounded_by_document_page_limit(self):
+        consumed = []
+
+        def page_stream():
+            for index in range(10):
+                consumed.append(index)
+                yield page_entry(page=index + 1)
+
+        with patch.object(ocr_document_adapter, "MAX_PAGES", 2):
+            with self.assertRaisesRegex(ValueError, "between 1 and 2"):
+                ocr_pages_to_snapshot(page_stream(), source_sha256=SOURCE)
+        self.assertEqual(consumed, [0, 1, 2])
+
     def test_converts_pixel_geometry_and_confidence_to_read_only_pdf_objects(self):
         snapshot = ocr_pages_to_snapshot([page_entry()], source_sha256=SOURCE)
         self.assertEqual(snapshot.metadata["import_engine"], "ocr")
