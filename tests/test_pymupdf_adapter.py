@@ -202,6 +202,24 @@ class PyMuPDFAdapterTests(unittest.TestCase):
             self.assertLessEqual(item.bounds.x1, 150.0, item.kind)
             self.assertLessEqual(item.bounds.y1, 250.0, item.kind)
 
+
+    def test_enforces_total_object_budget(self):
+        with self.assertRaisesRegex(ValueError, "object count exceeds"):
+            inspect_pdf_to_snapshot(make_pdf(), max_objects=1)
+
+    def test_enforces_total_native_text_character_budget(self):
+        with self.assertRaisesRegex(ValueError, "PDF text exceeds"):
+            inspect_pdf_to_snapshot(make_pdf(), max_text_chars=5)
+
+    def test_accepts_exact_object_and_text_budgets(self):
+        source = make_pdf()
+        baseline = inspect_pdf_to_snapshot(source)
+        text_chars = sum(len(item.text or "") for item in baseline.objects if item.kind == "text")
+        snapshot = inspect_pdf_to_snapshot(
+            source, max_objects=len(baseline.objects), max_text_chars=text_chars
+        )
+        self.assertEqual(len(snapshot.objects), len(baseline.objects))
+
     def test_rejects_non_pdf_empty_and_invalid_page_limits(self):
         for payload in (b"", b"not a PDF"):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
