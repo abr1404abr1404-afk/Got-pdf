@@ -250,14 +250,17 @@ def ocr_pages_to_snapshot(
                 skipped_lines += 1
                 continue
             text = str(line.get("text") or "").strip()
-            if not text or len(text) > MAX_TEXT_CHARS:
+            if not text:
                 skipped_lines += 1
+                continue
+            if len(text) > MAX_TEXT_CHARS:
+                skipped_lines += 1
+                skipped_text_chars += len(text)
                 continue
             if imported_text_chars + len(text) > MAX_TEXT_CHARS_PER_DOCUMENT:
                 skipped_lines += 1
                 skipped_text_chars += len(text)
                 continue
-            imported_text_chars += len(text)
             bounds = _to_page_rect(
                 line.get("bbox"),
                 image_width=image_width,
@@ -271,6 +274,7 @@ def ocr_pages_to_snapshot(
             if bounds is None:
                 skipped_lines += 1
                 continue
+            imported_text_chars += len(text)
 
             line_engine = _engine_name(line.get("engine"), root_engine)
             raw_words = line.get("words", [])
@@ -298,7 +302,10 @@ def ocr_pages_to_snapshot(
                     )
                     if not word_text or word_bounds is None:
                         continue
-                    word_text = word_text[:MAX_TEXT_CHARS]
+                    if len(word_text) > MAX_TEXT_CHARS:
+                        skipped_words += 1
+                        skipped_text_chars += len(word_text)
+                        continue
                     if imported_text_chars + len(word_text) > MAX_TEXT_CHARS_PER_DOCUMENT:
                         skipped_words += 1
                         skipped_text_chars += len(word_text)
