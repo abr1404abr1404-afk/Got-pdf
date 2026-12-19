@@ -7,6 +7,7 @@ import httpx
 import pymupdf
 
 import main
+import ocr_document_adapter
 from ocr_document_adapter import ocr_pages_to_snapshot
 
 
@@ -128,6 +129,13 @@ class OcrDocumentAdapterTests(unittest.TestCase):
         snapshot = ocr_pages_to_snapshot([entry], source_sha256=SOURCE)
         self.assertEqual(len(snapshot.pages), 1)
         self.assertEqual(snapshot.objects, ())
+
+    def test_word_evidence_has_a_document_wide_budget_and_reports_truncation(self):
+        with patch.object(ocr_document_adapter, "MAX_WORDS_PER_DOCUMENT", 1):
+            snapshot = ocr_pages_to_snapshot([page_entry()], source_sha256=SOURCE)
+        self.assertEqual(snapshot.metadata["imported_words"], 1)
+        self.assertEqual(snapshot.metadata["skipped_words"], 1)
+        self.assertEqual(len(snapshot.objects[0].metadata["words"]), 1)
 
     def test_rejects_invalid_source_hash_page_order_and_dimensions(self):
         with self.assertRaisesRegex(ValueError, "source_sha256"):
