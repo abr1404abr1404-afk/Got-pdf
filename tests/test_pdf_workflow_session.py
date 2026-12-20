@@ -106,6 +106,25 @@ class PDFWorkflowSessionTests(unittest.TestCase):
             with self.assertRaises(IndexError):
                 session.undo(expected_revision=3)
 
+
+    def test_store_rejects_sessions_over_aggregate_byte_budget(self):
+        with patch("pdf_workflow_session.MAX_SESSION_STORE_BYTES", len(self.source)):
+            store = PDFWorkflowSessionStore(max_sessions=4, ttl_seconds=60)
+            first = store.create(self.source)
+            self.assertEqual(first.read(), self.source)
+            with self.assertRaisesRegex(OverflowError, "memory budget is full"):
+                store.create(self.source)
+            self.assertEqual(store.get(first.session_id).read(), self.source)
+
+    def test_store_prunes_expired_sessions_before_lookup_and_capacity_check(self):
+        store = PDFWorkflowSessionStore(max_sessions=1, ttl_seconds=10)
+        expired = store.create(self.source)
+        expired.updated_at -= 11
+        with self.assertRaisesRegex(KeyError, "expired"):
+            store.get(expired.session_id)
+        replacement = store.create(self.source)
+        self.assertEqual(store.get(replacement.session_id).read(), self.source)
+
     def test_source_fingerprint_is_immutable(self):
         original_hash = self.session.snapshot()["source_sha256"]
         self.session.commit(b"%PDF-1.7\nchanged", expected_revision=0, operation="native")
