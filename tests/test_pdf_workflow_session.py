@@ -1,7 +1,6 @@
 """Tests for shared byte-level PDF workflow revisions."""
 import unittest
 from unittest.mock import patch
-from unittest.mock import patch
 
 from pdf_workflow_session import (
     PDFWorkflowSessionStore,
@@ -119,8 +118,8 @@ class PDFWorkflowSessionTests(unittest.TestCase):
 
     def test_store_prunes_expired_sessions_before_lookup_and_capacity_check(self):
         store = PDFWorkflowSessionStore(max_sessions=1, ttl_seconds=10)
-        with patch("pdf_workflow_session.time.monotonic", return_value=100):
-            expired = store.create(self.source)
+        expired = store.create(self.source)
+        expired.updated_at = 100
         with patch("pdf_workflow_session.time.monotonic", return_value=111):
             with self.assertRaisesRegex(KeyError, "expired"):
                 store.get(expired.session_id)
