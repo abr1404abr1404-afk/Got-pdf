@@ -17,9 +17,7 @@ class LiveOcrBenchmarkObservabilityTests(unittest.TestCase):
             })
 
             def json(self):
-                return json_module.loads(self.text)
-
-        json_module = json
+                return json.loads(self.text)
         output = {"tests": []}
         with tempfile.TemporaryDirectory() as directory:
             image = Path(directory) / "scan.jpg"
