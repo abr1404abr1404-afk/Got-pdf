@@ -1,10 +1,19 @@
 import json
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import live_ocr_public_benchmark as benchmark
+# The live benchmark is an opt-in network script; its production dependency
+# (requests) is intentionally not part of the lightweight unit-test install.
+# Supply only the module surface needed by these isolated api_post tests.
+_requests_stub = types.ModuleType("requests")
+_requests_stub.post = None
+_requests_stub.get = None
+with patch.dict(sys.modules, {"requests": _requests_stub}):
+    from scripts import live_ocr_public_benchmark as benchmark
 
 
 class LiveOcrBenchmarkObservabilityTests(unittest.TestCase):
@@ -18,6 +27,7 @@ class LiveOcrBenchmarkObservabilityTests(unittest.TestCase):
 
             def json(self):
                 return json.loads(self.text)
+
         output = {"tests": []}
         with tempfile.TemporaryDirectory() as directory:
             image = Path(directory) / "scan.jpg"
