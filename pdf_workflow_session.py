@@ -234,42 +234,45 @@ class PDFWorkflowSessionStore:
         operation: str,
         report: dict | None = None,
     ) -> dict:
-        """Serialize commits and reject revisions that exceed the store-wide budget."""
+        """Serialize commits and preflight the store-wide memory budget."""
         with self._lock:
             if self._sessions.get(session.session_id) is not session:
                 raise KeyError("PDF workflow session was not found or has expired.")
             with session._lock:
-                previous = (
-                    session.current_bytes,
-                    session.revision,
-                    list(session.journal),
-                    list(session._history),
-                    session._cursor,
-                    session.updated_at,
-                )
-                state = session._commit_locked(
-                    output_bytes,
+                output = bytes(output_bytes)
+                if not output.startswith(b"%PDF-"):
+                    raise ValueError("An engine adapter returned invalid PDF bytes.")
+                session._check_revision(expected_revision)
+                if output != session.current_bytes:
+                    projected_history = list(session._history[:session._cursor + 1])
+                    projected_history.append(output)
+                    while (
+                        len(projected_history) > 1
+                        and (
+                            len(projected_history) > MAX_HISTORY_REVISIONS + 1
+                            or sum(len(item) for item in projected_history)
+                            > MAX_SESSION_HISTORY_BYTES
+                        )
+                    ):
+                        del projected_history[0]
+                    other_sessions_bytes = sum(
+                        sum(len(item) for item in current._history)
+                        for current in self._sessions.values()
+                        if current is not session
+                    )
+                    projected_store_bytes = other_sessions_bytes + sum(
+                        len(item) for item in projected_history
+                    )
+                    if projected_store_bytes > MAX_SESSION_STORE_BYTES:
+                        raise OverflowError(
+                            "PDF workflow session memory budget is full; the edit was not committed."
+                        )
+                return session._commit_locked(
+                    output,
                     expected_revision=expected_revision,
                     operation=operation,
                     report=report,
                 )
-                stored_bytes = sum(
-                    sum(len(item) for item in current._history)
-                    for current in self._sessions.values()
-                )
-                if stored_bytes > MAX_SESSION_STORE_BYTES:
-                    (
-                        session.current_bytes,
-                        session.revision,
-                        session.journal,
-                        session._history,
-                        session._cursor,
-                        session.updated_at,
-                    ) = previous
-                    raise OverflowError(
-                        "PDF workflow session memory budget is full; the edit was not committed."
-                    )
-                return state
 
     def get(self, session_id: str) -> PDFWorkflowSession:
         with self._lock:
