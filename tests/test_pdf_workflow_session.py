@@ -107,6 +107,24 @@ class PDFWorkflowSessionTests(unittest.TestCase):
                 session.undo(expected_revision=3)
 
 
+    def test_store_rejects_sessions_over_aggregate_byte_budget(self):
+        with patch("pdf_workflow_session.MAX_SESSION_STORE_BYTES", len(self.source)):
+            store = PDFWorkflowSessionStore(max_sessions=4, ttl_seconds=60)
+            first = store.create(self.source)
+            self.assertEqual(first.read(), self.source)
+            with self.assertRaisesRegex(OverflowError, "memory budget is full"):
+                store.create(self.source)
+            self.assertEqual(store.get(first.session_id).read(), self.source)
+
+    def test_store_prunes_expired_sessions_before_lookup_and_capacity_check(self):
+        store = PDFWorkflowSessionStore(max_sessions=1, ttl_seconds=10)
+        expired = store.create(self.source)
+        expired.updated_at -= 11
+        with self.assertRaisesRegex(KeyError, "expired"):
+            store.get(expired.session_id)
+        replacement = store.create(self.source)
+        self.assertEqual(store.get(replacement.session_id).read(), self.source)
+
     def test_store_rejects_commit_that_exceeds_aggregate_memory_budget(self):
         expanded = b"%PDF-1.7\\n" + b"x" * (len(self.source) * 2)
         with patch(
