@@ -196,6 +196,40 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(restored[1].get_images(full=True)), 1)
             self.assertEqual(len(restored[2].get_images(full=True)), 1)
 
+
+    async def test_client_commit_returns_503_when_store_memory_budget_would_be_exceeded(self):
+        source_doc = pymupdf.open()
+        source_page = source_doc.new_page(width=320, height=420)
+        source_page.insert_text((25, 55), "Before memory budget")
+        source = source_doc.tobytes()
+        source_doc.close()
+
+        edited_doc = pymupdf.open()
+        edited_page = edited_doc.new_page(width=320, height=420)
+        edited_page.insert_text((25, 55), "After memory budget " + ("expanded " * 30))
+        edited = edited_doc.tobytes()
+        edited_doc.close()
+        self.assertGreater(len(edited), len(source))
+
+        opened = await self.client.post(
+            "/api/pdf/workflow/session/open",
+            files={"file": ("source.pdf", source, "application/pdf")},
+        )
+        self.assertEqual(opened.status_code, 200, opened.text[:300])
+        session_id = opened.json()["session_id"]
+
+        with patch("pdf_workflow_session.MAX_SESSION_STORE_BYTES", len(source)):
+            rejected = await self.client.post(
+                f"/api/pdf/workflow/session/{session_id}/commit-client",
+                data={"expected_revision": "0"},
+                files={"file": ("edited.pdf", edited, "application/pdf")},
+            )
+        self.assertEqual(rejected.status_code, 503, rejected.text[:300])
+        state = await self.client.get(f"/api/pdf/workflow/session/{session_id}")
+        self.assertEqual(state.status_code, 200)
+        self.assertEqual(state.json()["revision"], 0)
+        self.assertEqual(state.json()["history_revisions"], 1)
+
     async def test_pdfium_export_can_commit_to_same_session_without_changing_page_geometry(self):
         source_doc = pymupdf.open()
         source_page = source_doc.new_page(width=320, height=420)
