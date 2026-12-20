@@ -119,12 +119,11 @@ class PDFWorkflowSessionTests(unittest.TestCase):
     def test_store_prunes_expired_sessions_before_lookup_and_capacity_check(self):
         store = PDFWorkflowSessionStore(max_sessions=1, ttl_seconds=10)
         expired = store.create(self.source)
-        expired.updated_at = 100
-        with patch("pdf_workflow_session.time.monotonic", return_value=111):
-            with self.assertRaisesRegex(KeyError, "expired"):
-                store.get(expired.session_id)
-            replacement = store.create(self.source)
-            self.assertEqual(store.get(replacement.session_id).read(), self.source)
+        expired.updated_at -= 11
+        with self.assertRaisesRegex(KeyError, "expired"):
+            store.get(expired.session_id)
+        replacement = store.create(self.source)
+        self.assertEqual(store.get(replacement.session_id).read(), self.source)
 
     def test_source_fingerprint_is_immutable(self):
         original_hash = self.session.snapshot()["source_sha256"]
