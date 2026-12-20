@@ -116,12 +116,31 @@ def main():
         out["health_status"] = health.status_code
         health_data = health.json()
         out["health"] = health_data
+        # A remote Paddle worker can be healthy and authenticated while its
+        # model is still cold. The explicit engine override warms that worker,
+        # so do not skip the benchmark merely because paddleocr_enabled (which
+        # requires a loaded model) is temporarily false.
+        remote_paddle_available = bool(
+            health_data.get("paddleocr_remote_configured")
+            and health_data.get("paddleocr_remote_reachable")
+            and health_data.get("paddleocr_remote_authenticated")
+        )
         paddle_enabled = bool(health_data.get("paddleocr_enabled"))
-        benchmark_engines = ("tesseract", "paddleocr", "hybrid") if paddle_enabled else ("tesseract",)
-        if not paddle_enabled:
+        paddle_available = paddle_enabled or remote_paddle_available
+        out["paddleocr_benchmark_capability"] = {
+            "enabled": paddle_enabled,
+            "remote_configured": bool(health_data.get("paddleocr_remote_configured")),
+            "remote_reachable": bool(health_data.get("paddleocr_remote_reachable")),
+            "remote_authenticated": bool(health_data.get("paddleocr_remote_authenticated")),
+            "remote_model_loaded_at_preflight": bool(health_data.get("paddleocr_remote_model_loaded")),
+            "available_for_explicit_benchmark": paddle_available,
+        }
+        benchmark_engines = ("tesseract", "paddleocr", "hybrid") if paddle_available else ("tesseract",)
+        if not paddle_available:
+            reason = "PaddleOCR is neither enabled locally nor backed by a reachable, authenticated remote worker"
             out["tests"].extend([
-                {"name": "paddleocr_engine_preflight", "status": "skipped", "reason": "Render health reports PaddleOCR disabled"},
-                {"name": "hybrid_engine_preflight", "status": "skipped", "reason": "Render health reports PaddleOCR disabled; hybrid comparison requires it"},
+                {"name": "paddleocr_engine_preflight", "status": "skipped", "reason": reason},
+                {"name": "hybrid_engine_preflight", "status": "skipped", "reason": reason + "; hybrid comparison requires PaddleOCR"},
             ])
     except requests.RequestException as exc:
         out["health_error"] = f"{type(exc).__name__}: {str(exc)[:500]}"
