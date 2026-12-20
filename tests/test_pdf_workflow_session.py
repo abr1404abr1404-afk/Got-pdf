@@ -1,5 +1,6 @@
 """Tests for shared byte-level PDF workflow revisions."""
 import unittest
+from unittest.mock import patch
 
 from pdf_workflow_session import (
     PDFWorkflowSessionStore,
@@ -63,6 +64,47 @@ class PDFWorkflowSessionTests(unittest.TestCase):
             self.session.commit(b"not a PDF", expected_revision=0, operation="bad")
         self.assertEqual(self.session.read(), self.source)
         self.assertEqual(self.session.snapshot()["revision"], 0)
+
+
+    def test_history_is_bounded_by_revision_limit(self):
+        with patch("pdf_workflow_session.MAX_HISTORY_REVISIONS", 2), patch(
+            "pdf_workflow_session.MAX_SESSION_HISTORY_BYTES", 1024
+        ):
+            session = PDFWorkflowSessionStore().create(self.source)
+            first = b"%PDF-1.7\nfirst"
+            second = b"%PDF-1.7\nsecond"
+            third = b"%PDF-1.7\nthird"
+            session.commit(first, expected_revision=0, operation="native")
+            session.commit(second, expected_revision=1, operation="image")
+            state = session.commit(third, expected_revision=2, operation="ocr")
+
+            self.assertEqual(state["history_revisions"], 3)
+            self.assertEqual(session.read(), third)
+            self.assertEqual(session.read(expected_revision=3), third)
+            session.undo(expected_revision=3)
+            self.assertEqual(session.read(), second)
+            session.undo(expected_revision=4)
+            self.assertEqual(session.read(), first)
+            with self.assertRaises(IndexError):
+                session.undo(expected_revision=5)
+
+    def test_history_is_bounded_by_total_snapshot_bytes(self):
+        with patch("pdf_workflow_session.MAX_HISTORY_REVISIONS", 50), patch(
+            "pdf_workflow_session.MAX_SESSION_HISTORY_BYTES", 32
+        ):
+            session = PDFWorkflowSessionStore().create(self.source)
+            first = b"%PDF-1.7\nfirst"
+            second = b"%PDF-1.7\nsecond"
+            session.commit(first, expected_revision=0, operation="native")
+            state = session.commit(second, expected_revision=1, operation="ocr")
+
+            self.assertEqual(state["history_revisions"], 2)
+            self.assertEqual(session.read(), second)
+            session.undo(expected_revision=2)
+            self.assertEqual(session.read(), first)
+            self.assertFalse(session.can_undo)
+            with self.assertRaises(IndexError):
+                session.undo(expected_revision=3)
 
     def test_source_fingerprint_is_immutable(self):
         original_hash = self.session.snapshot()["source_sha256"]
