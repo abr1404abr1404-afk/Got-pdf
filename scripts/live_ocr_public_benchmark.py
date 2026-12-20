@@ -81,8 +81,16 @@ def api_post(out, name, endpoint, path, content_type, data=None, timeout=120):
                 break
             __import__("time").sleep(8 * (attempt + 1))
         if response.status_code >= 400:
-            out["tests"].append({"name": name, "status": "failed", "http_status": response.status_code,
-                                 "attempts": attempt + 1, "response_body": response.text[:1200]})
+            failure = {"name": name, "status": "failed", "http_status": response.status_code,
+                        "attempts": attempt + 1, "response_body": response.text[:1200]}
+            try:
+                body = response.json()
+                if isinstance(body, dict):
+                    failure["failure_reason"] = body.get("reason") or body.get("code")
+                    failure["timed_out_engines"] = body.get("timed_out_engines")
+            except ValueError:
+                pass
+            out["tests"].append(failure)
             return None
         payload = response.json()
         out["tests"].append({"name": name, "status": "passed", "http_status": response.status_code})
@@ -233,6 +241,22 @@ def main():
                 raw_scan_path = root / ("nod_real_scan" + Path(chosen.name).suffix.lower())
                 raw_scan_path.write_bytes(extracted_file.read())
             scan_path = prepare_image_for_api(raw_scan_path, root, "nod_real_scan")
+            with Image.open(raw_scan_path) as original_scan:
+                original_size = list(ImageOps.exif_transpose(original_scan).size)
+            with Image.open(scan_path) as api_scan:
+                api_size = list(api_scan.size)
+            nod_source = {
+                "source_member": chosen.name,
+                "archive_md5": NOD_MD5,
+                "source_image_sha256": hashlib.sha256(raw_scan_path.read_bytes()).hexdigest(),
+                "api_image_sha256": hashlib.sha256(scan_path.read_bytes()).hexdigest(),
+                "source_dimensions": original_size,
+                "api_dimensions": api_size,
+                "source_bytes": raw_scan_path.stat().st_size,
+                "api_bytes": scan_path.stat().st_size,
+                "api_max_edge": max(api_size),
+            }
+            out["sources"].append({"name": "nod_scanned_page", **nod_source})
             for engine in benchmark_engines:
                 payload = api_post(
                     out, "nod_real_scanned_page_ocr_" + engine, "/api/ocr/image", scan_path,
@@ -241,12 +265,17 @@ def main():
                 if payload is not None:
                     text_out = "\n".join(line.get("text", "") for line in payload.get("lines", []))
                     test = out["tests"][-1]
-                    test.update({"source_member": chosen.name, "requested_engine": engine,
+                    test.update({**nod_source, "requested_engine": engine,
                                  "actual_engine": payload.get("engine"), "ocr_chars": len(text_out),
-                                 "arabic_chars": arabic_count(text_out), "lines": len(payload.get("lines", []))})
+                                 "arabic_chars": arabic_count(text_out), "lines": len(payload.get("lines", [])),
+                                 "quality_status": "unmeasured",
+                                 "quality_note": "No verified ground-truth transcription is available for this NOD page.",
+                                 "cer": None, "wer": None})
                     if arabic_count(text_out) == 0:
                         test["status"] = "failed"
                         test["error"] = "Scanned image OCR returned no Arabic characters"
+                    else:
+                        test["status"] = "quality_unmeasured"
         except Exception as exc:
             out["tests"].append({"name": "nod_real_scanned_page_ocr", "status": "failed",
                                  "error": f"{type(exc).__name__}: {str(exc)[:500]}"})
