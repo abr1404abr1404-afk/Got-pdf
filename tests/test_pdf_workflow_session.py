@@ -71,9 +71,9 @@ class PDFWorkflowSessionTests(unittest.TestCase):
             "pdf_workflow_session.MAX_SESSION_HISTORY_BYTES", 1024
         ):
             session = PDFWorkflowSessionStore().create(self.source)
-            first = b"%PDF-1.7\\nfirst"
-            second = b"%PDF-1.7\\nsecond"
-            third = b"%PDF-1.7\\nthird"
+            first = b"%PDF-1.7\nfirst"
+            second = b"%PDF-1.7\nsecond"
+            third = b"%PDF-1.7\nthird"
             session.commit(first, expected_revision=0, operation="native")
             session.commit(second, expected_revision=1, operation="image")
             state = session.commit(third, expected_revision=2, operation="ocr")
@@ -93,8 +93,8 @@ class PDFWorkflowSessionTests(unittest.TestCase):
             "pdf_workflow_session.MAX_SESSION_HISTORY_BYTES", 32
         ):
             session = PDFWorkflowSessionStore().create(self.source)
-            first = b"%PDF-1.7\\nfirst"
-            second = b"%PDF-1.7\\nsecond"
+            first = b"%PDF-1.7\nfirst"
+            second = b"%PDF-1.7\nsecond"
             session.commit(first, expected_revision=0, operation="native")
             state = session.commit(second, expected_revision=1, operation="ocr")
 
