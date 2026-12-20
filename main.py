@@ -3219,6 +3219,8 @@ async def apply_pdf_workflow_session_edit(
         )
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+    except OverflowError as exc:
+        raise HTTPException(503, str(exc)) from exc
     headers = dict(result.headers)
     headers.update({
         "X-Workflow-Session-Id": session.session_id,
@@ -3308,6 +3310,8 @@ async def commit_client_pdf_workflow_revision(
         )
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+    except OverflowError as exc:
+        raise HTTPException(503, str(exc)) from exc
     return {
         **state,
         "engine": engine_name,
@@ -3352,6 +3356,8 @@ async def apply_pdf_workflow_searchable_layer(
         )
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+    except OverflowError as exc:
+        raise HTTPException(503, str(exc)) from exc
     return Response(
         content=session.read(expected_revision=state["revision"]),
         media_type="application/pdf",
@@ -3423,6 +3429,8 @@ async def apply_pdf_workflow_image_edits(
         )
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+    except OverflowError as exc:
+        raise HTTPException(503, str(exc)) from exc
     headers = dict(recovery.headers)
     headers.update({
         "X-Workflow-Session-Id": session_id,
@@ -3492,6 +3500,8 @@ async def apply_pdf_workflow_redaction(
         )
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+    except OverflowError as exc:
+        raise HTTPException(503, str(exc)) from exc
     headers = dict(recovery.headers)
     headers.update({
         "X-Workflow-Session-Id": session_id,
