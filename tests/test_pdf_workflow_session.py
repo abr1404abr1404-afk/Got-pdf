@@ -106,6 +106,29 @@ class PDFWorkflowSessionTests(unittest.TestCase):
             with self.assertRaises(IndexError):
                 session.undo(expected_revision=3)
 
+
+    def test_store_rejects_commit_that_exceeds_aggregate_memory_budget(self):
+        expanded = b"%PDF-1.7\\n" + b"x" * (len(self.source) * 2)
+        with patch(
+            "pdf_workflow_session.MAX_SESSION_STORE_BYTES",
+            len(self.source) * 2,
+        ):
+            store = PDFWorkflowSessionStore(max_sessions=2, ttl_seconds=60)
+            first = store.create(self.source)
+            second = store.create(self.source)
+
+            with self.assertRaisesRegex(OverflowError, "edit was not committed"):
+                first.commit(
+                    expanded,
+                    expected_revision=0,
+                    operation="large_expansion",
+                )
+
+            self.assertEqual(first.read(), self.source)
+            self.assertEqual(first.snapshot()["revision"], 0)
+            self.assertEqual(first.snapshot()["history_revisions"], 1)
+            self.assertEqual(second.read(), self.source)
+
     def test_source_fingerprint_is_immutable(self):
         original_hash = self.session.snapshot()["source_sha256"]
         self.session.commit(b"%PDF-1.7\nchanged", expected_revision=0, operation="native")
