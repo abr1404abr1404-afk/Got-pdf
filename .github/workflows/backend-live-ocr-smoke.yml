@@ -53,8 +53,22 @@ jobs:
                   print(f"health attempt {attempt + 1}: {exc}")
               time.sleep(10)
           assert health and health.get("ok") is True, "Backend health did not become ready"
-          assert health.get("arabic_ocr_ready") is True, "Arabic Tesseract pack missing"
-          assert health.get("english_ocr_ready") is True, "English Tesseract pack missing"
+          ocr_mode = str(health.get("mode") or "tesseract").strip().lower()
+          engine = "paddleocr" if ocr_mode == "paddleocr" else "tesseract"
+          if engine == "tesseract":
+              assert health.get("arabic_ocr_ready") is True, "Arabic Tesseract pack missing"
+              assert health.get("english_ocr_ready") is True, "English Tesseract pack missing"
+          else:
+              paddle_available = bool(
+                  health.get("paddleocr_enabled")
+                  or (
+                      health.get("paddleocr_remote_configured")
+                      and health.get("paddleocr_remote_reachable")
+                      and health.get("paddleocr_remote_authenticated")
+                  )
+              )
+              assert paddle_available, "PaddleOCR-only mode has no enabled or reachable authenticated worker"
+          print(f"Live OCR smoke test using configured mode={ocr_mode}, engine={engine}")
 
           def post_with_retry(url, **kwargs):
               last_error = None
@@ -89,7 +103,7 @@ jobs:
           image_response = post_with_retry(
               base + "/api/ocr/image",
               files={"file": ("live-ocr-fixture.png", png_bytes, "image/png")},
-              data={"language": "ara+eng", "engine": "tesseract"},
+              data={"language": "ara+eng", "engine": engine},
               timeout=180,
           )
           assert image_response.ok, f"Image OCR failed: HTTP {image_response.status_code}: {image_response.text[:500]}"
@@ -110,7 +124,7 @@ jobs:
           arabic_response = post_with_retry(
               base + "/api/ocr/image",
               files={"file": ("live-arabic-ocr-fixture.png", arabic_png.getvalue(), "image/png")},
-              data={"language": "ara", "engine": "tesseract"},
+              data={"language": "ara", "engine": engine},
               timeout=180,
           )
           assert arabic_response.ok, f"Arabic-only OCR failed: HTTP {arabic_response.status_code}: {arabic_response.text[:500]}"

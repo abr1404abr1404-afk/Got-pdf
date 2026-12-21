@@ -228,14 +228,29 @@ def main() -> None:
         {"id": "mixed_arabic_latin_digits", "text": "ALFAQI PDF 2026 OCR 12345 الفلقي PDF تحويل المستندات العربية بدقة ١٢٣٤٥", "language": "ara+eng", "bytes": render_fixture("الفلقي PDF تحويل المستندات العربية بدقة ١٢٣٤٥", 118, mixed=True)},
         {"id": "small_arabic", "text": "هذا اختبار لقراءة النص العربي الصغير بدقة", "language": "ara", "bytes": render_fixture("هذا اختبار لقراءة النص العربي الصغير بدقة", 76)},
         {"id": "degraded_arabic", "text": "المجلس العربي للوثائق والتحول الرقمي", "language": "ara", "bytes": render_fixture("المجلس العربي للوثائق والتحول الرقمي", 108, degraded=True)},
-        real_pdf_page_fixture(),
     ]
+    real_pdf_fixture_error = None
+    try:
+        fixtures.append(real_pdf_page_fixture())
+    except RuntimeError as exc:
+        # External publishers are not part of the OCR service's availability gate.
+        real_pdf_fixture_error = str(exc)
+        print(f"Real-PDF fixture skipped because public sources were unavailable: {exc}", flush=True)
 
-    candidates = ["tesseract"]
-    if health.get("paddleocr_enabled") or health.get("paddleocr_remote_configured"):
-        candidates.extend(["paddleocr", "hybrid"])
+    mode = str(health.get("mode") or "tesseract").strip().lower()
+    paddle_available = bool(health.get("paddleocr_enabled") or health.get("paddleocr_remote_configured"))
+    if mode == "paddleocr":
+        candidates = ["paddleocr"] if paddle_available else []
+        baseline_engine = "paddleocr"
+    else:
+        candidates = ["tesseract"]
+        baseline_engine = "tesseract"
+        if paddle_available:
+            candidates.extend(["paddleocr", "hybrid"])
     if health.get("paddleocr_vl_available"):
         candidates.append("paddleocr_vl")
+    if not candidates:
+        raise RuntimeError(f"No OCR engine is available for configured mode: {mode}")
     report = {
         "source": "Live Got-pdf backend; identical generated and public-PDF raster fixtures per engine",
         "health": {
@@ -247,7 +262,10 @@ def main() -> None:
             "paddleocr_vl_status": health.get("paddleocr_vl_status"),
         },
         "candidate_engines": candidates,
+        "baseline_engine": baseline_engine,
         "real_pdf_fixture_source": next((f.get("source_url") for f in fixtures if f["id"] == "real_dubai_law_pdf_page1"), None),
+        "real_pdf_fixture_status": "available" if real_pdf_fixture_error is None else "skipped_external_source_unavailable",
+        "real_pdf_fixture_error": real_pdf_fixture_error,
         "results": [],
     }
 
@@ -297,6 +315,7 @@ def main() -> None:
         "passed_engines": [r["engine"] for r in real_pdf_rows if r["status"] == "passed"],
         "failed_engines": [r["engine"] for r in real_pdf_rows if r["status"] != "passed"],
         "complete": bool(real_pdf_rows) and all(r["status"] == "passed" for r in real_pdf_rows),
+        "status": "completed" if real_pdf_rows else "skipped_external_source_unavailable",
     }
     report["selection_note"] = (
         "Synthetic fixtures are diagnostic only. Do not select a production winner until "
@@ -306,10 +325,10 @@ def main() -> None:
     print(json.dumps(report, ensure_ascii=False, indent=2))
     baseline_synthetic = [
         r for r in report["results"]
-        if r["engine"] == "tesseract" and r["fixture"] != "real_dubai_law_pdf_page1"
+        if r["engine"] == baseline_engine and r["fixture"] != "real_dubai_law_pdf_page1"
     ]
     assert baseline_synthetic and all(r["status"] == "passed" for r in baseline_synthetic), (
-        "Baseline Tesseract failed one or more generated diagnostic fixtures"
+        f"Configured baseline OCR engine ({baseline_engine}) failed one or more generated diagnostic fixtures"
     )
 
 

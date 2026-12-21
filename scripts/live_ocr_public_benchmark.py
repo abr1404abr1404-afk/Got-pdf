@@ -135,13 +135,25 @@ def main():
             "remote_model_loaded_at_preflight": bool(health_data.get("paddleocr_remote_model_loaded")),
             "available_for_explicit_benchmark": paddle_available,
         }
-        benchmark_engines = ("tesseract", "paddleocr", "hybrid") if paddle_available else ("tesseract",)
+        configured_mode = str(health_data.get("mode") or "tesseract").strip().lower()
+        if configured_mode == "paddleocr":
+            benchmark_engines = ("paddleocr",) if paddle_available else ()
+        else:
+            benchmark_engines = ("tesseract", "paddleocr", "hybrid") if paddle_available else ("tesseract",)
+        out["configured_ocr_mode"] = configured_mode
+        out["benchmark_engines"] = list(benchmark_engines)
         if not paddle_available:
             reason = "PaddleOCR is neither enabled locally nor backed by a reachable, authenticated remote worker"
             out["tests"].extend([
                 {"name": "paddleocr_engine_preflight", "status": "skipped", "reason": reason},
                 {"name": "hybrid_engine_preflight", "status": "skipped", "reason": reason + "; hybrid comparison requires PaddleOCR"},
             ])
+        if not benchmark_engines:
+            out["tests"].append({
+                "name": "configured_engine_preflight",
+                "status": "failed",
+                "reason": f"No available OCR engine matches configured mode: {configured_mode}",
+            })
     except requests.RequestException as exc:
         out["health_error"] = f"{type(exc).__name__}: {str(exc)[:500]}"
         Path("live-ocr-results.json").write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
