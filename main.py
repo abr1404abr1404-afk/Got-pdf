@@ -2216,8 +2216,11 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         and mode in {"hybrid", "tesseract"}
         and str(engine_override or "").strip().lower() != "tesseract"
         and (
-            OCRSPACE_ALL_PAGES or not tess_rows
-            or tess_mean_confidence < 55.0 or optional_route
+            OCRSPACE_ALL_PAGES or (
+                not paddle_rows and (
+                    not tess_rows or tess_mean_confidence < 55.0 or optional_route
+                )
+            )
         )
     )
     if ocrspace_triggered:
