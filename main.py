@@ -2067,6 +2067,9 @@ def _ocr_page_routing(image: np.ndarray, paddle_available: bool) -> dict:
 
 def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None) -> dict:
     original_height, original_width = image.shape[:2]
+    ocrspace_api_key = str(globals().get("OCRSPACE_API_KEY", "") or "").strip()
+    ocrspace_fallback_enabled = bool(globals().get("OCRSPACE_FALLBACK_ENABLED", False))
+    ocrspace_all_pages = bool(globals().get("OCRSPACE_ALL_PAGES", False))
     focused_image, focus_offset = _document_focus_crop(image)
     prepared = _preprocess(focused_image)
     prepared_scale_x = prepared.shape[1] / max(1, focused_image.shape[1])
@@ -2212,11 +2215,11 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     ocrspace_rows: list[dict] = []
     ocrspace_error = "not_run"
     ocrspace_triggered = bool(
-        OCRSPACE_FALLBACK_ENABLED and OCRSPACE_API_KEY
+        ocrspace_fallback_enabled and ocrspace_api_key
         and mode in {"hybrid", "tesseract"}
         and str(engine_override or "").strip().lower() != "tesseract"
         and (
-            OCRSPACE_ALL_PAGES or (
+            ocrspace_all_pages or (
                 not paddle_rows and (
                     not tess_rows or tess_mean_confidence < 55.0 or optional_route
                 )
@@ -2465,8 +2468,8 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
             "tesseract": {"available": bool(tess_rows) or not tess_error, "error": tess_error},
             "paddleocr": {"available": bool(paddle_rows) or paddle_error is None, "error": paddle_error},
             "ocrspace": {
-                "available": bool(ocrspace_rows), "configured": bool(OCRSPACE_API_KEY),
-                "enabled": OCRSPACE_FALLBACK_ENABLED, "error": ocrspace_error,
+                "available": bool(ocrspace_rows), "configured": bool(ocrspace_api_key),
+                "enabled": ocrspace_fallback_enabled, "error": ocrspace_error,
                 "role": "optional_external_fallback",
             },
             "surya": {"available": bool(optional_engine_rows.get("surya")), "configured": bool(SURYA_OCR_URL), "error": optional_engine_errors.get("surya", "not_run"), "role": "optional_remote_candidate"},
