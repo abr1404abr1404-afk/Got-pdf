@@ -1917,6 +1917,22 @@ def _ocrspace(image: np.ndarray, language: str) -> tuple[list[dict], str | None]
                             "engine": "ocrspace",
                         })
         if rows:
+            scale_x = image.shape[1] / max(1, candidate.shape[1])
+            scale_y = image.shape[0] / max(1, candidate.shape[0])
+            for row in rows:
+                box = row.get("bbox")
+                if isinstance(box, (list, tuple)) and len(box) == 4:
+                    row["bbox"] = [
+                        int(round(box[0] * scale_x)), int(round(box[1] * scale_y)),
+                        int(round(box[2] * scale_x)), int(round(box[3] * scale_y)),
+                    ]
+                for word in row.get("words", []):
+                    word_box = word.get("bbox")
+                    if isinstance(word_box, (list, tuple)) and len(word_box) == 4:
+                        word["bbox"] = [
+                            int(round(word_box[0] * scale_x)), int(round(word_box[1] * scale_y)),
+                            int(round(word_box[2] * scale_x)), int(round(word_box[3] * scale_y)),
+                        ]
             return rows, None
         detail = result.get("ErrorMessage") or result.get("ErrorDetails") or "no text returned"
         return [], "OCR.space: " + str(detail)[:240]
