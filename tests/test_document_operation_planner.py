@@ -93,5 +93,34 @@ class DocumentOperationPlannerTests(unittest.TestCase):
         self.assertTrue(any("pdf-lib" in reason for reason in plan["blockers"]))
 
 
+    def test_stale_revision_and_source_fingerprint_fail_closed(self):
+        stale_revision = plan_document_operation(
+            self.snapshot, "inspect", expected_revision=3,
+            expected_source_sha256="a" * 64,
+        )
+        self.assertFalse(stale_revision["ready"])
+        self.assertTrue(any("revision is stale" in item for item in stale_revision["blockers"]))
+
+        stale_source = plan_document_operation(
+            self.snapshot, "inspect", expected_revision=4,
+            expected_source_sha256="b" * 64,
+        )
+        self.assertFalse(stale_source["ready"])
+        self.assertTrue(any("fingerprint" in item for item in stale_source["blockers"]))
+
+    def test_matching_revision_and_fingerprint_are_accepted(self):
+        plan = plan_document_operation(
+            self.snapshot, "inspect", expected_revision=4,
+            expected_source_sha256="a" * 64,
+        )
+        self.assertTrue(plan["ready"])
+
+    def test_invalid_expected_revision_or_fingerprint_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "expected_revision"):
+            plan_document_operation(self.snapshot, "inspect", expected_revision=True)
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            plan_document_operation(self.snapshot, "inspect", expected_source_sha256="not-a-hash")
+
+
 if __name__ == "__main__":
     unittest.main()
