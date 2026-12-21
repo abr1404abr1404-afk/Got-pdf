@@ -53,6 +53,8 @@ def plan_document_operation(
     *,
     available_adapters: Iterable[str] = ("pymupdf", "pdfjs", "pdf_lib"),
     selected_object_ids: Iterable[str] = (),
+    expected_revision: int | None = None,
+    expected_source_sha256: str | None = None,
 ) -> dict:
     """Return a stable dry-run plan; do not mutate snapshot or invoke an engine."""
     if not isinstance(snapshot, DocumentSnapshot):
@@ -82,6 +84,16 @@ def plan_document_operation(
     steps: list[PlannedStep] = []
     risks: list[str] = []
     blockers: list[str] = []
+    if expected_revision is not None:
+        if isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 0:
+            raise ValueError("expected_revision must be a non-negative integer.")
+        if expected_revision != snapshot.revision:
+            blockers.append("The snapshot revision is stale; refresh the document before planning.")
+    if expected_source_sha256 is not None:
+        if not isinstance(expected_source_sha256, str) or len(expected_source_sha256) != 64 or any(c not in "0123456789abcdef" for c in expected_source_sha256):
+            raise ValueError("expected_source_sha256 must be a lowercase SHA-256 hex digest.")
+        if expected_source_sha256 != snapshot.source_sha256:
+            blockers.append("The source fingerprint does not match this snapshot.")
     validation: list[str] = []
 
     if missing_ids:
