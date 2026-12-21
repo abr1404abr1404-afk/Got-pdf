@@ -43,7 +43,7 @@ class OCRSpaceFallbackTests(unittest.TestCase):
         self.assertEqual(rows[0]["words"][0]["bbox"], [12, 20, 54, 38])
         kwargs = client.post.call_args.kwargs
         self.assertEqual(kwargs["headers"]["apikey"], "test-api-key")
-        self.assertEqual(kwargs["data"]["language"], "ara")
+        self.assertEqual(kwargs["data"]["language"], "auto")
         self.assertEqual(kwargs["data"]["OCREngine"], "2")
         self.assertLessEqual(len(kwargs["files"]["file"][1]), main.OCRSPACE_MAX_FILE_BYTES)
 
