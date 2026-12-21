@@ -109,6 +109,10 @@ OCR_MAX_IMAGE_EDGE = min(2400, max(900, int(os.getenv("OCR_MAX_IMAGE_EDGE", "140
 PDF_NATIVE_TEXT_MIN_CHARS = max(10, int(os.getenv("PDF_NATIVE_TEXT_MIN_CHARS", "30")))
 OCR_PREPROCESS_TARGET_EDGE = min(1600, max(800, int(os.getenv("OCR_PREPROCESS_TARGET_EDGE", "1000"))))
 PADDLEOCR_REMOTE_URL = os.getenv("PADDLEOCR_REMOTE_URL", "").strip().rstrip("/")
+OCRSPACE_API_KEY = os.getenv("OCRSPACE_API_KEY", "").strip()
+OCRSPACE_FALLBACK_ENABLED = os.getenv("OCRSPACE_FALLBACK_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+OCRSPACE_ALL_PAGES = os.getenv("OCRSPACE_ALL_PAGES", "false").strip().lower() in {"1", "true", "yes", "on"}
+OCRSPACE_MAX_FILE_BYTES = 950_000
 PADDLEOCR_REMOTE_API_KEY = os.getenv("PADDLEOCR_REMOTE_API_KEY", "").strip()
 SURYA_OCR_URL = os.getenv("SURYA_OCR_URL", "").strip().rstrip("/")
 SURYA_OCR_API_KEY = os.getenv("SURYA_OCR_API_KEY", "").strip()
@@ -1805,6 +1809,121 @@ def _detect_tables(image: np.ndarray, lines: list[dict]) -> list[dict]:
     return sorted(found, key=lambda item: (item["bbox"][1], item["bbox"][0]))
 
 
+def _ocrspace(image: np.ndarray, language: str) -> tuple[list[dict], str | None]:
+    """Use OCR.space as an explicitly enabled, size-bounded external fallback."""
+    if not OCRSPACE_API_KEY:
+        return [], "OCR.space API key is not configured"
+    try:
+        candidate = image
+        encoded = None
+        # The free API accepts files up to 1 MB. Compress and, if necessary,
+        # downscale a bounded number of times rather than sending an oversized page.
+        for _ in range(7):
+            for quality in (84, 76, 68):
+                ok, buffer = cv2.imencode(
+                    ".jpg", candidate, [int(cv2.IMWRITE_JPEG_QUALITY), quality]
+                )
+                if not ok:
+                    return [], "could not encode image for OCR.space"
+                payload_bytes = buffer.tobytes()
+                if len(payload_bytes) <= OCRSPACE_MAX_FILE_BYTES:
+                    encoded = payload_bytes
+                    break
+            if encoded is not None:
+                break
+            height, width = candidate.shape[:2]
+            if min(height, width) <= 420:
+                break
+            candidate = cv2.resize(
+                candidate, (max(1, int(width * 0.82)), max(1, int(height * 0.82))),
+                interpolation=cv2.INTER_AREA,
+            )
+        if encoded is None:
+            return [], "image exceeds OCR.space free API 1 MB file limit after compression"
+        selected_language = (
+            "ara" if str(language).strip().lower() == "ara"
+            else "eng" if str(language).strip().lower() == "eng"
+            else "auto"
+        )
+        with httpx.Client(timeout=httpx.Timeout(45.0, connect=10.0)) as client:
+            response = client.post(
+                "https://api.ocr.space/parse/image",
+                headers={"apikey": OCRSPACE_API_KEY},
+                files={"file": ("page.jpg", encoded, "image/jpeg")},
+                data={
+                    "language": selected_language,
+                    "OCREngine": "2",
+                    "isOverlayRequired": "true",
+                },
+            )
+            response.raise_for_status()
+            result = response.json()
+        if not isinstance(result, dict):
+            return [], "OCR.space returned an invalid response"
+        parsed_results = result.get("ParsedResults")
+        if not isinstance(parsed_results, list):
+            detail = result.get("ErrorMessage") or result.get("ErrorDetails") or "no parsed results"
+            return [], "OCR.space: " + str(detail)[:240]
+        rows: list[dict] = []
+        for page in parsed_results:
+            if not isinstance(page, dict):
+                continue
+            overlay = page.get("TextOverlay")
+            overlay_lines = overlay.get("Lines") if isinstance(overlay, dict) else None
+            if isinstance(overlay_lines, list):
+                for line in overlay_lines:
+                    if not isinstance(line, dict):
+                        continue
+                    words = []
+                    boxes = []
+                    for word in line.get("Words") or []:
+                        if not isinstance(word, dict):
+                            continue
+                        text = str(word.get("WordText") or "").strip()
+                        try:
+                            left = int(float(word.get("Left", 0)))
+                            top = int(float(word.get("Top", 0)))
+                            width = int(float(word.get("Width", 0)))
+                            height = int(float(word.get("Height", 0)))
+                        except (TypeError, ValueError, OverflowError):
+                            continue
+                        if not text or width <= 0 or height <= 0:
+                            continue
+                        bbox = [left, top, left + width, top + height]
+                        boxes.append(bbox)
+                        words.append({
+                            "text": text, "confidence": 55.0, "bbox": bbox,
+                        })
+                    line_text = str(line.get("LineText") or " ".join(
+                        word["text"] for word in words
+                    )).strip()
+                    if not line_text:
+                        continue
+                    row = {"text": line_text, "confidence": 55.0, "engine": "ocrspace"}
+                    if boxes:
+                        row["bbox"] = [
+                            min(box[0] for box in boxes), min(box[1] for box in boxes),
+                            max(box[2] for box in boxes), max(box[3] for box in boxes),
+                        ]
+                        row["words"] = words
+                    rows.append(row)
+            if not overlay_lines:
+                text = str(page.get("ParsedText") or "").strip()
+                for line_text in text.splitlines():
+                    line_text = line_text.strip()
+                    if line_text:
+                        rows.append({
+                            "text": line_text, "confidence": 45.0,
+                            "engine": "ocrspace",
+                        })
+        if rows:
+            return rows, None
+        detail = result.get("ErrorMessage") or result.get("ErrorDetails") or "no text returned"
+        return [], "OCR.space: " + str(detail)[:240]
+    except (httpx.HTTPError, ValueError, TypeError, cv2.error) as exc:
+        return [], "OCR.space unavailable: " + str(exc)[:240]
+
+
 def _paddle_remote(image: np.ndarray, language: str) -> tuple[list[dict], str | None]:
     """Call the remote Paddle worker with a short circuit-breaker after upstream failures."""
     global _paddle_remote_retry_after
@@ -2077,6 +2196,24 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
             paddle_rows, paddle_error = _paddle(prepared, language)
         routing["paddle_fallback_result"] = "text_returned" if paddle_rows else "no_text"
 
+    ocrspace_rows: list[dict] = []
+    ocrspace_error = "not_run"
+    ocrspace_triggered = bool(
+        OCRSPACE_FALLBACK_ENABLED and OCRSPACE_API_KEY
+        and mode in {"hybrid", "tesseract"}
+        and str(engine_override or "").strip().lower() != "tesseract"
+        and (
+            OCRSPACE_ALL_PAGES or not tess_rows
+            or tess_mean_confidence < 55.0 or optional_route
+        )
+    )
+    if ocrspace_triggered:
+        ocrspace_rows, ocrspace_error = _ocrspace(prepared, language)
+    routing["ocrspace_fallback_triggered"] = ocrspace_triggered
+    routing["ocrspace_fallback_result"] = (
+        "text_returned" if ocrspace_rows else ocrspace_error
+    )
+
     optional_engine_rows: dict[str, list[dict]] = {}
     optional_engine_errors: dict[str, str | None] = {}
     # Nuqta is an Arabic specialist: call it only when configured and the primary
@@ -2150,6 +2287,8 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         candidate_rows["tesseract"] = tess_rows
     if paddle_rows:
         candidate_rows["paddleocr"] = paddle_rows
+    if ocrspace_rows:
+        candidate_rows["ocrspace"] = ocrspace_rows
     for worker_name, worker_rows in optional_engine_rows.items():
         if worker_rows:
             candidate_rows[worker_name] = worker_rows
@@ -2309,6 +2448,11 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         "engines": engine_capability_report({
             "tesseract": {"available": bool(tess_rows) or not tess_error, "error": tess_error},
             "paddleocr": {"available": bool(paddle_rows) or paddle_error is None, "error": paddle_error},
+            "ocrspace": {
+                "available": bool(ocrspace_rows), "configured": bool(OCRSPACE_API_KEY),
+                "enabled": OCRSPACE_FALLBACK_ENABLED, "error": ocrspace_error,
+                "role": "optional_external_fallback",
+            },
             "surya": {"available": bool(optional_engine_rows.get("surya")), "configured": bool(SURYA_OCR_URL), "error": optional_engine_errors.get("surya", "not_run"), "role": "optional_remote_candidate"},
             "easyocr": {"available": bool(optional_engine_rows.get("easyocr")), "configured": bool(EASYOCR_OCR_URL), "error": optional_engine_errors.get("easyocr", "not_run"), "role": "optional_remote_candidate"},
             "muharaf": {"available": bool(optional_engine_rows.get("muharaf")), "configured": bool(muharaf_url), "error": optional_engine_errors.get("muharaf", "not_run"), "role": "handwriting_line_recognizer_requires_page_segmentation"},
@@ -2537,6 +2681,9 @@ async def health():
             "paddlepaddle_installed": paddlepaddle_installed,
             "paddleocr_enabled": paddle_enabled,
             "paddleocr_remote_configured": bool(PADDLEOCR_REMOTE_URL),
+            "ocrspace_configured": bool(OCRSPACE_API_KEY),
+            "ocrspace_fallback_enabled": OCRSPACE_FALLBACK_ENABLED,
+            "ocrspace_all_pages": OCRSPACE_ALL_PAGES,
             "surya_worker_configured": bool(SURYA_OCR_URL),
             "easyocr_worker_configured": bool(EASYOCR_OCR_URL),
             "nuqta_worker_url_configured": bool(NUQTA_OCR_URL),
