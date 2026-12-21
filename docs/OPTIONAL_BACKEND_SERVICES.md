@@ -45,6 +45,24 @@ The API sends images from Render to the worker server-to-server. If the worker f
 
 Hugging Face's published documentation lists 2 vCPU and 16 GB RAM for CPU Basic, but Docker/Gradio compute Spaces require an eligible paid plan and free instances can sleep when idle. This is therefore not a guaranteed free always-on deployment. The worker is packaged for deployment there or on another Docker host, but Got-pdf cannot create the external service or set its hosting secrets without account access and explicit setup by the account owner.
 
+## 1.2 OCR.space free API fallback
+
+OCR.space is supported as an optional external fallback. It is deliberately disabled by default and does not replace the local Tesseract path.
+
+Set these only in the private backend environment (for example, the Render service dashboard):
+
+- `OCRSPACE_API_KEY`: the private API key issued by OCR.space.
+- `OCRSPACE_FALLBACK_ENABLED=true`: explicitly enable the external fallback.
+- `OCRSPACE_ALL_PAGES=false`: keep the default so OCR.space is called only when the local OCR result is missing/weak or the page routing marks it as difficult. Setting this to `true` sends every eligible page and can consume the free quota quickly.
+
+The backend sends a compressed JPEG image of an individual page to `https://api.ocr.space/parse/image`, uses OCR Engine 2, and keeps the API key server-side. The integration limits the outbound image to 950 KB to stay below the documented 1 MB free-tier file limit. If the image cannot be compressed under that limit, or the provider errors/limits the request, the page continues through the existing local OCR result; OCR.space is not treated as guaranteed availability.
+
+The provider currently documents a free tier of 25,000 requests/month, 500 requests/day per IP, and a 1 MB file-size limit. Each page fallback is a separate request. Limits and plan terms can change; verify them on the [official OCR.space API page](https://ocr.space/ocrapi) before relying on them.
+
+**Privacy:** when enabled, eligible page images are transmitted to OCR.space for processing. Do not enable this for user documents until the site's privacy notice clearly tells users that page images may be sent to this external provider and the site's consent/legal requirements are met. Never place the API key in frontend JavaScript, GitHub files, or public configuration.
+
+Health reports configuration and enablement only; it does not claim that the provider is reachable, that the key is valid, or that Arabic OCR accuracy has passed a live test. Verify with synthetic Arabic/English samples after adding the key in the backend dashboard.
+
 ## 2. AI assistant
 
 Set these in the backend service's private environment settings:
