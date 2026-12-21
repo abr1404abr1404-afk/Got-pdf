@@ -38,6 +38,27 @@ class DocumentOperationPlannerTests(unittest.TestCase):
         self.assertFalse(plan["ready"])
         self.assertIn("Reconciliation requires both PyMuPDF and PDF.js adapters.", plan["blockers"])
 
+    def test_reconciliation_requires_verified_source_fingerprint(self):
+        snapshot_without_fingerprint = DocumentSnapshot(
+            self.document_id, 4, (self.page,), (self.user_object,),
+        )
+        plan = plan_document_operation(snapshot_without_fingerprint, "reconcile")
+        self.assertFalse(plan["ready"])
+        self.assertIn(
+            "Reconciliation requires a verified source SHA-256 fingerprint.",
+            plan["blockers"],
+        )
+
+    def test_invalid_adapter_and_selection_iterables_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "not a string"):
+            plan_document_operation(self.snapshot, "inspect", available_adapters="pymupdf")
+        with self.assertRaisesRegex(ValueError, "not a string"):
+            plan_document_operation(self.snapshot, "inspect", selected_object_ids="object-id")
+        with self.assertRaisesRegex(ValueError, "non-empty strings"):
+            plan_document_operation(self.snapshot, "inspect", selected_object_ids=(None,))
+        with self.assertRaisesRegex(ValueError, "Adapter names"):
+            plan_document_operation(self.snapshot, "inspect", available_adapters=("pymupdf", None))
+
     def test_user_overlay_plan_is_ready_and_requires_validation(self):
         plan = plan_document_operation(
             self.snapshot, "move_overlay",
