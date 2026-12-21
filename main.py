@@ -1840,11 +1840,8 @@ def _ocrspace(image: np.ndarray, language: str) -> tuple[list[dict], str | None]
             )
         if encoded is None:
             return [], "image exceeds OCR.space free API 1 MB file limit after compression"
-        selected_language = (
-            "ara" if str(language).strip().lower() == "ara"
-            else "eng" if str(language).strip().lower() == "eng"
-            else "auto"
-        )
+        # Engine 2 recommends automatic language detection; this also handles mixed Arabic/English pages.
+        selected_language = "auto"
         with httpx.Client(timeout=httpx.Timeout(45.0, connect=10.0)) as client:
             response = client.post(
                 "https://api.ocr.space/parse/image",
@@ -2699,6 +2696,11 @@ async def health():
             "paddleocr_remote_configured": bool(PADDLEOCR_REMOTE_URL),
             "ocrspace_configured": bool(OCRSPACE_API_KEY),
             "ocrspace_fallback_enabled": OCRSPACE_FALLBACK_ENABLED,
+            "ocrspace_status": (
+                "not_configured" if not OCRSPACE_API_KEY
+                else "disabled" if not OCRSPACE_FALLBACK_ENABLED
+                else "configured_unverified"
+            ),
             "ocrspace_all_pages": OCRSPACE_ALL_PAGES,
             "surya_worker_configured": bool(SURYA_OCR_URL),
             "easyocr_worker_configured": bool(EASYOCR_OCR_URL),
