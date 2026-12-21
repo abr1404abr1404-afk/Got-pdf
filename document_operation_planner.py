@@ -44,7 +44,15 @@ class PlannedStep:
 
 
 def _ordered_unique(values: Iterable[str]) -> tuple[str, ...]:
-    return tuple(sorted({value for value in values if isinstance(value, str) and value}))
+    if isinstance(values, str):
+        raise ValueError("available_adapters must be an iterable of adapter names, not a string.")
+    try:
+        normalized = tuple(values)
+    except TypeError as exc:
+        raise ValueError("available_adapters must be an iterable of adapter names.") from exc
+    if any(not isinstance(value, str) or not value for value in normalized):
+        raise ValueError("Adapter names must be non-empty strings.")
+    return tuple(sorted(set(normalized)))
 
 
 def plan_document_operation(
@@ -63,11 +71,16 @@ def plan_document_operation(
         raise ValueError(f"Unsupported document operation: {operation}")
 
     adapters = set(_ordered_unique(available_adapters))
-    selected_ids = tuple(selected_object_ids)
+    if isinstance(selected_object_ids, str):
+        raise ValueError("selected_object_ids must be an iterable of object IDs, not a string.")
+    try:
+        selected_ids = tuple(selected_object_ids)
+    except TypeError as exc:
+        raise ValueError("selected_object_ids must be an iterable of object IDs.") from exc
     if len(selected_ids) > MAX_SELECTED_OBJECTS:
         raise ValueError("A plan may select at most 100 objects.")
-    if any(not isinstance(value, str) for value in selected_ids):
-        raise ValueError("Selected object IDs must be strings.")
+    if any(not isinstance(value, str) or not value for value in selected_ids):
+        raise ValueError("Selected object IDs must be non-empty strings.")
     if len(set(selected_ids)) != len(selected_ids):
         raise ValueError("Selected object IDs must be unique.")
 
@@ -114,6 +127,8 @@ def plan_document_operation(
                            "Keep all imported objects read-only."))
     elif operation == "reconcile":
         required = {"pymupdf", "pdfjs"}
+        if snapshot.source_sha256 is None:
+            blockers.append("Reconciliation requires a verified source SHA-256 fingerprint.")
         if required.issubset(adapters):
             steps.extend((
                 PlannedStep("inspect-primary", "pymupdf", "inspect-source",
