@@ -117,8 +117,7 @@ def plan_document_operation(
                            "Reject ambiguous matches and preserve unmatched source objects."))
     else:
         if operation == "add_overlay":
-            if not selected_ids:
-                risks.append("The new object payload must be validated by the transaction layer.")
+            blockers.append("A concrete user-created object payload is required before an add operation can be planned.")
         else:
             for item in selected:
                 if (not item.editable or item.source_refs or
