@@ -34,6 +34,7 @@ class PDFWorkflowSession:
     _cursor: int = 0
     _lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
     updated_at: float = field(default_factory=time.monotonic, repr=False)
+    _store: "PDFWorkflowSessionStore | None" = field(default=None, repr=False, compare=False)
 
     @classmethod
     def open(cls, pdf_bytes: bytes) -> "PDFWorkflowSession":
@@ -90,41 +91,65 @@ class PDFWorkflowSession:
         operation: str,
         report: dict | None = None,
     ) -> dict:
+        if self._store is not None:
+            return self._store._commit(
+                self,
+                output_bytes,
+                expected_revision=expected_revision,
+                operation=operation,
+                report=report,
+            )
+        with self._lock:
+            return self._commit_locked(
+                output_bytes,
+                expected_revision=expected_revision,
+                operation=operation,
+                report=report,
+            )
+
+    def _commit_locked(
+        self,
+        output_bytes: bytes,
+        *,
+        expected_revision: int,
+        operation: str,
+        report: dict | None = None,
+    ) -> dict:
+        """Commit while the caller holds this session's lock."""
         output = bytes(output_bytes)
         if not output.startswith(b"%PDF-"):
             raise ValueError("An engine adapter returned invalid PDF bytes.")
-        with self._lock:
-            self._check_revision(expected_revision)
-            if output == self.current_bytes:
-                self.updated_at = time.monotonic()
-                return self.snapshot()
-            before_hash = sha256(self.current_bytes).hexdigest()
-            del self._history[self._cursor + 1:]
-            self._history.append(output)
-            self._cursor += 1
-            while (
-                len(self._history) > 1
-                and (
-                    len(self._history) > MAX_HISTORY_REVISIONS + 1
-                    or sum(len(item) for item in self._history) > MAX_SESSION_HISTORY_BYTES
-                )
-            ):
-                del self._history[0]
-                self._cursor -= 1
-            self.revision += 1
-            self.current_bytes = output
-            self.journal.append({
-                "revision": self.revision,
-                "operation": str(operation)[:80],
-                "status": "committed",
-                "before_sha256": before_hash,
-                "after_sha256": sha256(output).hexdigest(),
-                "report": dict(report or {}),
-            })
-            if len(self.journal) > 100:
-                del self.journal[:len(self.journal) - 100]
+        self._check_revision(expected_revision)
+        if output == self.current_bytes:
             self.updated_at = time.monotonic()
             return self.snapshot()
+        before_hash = sha256(self.current_bytes).hexdigest()
+        del self._history[self._cursor + 1:]
+        self._history.append(output)
+        self._cursor += 1
+        while (
+            len(self._history) > 1
+            and (
+                len(self._history) > MAX_HISTORY_REVISIONS + 1
+                or sum(len(item) for item in self._history) > MAX_SESSION_HISTORY_BYTES
+            )
+        ):
+            del self._history[0]
+            self._cursor -= 1
+        self.revision += 1
+        self.current_bytes = output
+        self.journal.append({
+            "revision": self.revision,
+            "operation": str(operation)[:80],
+            "status": "committed",
+            "before_sha256": before_hash,
+            "after_sha256": sha256(output).hexdigest(),
+            "report": dict(report or {}),
+        })
+        if len(self.journal) > 100:
+            del self.journal[:len(self.journal) - 100]
+        self.updated_at = time.monotonic()
+        return self.snapshot()
 
     def undo(self, *, expected_revision: int) -> dict:
         with self._lock:
@@ -196,8 +221,58 @@ class PDFWorkflowSessionStore:
             )
             if stored_bytes + len(session.current_bytes) > MAX_SESSION_STORE_BYTES:
                 raise OverflowError("PDF workflow session memory budget is full; close or wait for an active session to expire.")
+            session._store = self
             self._sessions[session.session_id] = session
         return session
+
+    def _commit(
+        self,
+        session: PDFWorkflowSession,
+        output_bytes: bytes,
+        *,
+        expected_revision: int,
+        operation: str,
+        report: dict | None = None,
+    ) -> dict:
+        """Serialize commits and preflight the store-wide memory budget."""
+        with self._lock:
+            if self._sessions.get(session.session_id) is not session:
+                raise KeyError("PDF workflow session was not found or has expired.")
+            with session._lock:
+                output = bytes(output_bytes)
+                if not output.startswith(b"%PDF-"):
+                    raise ValueError("An engine adapter returned invalid PDF bytes.")
+                session._check_revision(expected_revision)
+                if output != session.current_bytes:
+                    projected_history = list(session._history[:session._cursor + 1])
+                    projected_history.append(output)
+                    while (
+                        len(projected_history) > 1
+                        and (
+                            len(projected_history) > MAX_HISTORY_REVISIONS + 1
+                            or sum(len(item) for item in projected_history)
+                            > MAX_SESSION_HISTORY_BYTES
+                        )
+                    ):
+                        del projected_history[0]
+                    other_sessions_bytes = sum(
+                        sum(len(item) for item in current._history)
+                        for current in self._sessions.values()
+                        if current is not session
+                    )
+                    projected_store_bytes = other_sessions_bytes + sum(
+                        len(item) for item in projected_history
+                    )
+                    if projected_store_bytes > MAX_SESSION_STORE_BYTES:
+                        raise OverflowError(
+                            "PDF workflow session memory budget is full; the edit was not committed."
+                        )
+                return session._commit_locked(
+                    output,
+                    expected_revision=expected_revision,
+                    operation=operation,
+                    report=report,
+                )
 
     def get(self, session_id: str) -> PDFWorkflowSession:
         with self._lock:
