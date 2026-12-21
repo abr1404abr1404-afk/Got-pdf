@@ -199,12 +199,29 @@ def wait_for_backend_health(max_attempts: int = 8) -> dict:
             else:
                 response.raise_for_status()
                 health = response.json()
-                if health.get("ok") is True and health.get("arabic_ocr_ready") is True:
+                mode = str(health.get("mode") or "").strip().lower()
+                if mode not in {"tesseract", "hybrid", "paddleocr"}:
+                    last_error = RuntimeError(
+                        "Backend health did not report a valid explicit OCR mode: "
+                        + json.dumps(health, ensure_ascii=False)[:300]
+                    )
+                elif health.get("ok") is not True:
+                    last_error = RuntimeError(
+                        "Backend health reported not-ready: "
+                        + json.dumps(health, ensure_ascii=False)[:300]
+                    )
+                elif mode == "paddleocr" and not health.get("paddleocr_enabled"):
+                    last_error = RuntimeError(
+                        "Backend reports PaddleOCR-only mode but no ready PaddleOCR engine: "
+                        + json.dumps(health, ensure_ascii=False)[:300]
+                    )
+                elif mode in {"tesseract", "hybrid"} and health.get("arabic_ocr_ready") is not True:
+                    last_error = RuntimeError(
+                        "Backend reports a Tesseract-based mode but Arabic Tesseract is not ready: "
+                        + json.dumps(health, ensure_ascii=False)[:300]
+                    )
+                else:
                     return health
-                last_error = RuntimeError(
-                    "Backend health is reachable but Arabic OCR is not ready: "
-                    + json.dumps(health, ensure_ascii=False)[:300]
-                )
         except requests.RequestException as exc:
             last_error = exc
         if attempt + 1 < max_attempts:
@@ -238,7 +255,7 @@ def main() -> None:
         print(f"Real-PDF fixture skipped because public sources were unavailable: {exc}", flush=True)
 
     mode = str(health.get("mode") or "tesseract").strip().lower()
-    paddle_available = bool(health.get("paddleocr_enabled") or health.get("paddleocr_remote_configured"))
+    paddle_available = bool(health.get("paddleocr_enabled"))
     if mode == "paddleocr":
         candidates = ["paddleocr"] if paddle_available else []
         baseline_engine = "paddleocr"
