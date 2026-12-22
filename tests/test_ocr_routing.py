@@ -93,6 +93,26 @@ class PageRoutingTests(unittest.TestCase):
     def test_explicit_tesseract_mode_does_not_start_paddle_fallback(self):
         self.assertFalse(should_try_paddle_fallback("tesseract", True, False, [], 0))
 
+    def test_malformed_and_non_finite_features_fall_back_safely(self):
+        profile = classify_page_features({
+            "width": "not-a-number", "height": float("inf"),
+            "contrast": float("nan"), "ink_ratio": "invalid",
+            "component_count": -4, "column_gutter": float("inf"),
+        })
+        self.assertEqual(profile["features"]["aspect_ratio"], 1.0)
+        self.assertEqual(profile["features"]["contrast"], 0.0)
+        self.assertEqual(profile["features"]["ink_ratio"], 0.0)
+        self.assertEqual(profile["features"]["component_count"], 0)
+        self.assertEqual(profile["features"]["column_gutter"], 0.0)
+        self.assertEqual(profile["strategy"], "enhanced_sparse")
+
+    def test_gutter_projection_ignores_invalid_non_finite_samples(self):
+        projection = [0.18] * 100
+        projection[40:60] = [float("nan"), float("inf"), "bad"] + [0.0] * 17
+        result = measure_central_gutter(projection)
+        self.assertGreaterEqual(result, 0.72)
+        self.assertLessEqual(result, 1.0)
+
     def test_handwriting_is_not_claimed_from_heuristics(self):
         profile = classify_page_features({
             "width": 1200, "height": 1600, "contrast": 60,
