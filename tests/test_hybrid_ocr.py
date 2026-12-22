@@ -7,6 +7,11 @@ import main
 
 class HybridOcrSelectionTests(unittest.TestCase):
     def setUp(self):
+        self._local_only_policy_patch = patch.object(
+            main, "local_ocr_only_enabled", return_value=False
+        )
+        self._local_only_policy_patch.start()
+        self.addCleanup(self._local_only_policy_patch.stop)
         self.image = np.full((240, 320, 3), 255, dtype=np.uint8)
         self.row = {
             "text": "المجلس",
