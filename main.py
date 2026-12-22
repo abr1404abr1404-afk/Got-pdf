@@ -49,6 +49,7 @@ from text_style import analyze_text_style
 from image_cleanup import preview_text_removal
 from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
 from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, should_try_paddle_fallback, should_route_nuqta
+from ocr_execution_policy import local_ocr_only_enabled
 from ocr_quality import (
     assess_ocr_quality, has_weak_retry_spatial_corroboration,
     should_retry_ocr_quality,
@@ -2068,13 +2069,14 @@ def _ocr_page_routing(image: np.ndarray, paddle_available: bool) -> dict:
 def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None) -> dict:
     original_height, original_width = image.shape[:2]
     ocrspace_api_key = str(globals().get("OCRSPACE_API_KEY", "") or "").strip()
-    ocrspace_fallback_enabled = bool(globals().get("OCRSPACE_FALLBACK_ENABLED", False))
+    local_only = local_ocr_only_enabled()
+    ocrspace_fallback_enabled = bool(globals().get("OCRSPACE_FALLBACK_ENABLED", False)) and not local_only
     ocrspace_all_pages = bool(globals().get("OCRSPACE_ALL_PAGES", False))
     focused_image, focus_offset = _document_focus_crop(image)
     prepared = _preprocess(focused_image)
     prepared_scale_x = prepared.shape[1] / max(1, focused_image.shape[1])
     prepared_scale_y = prepared.shape[0] / max(1, focused_image.shape[0])
-    remote_paddle_url = globals().get("PADDLEOCR_REMOTE_URL", "")
+    remote_paddle_url = "" if local_only else globals().get("PADDLEOCR_REMOTE_URL", "")
     mode = OCR_MODE if OCR_MODE in {"hybrid", "paddleocr", "tesseract"} else "hybrid"
     if engine_override:
         requested = str(engine_override).strip().lower()
@@ -2084,7 +2086,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
             raise ValueError("PaddleOCR غير مفعّل أو غير مثبت على الخادم.")
         mode = requested
     paddle_ready = _paddle_runtime_available()
-    routing = _ocr_page_routing(prepared, bool(paddle_ready or PADDLEOCR_REMOTE_URL))
+    routing = _ocr_page_routing(prepared, bool(paddle_ready or remote_paddle_url))
     preserve_strokes = bool(routing.get("preserve_strokes"))
     optional_route = routing.get("strategy") in {"enhanced_sparse", "sparse_text", "layout_aware"}
     optional_all_pages = bool(globals().get("OPTIONAL_OCR_ALL_PAGES", False))
@@ -2092,13 +2094,13 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     # Muharaf recognises segmented lines; the worker must detect page lines and return their boxes.
     muharaf_route = bool(preserve_strokes or optional_route)
     # Optional settings may be absent in extracted test harnesses or partial deployments.
-    muharaf_url = str(globals().get("MUHARAF_OCR_URL", "") or "").strip().rstrip("/")
+    muharaf_url = "" if local_only else str(globals().get("MUHARAF_OCR_URL", "") or "").strip().rstrip("/")
     muharaf_api_key = str(globals().get("MUHARAF_OCR_API_KEY", "") or "").strip()
     routing["optional_workers_all_pages"] = optional_all_pages
-    optional_urls = (("surya", globals().get("SURYA_OCR_URL", "")), ("easyocr", globals().get("EASYOCR_OCR_URL", "")))
+    optional_urls = () if local_only else (("surya", globals().get("SURYA_OCR_URL", "")), ("easyocr", globals().get("EASYOCR_OCR_URL", "")))
     routing["optional_engine_candidates"] = ([name for name, url in optional_urls if url] if optional_route else [])
     routing["muharaf_candidate"] = bool(muharaf_route and muharaf_url)
-    if mode == "paddleocr" and not (paddle_ready or PADDLEOCR_REMOTE_URL):
+    if mode == "paddleocr" and not (paddle_ready or remote_paddle_url):
         raise ValueError("PaddleOCR غير مفعّل أو غير مثبت على الخادم.")
     use_paddle_candidate = (
         mode == "paddleocr"
@@ -2259,7 +2261,7 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     )
     nuqta_route = should_route_nuqta(
         language,
-        bool(globals().get("NUQTA_OCR_URL", "")) and bool(globals().get("NUQTA_OCR_API_KEY", "")),
+        (not local_only) and bool(globals().get("NUQTA_OCR_URL", "")) and bool(globals().get("NUQTA_OCR_API_KEY", "")),
         bool(globals().get("NUQTA_OCR_ALL_PAGES", False)),
         bool(tess_rows),
         tess_mean_confidence,
@@ -2268,9 +2270,9 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
     routing["nuqta_triggered"] = nuqta_route
     routing["optional_engine_candidates"] = [
         name for name, url in (
-            ("nuqta", globals().get("NUQTA_OCR_URL", "") if nuqta_route and globals().get("NUQTA_OCR_API_KEY", "") else ""),
-            ("surya", globals().get("SURYA_OCR_URL", "")),
-            ("easyocr", globals().get("EASYOCR_OCR_URL", "")),
+            ("nuqta", globals().get("NUQTA_OCR_URL", "") if (not local_only) and nuqta_route and globals().get("NUQTA_OCR_API_KEY", "") else ""),
+            ("surya", "" if local_only else globals().get("SURYA_OCR_URL", "")),
+            ("easyocr", "" if local_only else globals().get("EASYOCR_OCR_URL", "")),
         ) if url
     ]
     # Run specialist workers only for difficult pages; each failure is isolated.
@@ -2278,13 +2280,13 @@ def _hybrid(image: np.ndarray, language: str, engine_override: str | None = None
         specialist_workers = []
         if nuqta_route:
             specialist_workers.append((
-                "nuqta", globals().get("NUQTA_OCR_URL", ""),
+                "nuqta", "" if local_only else globals().get("NUQTA_OCR_URL", ""),
                 globals().get("NUQTA_OCR_API_KEY", ""),
             ))
         if optional_route:
             specialist_workers.extend([
-                ("surya", globals().get("SURYA_OCR_URL", ""), globals().get("SURYA_OCR_API_KEY", "")),
-                ("easyocr", globals().get("EASYOCR_OCR_URL", ""), globals().get("EASYOCR_OCR_API_KEY", "")),
+                ("surya", "" if local_only else globals().get("SURYA_OCR_URL", ""), globals().get("SURYA_OCR_API_KEY", "")),
+                ("easyocr", "" if local_only else globals().get("EASYOCR_OCR_URL", ""), globals().get("EASYOCR_OCR_API_KEY", "")),
             ])
         if muharaf_route:
             specialist_workers.append(("muharaf", muharaf_url, muharaf_api_key))

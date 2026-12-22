@@ -336,6 +336,7 @@ class OcrModeTests(unittest.TestCase):
             "np": type("NumpyStub", (), {"ndarray": object}),
             "cv2": type("CV2FocusStub", (), {})(),
             "OCR_MODE": mode,
+            "local_ocr_only_enabled": lambda: False,
             "PADDLE_OCR_OPT_IN": True,
             "importlib": type("ImportlibStub", (), {"util": type("UtilStub", (), {"find_spec": staticmethod(lambda name: True)})()})(),
             "_preprocess": lambda image: image,
