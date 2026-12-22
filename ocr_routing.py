@@ -6,7 +6,31 @@ by the benchmark suite and human review.
 """
 from __future__ import annotations
 
+import math
 from typing import Any, Iterable
+
+
+def _finite_float(value: Any, default: float = 0.0) -> float:
+    """Convert untrusted feature values without allowing NaN/inf into routing."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return number if math.isfinite(number) else default
+
+
+def _bounded_float(value: Any, lower: float, upper: float, default: float = 0.0) -> float:
+    return max(lower, min(upper, _finite_float(value, default)))
+
+
+def _nonnegative_int(value: Any, default: int = 0) -> int:
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    if not math.isfinite(number):
+        return default
+    return max(0, int(number))
 
 
 def measure_central_gutter(
@@ -16,7 +40,7 @@ def measure_central_gutter(
     window_fraction: float = 0.04,
 ) -> float:
     """Measure a sustained low-ink central band, not a single whitespace gap."""
-    values = [max(0.0, min(1.0, float(value))) for value in projection]
+    values = [_bounded_float(value, 0.0, 1.0) for value in projection]
     if len(values) < 12:
         return 0.0
     start = max(0, min(len(values), int(len(values) * center_start)))
@@ -41,12 +65,14 @@ def measure_central_gutter(
 
 def classify_page_features(features: dict[str, Any]) -> dict[str, Any]:
     """Classify a rendered page from normalized, inexpensive image features."""
-    ink_ratio = max(0.0, min(1.0, float(features.get("ink_ratio", 0.0))))
-    contrast = max(0.0, min(255.0, float(features.get("contrast", 0.0))))
-    component_count = max(0, int(features.get("component_count", 0)))
-    width = max(1, int(features.get("width", 1)))
-    height = max(1, int(features.get("height", 1)))
-    column_gutter = max(0.0, min(1.0, float(features.get("column_gutter", 0.0))))
+    # Feature dictionaries may come from image-analysis adapters; treat malformed
+    # and non-finite measurements conservatively rather than crashing page OCR.
+    ink_ratio = _bounded_float(features.get("ink_ratio", 0.0), 0.0, 1.0)
+    contrast = _bounded_float(features.get("contrast", 0.0), 0.0, 255.0)
+    component_count = _nonnegative_int(features.get("component_count", 0))
+    width = max(1, _nonnegative_int(features.get("width", 1), 1))
+    height = max(1, _nonnegative_int(features.get("height", 1), 1))
+    column_gutter = _bounded_float(features.get("column_gutter", 0.0), 0.0, 1.0)
 
     if contrast < 32 or ink_ratio < 0.002 or ink_ratio > 0.48:
         kind = "low_quality_scan"
