@@ -249,7 +249,7 @@ if (pdfBuildStart < 0 || pdfBuildEnd < 0) {
   const pdfBuildCode = html.slice(pdfBuildStart, pdfBuildEnd);
   const cleanupImageAt = pdfBuildCode.indexOf("out.embedPng(Uint8Array.from(atob(encoded)");
   const cleanupDrawAt = pdfBuildCode.indexOf("cp.drawImage(ie", cleanupImageAt);
-  const textDrawAt = pdfBuildCode.indexOf("const im=await textPng(o.t,o)", cleanupDrawAt);
+  const textDrawAt = Math.max(pdfBuildCode.indexOf("const im=await textPng(o.t,o)", cleanupDrawAt), pdfBuildCode.indexOf("const im=Array.isArray(o.runs)", cleanupDrawAt));
   if (cleanupImageAt < 0 || cleanupDrawAt < cleanupImageAt) {
     failures.push("Approved OCR cleanup image must be embedded and drawn into the exported PDF.");
   }

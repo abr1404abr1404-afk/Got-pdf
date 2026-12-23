@@ -3135,7 +3135,7 @@ function mkOv(pg,o,s,wrap){
   let cvEl=null;
   if(o.cover){const c=document.createElement("div");c.className="cover";Object.assign(c.style,{left:o.cover.x*100+"%",top:o.cover.y*100+"%",width:o.cover.w*100+"%",height:o.cover.h*100+"%",background:o.cover.img?"url("+o.cover.img+") 0 0/100% 100% no-repeat":(o.cover.bg||"#fff")});cvEl=c;wrap.append(c)}
   const el=document.createElement("div"),t=document.createElement("span"),rz=document.createElement("div"),tb=document.createElement("div");
-  t.className="t";t.contentEditable="false";t.textContent=o.t;
+  t.className="t";t.contentEditable="false";t.innerHTML=Array.isArray(o.runs)&&o.runs.length?richRunsHtml(o.runs):String(o.t||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\n/g,"<br>");
   const rtlText=!!(o.rtl||o.ocrRTL||/[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]/.test(t.textContent||""));
   el._coverEl=cvEl;el.className="ov"+((o.ocrBoxW||rtlText)?" ocr-line":"");
   t.dir=rtlText?"rtl":"auto";t.style.direction=rtlText?"rtl":"ltr";t.style.unicodeBidi=rtlText?"isolate":"normal";t.style.textAlign=rtlText?"right":"left";
@@ -3148,9 +3148,23 @@ function mkOv(pg,o,s,wrap){
   el.style.left=o.x*100+"%";el.style.top=o.y*100+"%";styleOv(el,o,s);
   const place=()=>dock(el,tb);  const anchorFactor=()=>o.an==="c"?.5:o.an==="r"?1:0;  const currentRotation=()=>window.AlFaqiOverlayGeometry.normalizeAngle(Number(o.rotation)||0);  const anch=()=>{const f=anchorFactor();el.style.marginLeft="0px";el.style.transform=f===1?"translateX(-100%)":f===.5?"translateX(-50%)":"none";t.style.display="inline-block";t.style.transformOrigin="center center";const a=currentRotation();t.style.transform=a?"rotate("+a+"deg)":""};  const fitTextPosition=(x,y,angle=currentRotation())=>{const r=wrap.getBoundingClientRect();return window.AlFaqiOverlayGeometry.fitPosition({x,y,width:t.offsetWidth,height:t.offsetHeight,anchorX:anchorFactor(),rotation:angle,pageWidth:r.width,pageHeight:r.height})};
   const textFits=()=>{if(!currentRotation())return true;const r=wrap.getBoundingClientRect(),x=o.x*r.width,y=o.y*r.height,fitted=fitTextPosition(x,y);return !!fitted&&Math.abs(fitted.x-x)<=0.5&&Math.abs(fitted.y-y)<=0.5};  const rotateText=delta=>{const r=wrap.getBoundingClientRect(),next=window.AlFaqiOverlayGeometry.normalizeAngle(currentRotation()+delta);if(!window.AlFaqiOverlayGeometry.fitsAt({x:o.x*r.width,y:o.y*r.height,width:t.offsetWidth,height:t.offsetHeight,anchorX:anchorFactor(),rotation:next,pageWidth:r.width,pageHeight:r.height})){toast("لا يمكن تدوير النص بهذا المقدار دون تجاوز حدود الصفحة. حرّكه إلى الداخل أولًا.");return}o.rotation=next;anch();place()};
-  const rm=()=>{if(o.cover){o.t="";t.textContent="";el.classList.remove("sel","edit")}else{pg.ov=pg.ov.filter(v=>v!==o);el.remove()}};
+  const rm=()=>{if(o.cover){o.t="";o.runs=null;t.textContent="";el.classList.remove("sel","edit")}else{pg.ov=pg.ov.filter(v=>v!==o);document.removeEventListener("selectionchange",rememberRange);el.remove()}};
   const startEdit=(clientX,clientY)=>{t.contentEditable="true";el.classList.add("edit");pick(el);t.focus({preventScroll:true});try{let r=null;if(Number.isFinite(clientX)&&Number.isFinite(clientY)){if(document.caretRangeFromPoint)r=document.caretRangeFromPoint(clientX,clientY);else if(document.caretPositionFromPoint){const p=document.caretPositionFromPoint(clientX,clientY);if(p){r=document.createRange();r.setStart(p.offsetNode,p.offset);r.collapse(true)}}if(r&&!t.contains(r.startContainer))r=null}if(!r){r=document.createRange();r.selectNodeContents(t);r.collapse(false)}const sl=getSelection();sl.removeAllRanges();sl.addRange(r)}catch(e){}place()};
-  let lastValidText=o.t;t.oninput=()=>{    o.t=t.innerText;    if(o.ocrBoxW)fitOcrOverlay(el,o,t,wrap,s);    if(!textFits()){o.t=lastValidText;t.textContent=lastValidText;if(o.ocrBoxW)fitOcrOverlay(el,o,t,wrap,s);toast("لا يمكن توسيع النص بعد تدويره خارج حدود الصفحة. قلّصه أو حرّكه أولًا.");return}    lastValidText=o.t;anch();place()  };
+  let savedTextRange=null,lastValidText=o.t;
+  const rememberRange=()=>{const selection=getSelection();if(selection&&selection.rangeCount){const range=selection.getRangeAt(0);if(t.contains(range.startContainer)&&t.contains(range.endContainer))savedTextRange=range.cloneRange()}};
+  document.addEventListener("selectionchange",rememberRange);
+  const saveRichRuns=()=>{o.runs=richRunsFromEditor(t,o);o.t=t.innerText};
+  t.oninput=()=>{saveRichRuns();if(o.ocrBoxW)fitOcrOverlay(el,o,t,wrap,s);if(!textFits()){o.t=lastValidText;t.innerHTML=Array.isArray(o.runs)&&o.runs.length?richRunsHtml(o.runs):String(lastValidText||"");if(o.ocrBoxW)fitOcrOverlay(el,o,t,wrap,s);toast("لا يمكن توسيع النص بعد تدويره خارج حدود الصفحة. قلّصه أو حرّكه أولًا.");return}lastValidText=o.t;anch();place()};
+  const applyInlineStyle=(property,value)=>{
+    let range=null;const selection=getSelection();
+    if(selection&&selection.rangeCount&&t.contains(selection.anchorNode)&&t.contains(selection.focusNode))range=selection.getRangeAt(0).cloneRange();
+    if(!range&&savedTextRange)range=savedTextRange.cloneRange();
+    if(range&&!range.collapsed&&t.contains(range.startContainer)&&t.contains(range.endContainer)){
+      const span=document.createElement("span");span.style[property]=value;
+      try{span.append(range.extractContents());range.insertNode(span);const next=document.createRange();next.selectNodeContents(span);selection.removeAllRanges();selection.addRange(next);savedTextRange=next.cloneRange();saveRichRuns();o.t=t.innerText;return true}catch(error){}
+    }
+    return false;
+  };
   const act=()=>{pick(el);cur={o,el,k:s};Object.assign(def,{f:o.f,c:o.c,s:o.s});place()};
   t.onfocus=act;
   let lastBodyTap=null;
@@ -3180,17 +3194,17 @@ function mkOv(pg,o,s,wrap){
     rz.onpointerup=rz.onpointercancel=()=>{rz.onpointermove=null}};
   const mkB=(txt,label,fn,cls)=>{const b=document.createElement("button");b.textContent=txt;b.setAttribute("aria-label",label);b.title=label;b.onclick=fn;if(cls)b.className=cls;return b};
   const szl=document.createElement("span");szl.className="sz";szl.textContent=o.s;
-  const styleState=()=>({s:o.s,f:o.f,b:o.b,nativeFont:o.nativeFont,ocrBaseSize:o.ocrBaseSize});  let lastValidStyle=styleState();  const upd=()=>{    Object.assign(def,{f:o.f,c:o.c,s:o.s});if(o.ocrBoxW)o.ocrBaseSize=o.s;styleOv(el,o,s);    if(!textFits()){Object.assign(o,lastValidStyle);if(o.ocrBoxW)o.ocrBaseSize=lastValidStyle.ocrBaseSize;styleOv(el,o,s);toast("تغيير التنسيق سيُخرج النص المدور خارج حدود الصفحة؛ أُبقي التنسيق السابق.")}    else lastValidStyle=styleState();    szl.textContent=o.s;anch();place()  };
+  const styleState=()=>({s:o.s,f:o.f,b:o.b,nativeFont:o.nativeFont,ocrBaseSize:o.ocrBaseSize});  let lastValidStyle=styleState();  const upd=()=>{    Object.assign(def,{f:o.f,c:o.c,s:o.s});if(Array.isArray(o.runs)){o.runs.forEach(run=>{run.c=o.c;run.b=!!o.b;run.f=o.f;run.s=o.s});t.innerHTML=richRunsHtml(o.runs)}if(o.ocrBoxW)o.ocrBaseSize=o.s;styleOv(el,o,s);    if(!textFits()){Object.assign(o,lastValidStyle);if(o.ocrBoxW)o.ocrBaseSize=lastValidStyle.ocrBaseSize;styleOv(el,o,s);toast("تغيير التنسيق سيُخرج النص المدور خارج حدود الصفحة؛ أُبقي التنسيق السابق.")}    else lastValidStyle=styleState();    szl.textContent=o.s;anch();place()  };
   const mv=mkB("✥","اسحب لنقل النص",()=>{},"m");mv.onpointerdown=drag(mv,true);
-  const bb=mkB("B","خط عريض",()=>{o.b=!o.b;bb.classList.toggle("on",o.b);upd()});bb.style.fontWeight="700";bb.classList.toggle("on",!!o.b);
-  const nb=mkB("١٢٣","تحويل الأرقام بين العربية واللاتينية",()=>{const L=/[0-9]/.test(o.t),D="٠١٢٣٤٥٦٧٨٩";o.t=o.t.replace(L?/[0-9]/g:/[٠-٩]/g,c=>L?D[c]:String(D.indexOf(c)));t.textContent=o.t;upd()});
+  const bb=mkB("B","خط عريض للنص المحدد أو للمربع كاملًا",()=>{const applied=applyInlineStyle("fontWeight","700");if(!applied){o.b=!o.b;upd()}else toast("طُبّق العريض على التحديد فقط.");bb.classList.toggle("on",o.b)});bb.style.fontWeight="700";bb.classList.toggle("on",!!o.b);
+  const nb=mkB("١٢٣","تحويل الأرقام بين العربية واللاتينية",()=>{const L=/[0-9]/.test(o.t),D="٠١٢٣٤٥٦٧٨٩";o.t=o.t.replace(L?/[0-9]/g:/[٠-٩]/g,c=>L?D[c]:String(D.indexOf(c)));o.runs=null;t.textContent=o.t;upd()});
   const mb=mkB("A−","تصغير الخط",()=>{o.s=Math.max(6,o.s-2);upd()}),pb=mkB("A+","تكبير الخط",()=>{o.s=Math.min(160,o.s+2);upd()});
   const ed=mkB("✎","تعديل النص",startEdit),d=mkB("×","حذف النص",rm,"d");
   const cleanupBtn=o.cleanupBBox&&pg.src&&pg.src.blob?mkB("◌","معاينة إزالة الحبر القديم",()=>previewOcrCleanup(pg,o,wrap,el)):null;
   const cleanupUndoBtn=mkB("↶","التراجع عن إزالة الحبر",()=>{o.cover=o.cleanupPreviousCover||null;o.cleanupApplied=false;if(o.cover){const q=el._coverEl||document.createElement("div");q.className="cover";if(!q.parentNode)wrap.insertBefore(q,el);el._coverEl=q;q.style.left=o.cover.x*100+"%";q.style.top=o.cover.y*100+"%";q.style.width=o.cover.w*100+"%";q.style.height=o.cover.h*100+"%";q.style.background=o.cover.img?"url("+o.cover.img+") 0 0/100% 100% no-repeat":(o.cover.bg||"#fff")}else{if(el._coverEl)el._coverEl.remove();el._coverEl=null}delete o.cleanupPreviousCover;cleanupUndoBtn.style.display="none";toast("تم التراجع عن إزالة الحبر.")});cleanupUndoBtn.style.display=o.cleanupApplied?"":"none";el._cleanupUndo=cleanupUndoBtn;
   const sel=document.createElement("select");sel.setAttribute("aria-label","الخط");fontOpts(sel,o.f);sel.onchange=()=>{o.f=+sel.value;o.nativeFont=false;upd()};
-  const col=document.createElement("input");col.type="color";col.value=o.c;col.setAttribute("aria-label","لون النص");col.oninput=()=>{o.c=col.value;upd()};
-  const sw=["#000000","#ffffff","#c62828","#1565c0","#2e7d32","#6d4c41"].map(c=>{const b=mkB("","لون "+c,()=>{o.c=c;col.value=c;upd()},"sw");b.style.background=c;return b});
+  const col=document.createElement("input");col.type="color";col.value=o.c;col.setAttribute("aria-label","لون النص");col.oninput=()=>{if(applyInlineStyle("color",col.value)){toast("تغيّر لون التحديد فقط.");return}o.c=col.value;upd()};
+  const sw=["#000000","#ffffff","#c62828","#1565c0","#2e7d32","#6d4c41"].map(c=>{const b=mkB("","لون "+c,()=>{if(!applyInlineStyle("color",c)){o.c=c;upd()}else toast("تغيّر لون التحديد فقط.");col.value=c},"sw");b.style.background=c;return b});
   const r1=document.createElement("div"),r2=document.createElement("div");r1.className="r1";r2.className="r2";
   const al=mkB(o.an==="r"?"يمين":o.an==="c"?"وسط":"يسار","محاذاة النص: يسار / وسط / يمين",()=>{const r0=el.getBoundingClientRect(),wr=wrap.getBoundingClientRect(),nxt=o.an==="r"?"l":o.an==="c"?"r":"c",f=nxt==="c"?.5:nxt==="r"?1:0;o.an=nxt;o.x=Math.min(1,Math.max(0,(r0.left+f*r0.width-wr.left)/wr.width));el.style.left=o.x*100+"%";anch();al.textContent=nxt==="r"?"يمين":nxt==="c"?"وسط":"يسار";place()});
   const rotateLeft=mkB("↶","تدوير النص 15 درجة عكس عقارب الساعة",()=>rotateText(-15));
@@ -3352,6 +3366,63 @@ track();
 let editing=false;$("edt").onclick=()=>{editing=!editing;document.body.classList.toggle("editing",editing);$("edt").classList.toggle("on",editing);if(editing)toast("اضغط على أي سطر نصّي في الملف لتعديله. زر × يحذف السطر.")};
 $("txt").onclick=()=>{addMode=!addMode;$("txt").classList.toggle("on",addMode);document.querySelectorAll(".wrap").forEach(w=>w.classList.toggle("add",addMode));if(addMode)toast("اضغط على الصفحة في المكان الذي تريد الكتابة فيه. زر × يحذف النص.")};
 
+function richRunsHtml(runs){
+  return runs.map(run=>{
+    const text=String(run.text||"");
+    const esc=text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    const css=[];
+    if(typeof run.c==="string"&&(/^#[0-9a-f]{3,8}$/i.test(run.c)||/^rgba?\([\d\s.,%]+\)$/i.test(run.c)))css.push("color:"+run.c);
+    if(run.b)css.push("font-weight:700");
+    return css.length?"<span style=\""+css.join(";")+"\">"+esc.replace(/\n/g,"<br>")+"</span>":esc.replace(/\n/g,"<br>");
+  }).join("");
+}
+function richRunsFromEditor(root,base){
+  const runs=[];
+  const walk=(node,style={})=>{
+    if(node.nodeType===Node.TEXT_NODE){if(node.nodeValue)runs.push({text:node.nodeValue,...style});return}
+    if(node.nodeType!==Node.ELEMENT_NODE)return;
+    if(node.tagName==="BR"){runs.push({text:"\n",...style});return}
+    const next={...style},css=node.style||{};
+    if(css.color)next.c=css.color;
+    if(css.fontWeight)next.b=/bold|[6-9]00/.test(css.fontWeight);
+    if(css.fontFamily){const found=FONTS.findIndex(f=>f[1].replace(/["']/g,"")===css.fontFamily.replace(/["']/g,""));if(found>=0)next.f=found}
+    if(css.fontSize){const size=parseFloat(css.fontSize);if(Number.isFinite(size)&&size>0)next.s=size}
+    node.childNodes.forEach(child=>walk(child,next));
+  };
+  root.childNodes.forEach(node=>walk(node));
+  return runs.filter(run=>run.text).map(run=>({text:run.text,c:run.c||base.c,b:!!(run.b??base.b),f:Number.isInteger(run.f)?run.f:base.f,s:Number.isFinite(run.s)?run.s:base.s}));
+}
+async function richTextPng(runs,o){
+  const K=4,parts=(runs||[]).filter(run=>run&&typeof run.text==="string"&&run.text.length);
+  if(!parts.length)return textPng(o.t,o);
+  for(const run of parts){const fi=Number.isInteger(run.f)&&FONTS[run.f]?run.f:eff(o,run.text);try{await document.fonts.load((run.b?"700 ":"")+((run.s||o.s)*K)+"px "+FONTS[fi][1],run.text)}catch(error){}}
+  const lines=[[]];
+  parts.forEach(run=>run.text.split("\n").forEach((part,index,all)=>{if(part)lines[lines.length-1].push({...run,text:part});if(index<all.length-1)lines.push([])}));
+  const measure=document.createElement("canvas").getContext("2d");
+  const measured=lines.map(line=>{
+    const size=Math.max(1,...line.map(run=>run.s||o.s));
+    const width=line.reduce((sum,run)=>{const fi=Number.isInteger(run.f)&&FONTS[run.f]?run.f:eff(o,run.text);measure.font=(run.b?"700 ":"400 ")+(run.s||o.s)*K+"px "+FONTS[fi][1]+",Arial,sans-serif";return sum+measure.measureText(run.text).width},0);
+    return{line,size,width:Math.max(1,width),height:size*K*1.25};
+  });
+  const canvas=document.createElement("canvas"),width=Math.max(1,...measured.map(line=>line.width));
+  canvas.width=Math.ceil(width+8);canvas.height=Math.ceil(measured.reduce((sum,line)=>sum+line.height,0)+4);
+  const ctx=canvas.getContext("2d");ctx.textBaseline="alphabetic";let top=0;
+  measured.forEach(row=>{
+    const rtl=row.line.some(run=>/[\u0590-\u08ff]/.test(run.text));
+    let cursor=rtl?canvas.width-2:2;
+    const ordered=row.line;
+    const baseline=top+row.height*.76;
+    ordered.forEach(run=>{
+      const fi=Number.isInteger(run.f)&&FONTS[run.f]?run.f:eff(o,run.text);
+      ctx.font=(run.b?"700 ":"400 ")+(run.s||o.s)*K+"px "+FONTS[fi][1]+",Arial,sans-serif";
+      ctx.fillStyle=run.c||o.c;ctx.direction=rtl?"rtl":"ltr";ctx.textAlign=rtl?"right":"left";
+      const w=ctx.measureText(run.text).width;ctx.fillText(run.text,cursor,baseline);cursor+=rtl?-w:w;
+    });
+    top+=row.height;
+  });
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));
+  return{data:new Uint8Array(await blob.arrayBuffer()),w:canvas.width/K,h:canvas.height/K};
+}
 async function textPng(txt,o){
   try{await document.fonts.load((o.b?"700 ":"")+"28px "+FONTS[eff(o,txt)][1],txt)}catch(e){}
   const K=4,f=o.s*K,lh=f*1.2,lines=txt.replace(/\s+$/,"").split("\n"),c=document.createElement("canvas"),g=c.getContext("2d");
@@ -3590,7 +3661,7 @@ async function buildPdf(list){
     for(const im of pg.img||[]){const e=im.m==="image/png"?await out.embedPng(im.b):await out.embedJpg(im.b),ww=im.w*w,hh=im.hh!=null?im.hh*h:ww*im.r,left=im.x*w,bottom=h-im.y*h-hh,placement=window.AlFaqiOverlayGeometry.pdfDrawOrigin(left,bottom,ww,hh,Number(im.rotation)||0);cp.drawImage(e,{x:placement.x,y:placement.y,width:ww,height:hh,rotate:degrees(placement.rotation)})}
     for(const o of pg.ov){
       if(!o.t.trim())continue;
-      const im=await textPng(o.t,o),img=await out.embedPng(im.data);
+      const im=Array.isArray(o.runs)&&o.runs.length?await richTextPng(o.runs,o):await textPng(o.t,o),img=await out.embedPng(im.data);
       const left=o.x*w-im.w*(o.an==="c"?.5:o.an==="r"?1:0),bottom=h-o.y*h-im.h,placement=window.AlFaqiOverlayGeometry.pdfDrawOrigin(left,bottom,im.w,im.h,Number(o.rotation)||0);cp.drawImage(img,{x:placement.x,y:placement.y,width:im.w,height:im.h,rotate:degrees(placement.rotation)});
     }
     for(const a of pg.an||[]){const hc=a.t==="bk"?"#000000":a.c,col=rgb(...[1,3,5].map(i=>parseInt(hc.slice(i,i+2),16)/255));
