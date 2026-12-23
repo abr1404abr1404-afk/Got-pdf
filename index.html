@@ -666,6 +666,7 @@ async function recognizePdfPageLocally(pdf,pageNumber,language="ara+eng",options
     if(workerInUse&&window.__alfalqiTessWorker?.worker===workerInUse){
       window.__alfalqiTessWorker=null;
       try{await workerInUse.terminate()}catch(cleanupError){}
+      window.GotPdfDevice?.markEngineReady("Tesseract",false);
     }
     throw error;
   }finally{
@@ -900,6 +901,7 @@ window.imgOcr=async function(pg,lang,auto,engine){
         // A failed worker must not poison subsequent pages; discard it and retry cleanly next time.
         if(window.__alfalqiTessWorker===cached)window.__alfalqiTessWorker=null;
         try{await w.terminate()}catch(cleanupError){console.warn("OCR worker cleanup failed",cleanupError)}
+        window.GotPdfDevice?.markEngineReady("Tesseract",false);
         throw recognitionError;
       }
       pg.tables=[];
