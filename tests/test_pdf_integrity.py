@@ -100,6 +100,27 @@ class PdfIntegrityTests(unittest.TestCase):
             (item["category"], item["page"]) for item in result["violations"]
         })
 
+    def test_inventory_hashes_sensitive_links_and_annotation_contents(self):
+        document = pymupdf.open()
+        page = document.new_page(width=300, height=400)
+        page.insert_link({
+            "kind": pymupdf.LINK_URI,
+            "from": pymupdf.Rect(20, 70, 180, 95),
+            "uri": "https://private.example/account/reference",
+        })
+        page.add_text_annot((40, 120), "Private annotation content")
+        payload = document.tobytes()
+        document.close()
+
+        report = inspect_pdf_structure(payload)
+        serialized = repr(report)
+        self.assertNotIn("private.example", serialized)
+        self.assertNotIn("Private annotation content", serialized)
+        self.assertEqual(report["pages"][0]["links"]["count"], 1)
+        self.assertEqual(report["pages"][0]["annotations"]["count"], 1)
+        self.assertEqual(len(report["pages"][0]["links"]["sha256"]), 64)
+        self.assertEqual(len(report["pages"][0]["annotations"]["sha256"]), 64)
+
     def test_invalid_page_allowance_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "positive 1-based"):
             validate_pdf_preservation(make_pdf(), make_pdf(), allow_pages={"images": {0}})
