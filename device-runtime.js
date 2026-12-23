@@ -49,8 +49,9 @@
       localPdfEditing: true,
       localOcrReady: state.readyEngines.size > 0,
       readyOcrEngines: Array.from(state.readyEngines),
-      paddleRecommended: tier === "high" && wasm && worker,
-      paddleAllowed: tier !== "conservative" && wasm && worker,
+      paddleRecommended: tier === "high" && pressure === 0 && wasm && worker,
+      paddleAllowed: pressure === 0 && (tier === "high" ||
+        (tier === "balanced" && memoryKnown && memoryGB >= 6 && cores >= 6)) && wasm && worker,
       cloudFallbackRecommended: false
     };
     return { ...state.profile };
