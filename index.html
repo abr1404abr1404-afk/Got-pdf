@@ -3373,8 +3373,6 @@ function richRunsHtml(runs){
     const css=[];
     if(run.c)css.push("color:"+run.c);
     if(run.b)css.push("font-weight:700");
-    if(Number.isInteger(run.f)&&FONTS[run.f])css.push("font-family:"+FONTS[run.f][1]);
-    if(Number.isFinite(run.s)&&run.s>0)css.push("font-size:"+run.s+"px");
     return css.length?"<span style=\""+css.join(";")+"\">"+esc.replace(/\n/g,"<br>")+"</span>":esc.replace(/\n/g,"<br>");
   }).join("");
 }
@@ -3383,6 +3381,7 @@ function richRunsFromEditor(root,base){
   const walk=(node,style={})=>{
     if(node.nodeType===Node.TEXT_NODE){if(node.nodeValue)runs.push({text:node.nodeValue,...style});return}
     if(node.nodeType!==Node.ELEMENT_NODE)return;
+    if(node.tagName==="BR"){runs.push({text:"\n",...style});return}
     const next={...style},css=node.style||{};
     if(css.color)next.c=css.color;
     if(css.fontWeight)next.b=/bold|[6-9]00/.test(css.fontWeight);
