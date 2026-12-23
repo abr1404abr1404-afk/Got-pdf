@@ -5972,7 +5972,7 @@ if(engineInspectButton){
           };
         });
         // Run OCR only for pages already classified as image-only scans.
-        // Native-text pages keep the existing reconciliation path and are not rasterized.
+        // Native-text pages keep their extracted text and are not rasterized.
         if(imageOnlyPages>0){
           try{
             loadImgModule();
