@@ -3352,6 +3352,64 @@ track();
 let editing=false;$("edt").onclick=()=>{editing=!editing;document.body.classList.toggle("editing",editing);$("edt").classList.toggle("on",editing);if(editing)toast("اضغط على أي سطر نصّي في الملف لتعديله. زر × يحذف السطر.")};
 $("txt").onclick=()=>{addMode=!addMode;$("txt").classList.toggle("on",addMode);document.querySelectorAll(".wrap").forEach(w=>w.classList.toggle("add",addMode));if(addMode)toast("اضغط على الصفحة في المكان الذي تريد الكتابة فيه. زر × يحذف النص.")};
 
+function richRunsHtml(runs){
+  return runs.map(run=>{
+    const text=String(run.text||"");
+    const esc=text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    const css=[];
+    if(run.c)css.push("color:"+run.c);
+    if(run.b)css.push("font-weight:700");
+    if(Number.isInteger(run.f)&&FONTS[run.f])css.push("font-family:"+FONTS[run.f][1]);
+    if(Number.isFinite(run.s)&&run.s>0)css.push("font-size:"+run.s+"px");
+    return css.length?"<span style=\""+css.join(";")+"\">"+esc.replace(/\n/g,"<br>")+"</span>":esc.replace(/\n/g,"<br>");
+  }).join("");
+}
+function richRunsFromEditor(root,base){
+  const runs=[];
+  const walk=(node,style={})=>{
+    if(node.nodeType===Node.TEXT_NODE){if(node.nodeValue)runs.push({text:node.nodeValue,...style});return}
+    if(node.nodeType!==Node.ELEMENT_NODE)return;
+    const next={...style},css=node.style||{};
+    if(css.color)next.c=css.color;
+    if(css.fontWeight)next.b=/bold|[6-9]00/.test(css.fontWeight);
+    if(css.fontFamily){const found=FONTS.findIndex(f=>f[1].replace(/["']/g,"")===css.fontFamily.replace(/["']/g,""));if(found>=0)next.f=found}
+    if(css.fontSize){const size=parseFloat(css.fontSize);if(Number.isFinite(size)&&size>0)next.s=size}
+    node.childNodes.forEach(child=>walk(child,next));
+  };
+  root.childNodes.forEach(node=>walk(node));
+  return runs.filter(run=>run.text).map(run=>({text:run.text,c:run.c||base.c,b:!!(run.b??base.b),f:Number.isInteger(run.f)?run.f:base.f,s:Number.isFinite(run.s)?run.s:base.s}));
+}
+async function richTextPng(runs,o){
+  const K=4,parts=(runs||[]).filter(run=>run&&typeof run.text==="string"&&run.text.length);
+  if(!parts.length)return textPng(o.t,o);
+  for(const run of parts){const fi=Number.isInteger(run.f)&&FONTS[run.f]?run.f:eff(o,run.text);try{await document.fonts.load((run.b?"700 ":"")+((run.s||o.s)*K)+"px "+FONTS[fi][1],run.text)}catch(error){}}
+  const lines=[[]];
+  parts.forEach(run=>run.text.split("\n").forEach((part,index,all)=>{if(part)lines[lines.length-1].push({...run,text:part});if(index<all.length-1)lines.push([])}));
+  const measure=document.createElement("canvas").getContext("2d");
+  const measured=lines.map(line=>{
+    const size=Math.max(1,...line.map(run=>run.s||o.s));
+    const width=line.reduce((sum,run)=>{const fi=Number.isInteger(run.f)&&FONTS[run.f]?run.f:eff(o,run.text);measure.font=(run.b?"700 ":"400 ")+(run.s||o.s)*K+"px "+FONTS[fi][1]+",Arial,sans-serif";return sum+measure.measureText(run.text).width},0);
+    return{line,size,width:Math.max(1,width),height:size*K*1.25};
+  });
+  const canvas=document.createElement("canvas"),width=Math.max(1,...measured.map(line=>line.width));
+  canvas.width=Math.ceil(width+8);canvas.height=Math.ceil(measured.reduce((sum,line)=>sum+line.height,0)+4);
+  const ctx=canvas.getContext("2d");ctx.textBaseline="alphabetic";let top=0;
+  measured.forEach(row=>{
+    const rtl=row.line.some(run=>/[\u0590-\u08ff]/.test(run.text));
+    let cursor=rtl?canvas.width-2:2;
+    const ordered=rtl?[...row.line].reverse():row.line;
+    const baseline=top+row.height*.76;
+    ordered.forEach(run=>{
+      const fi=Number.isInteger(run.f)&&FONTS[run.f]?run.f:eff(o,run.text);
+      ctx.font=(run.b?"700 ":"400 ")+(run.s||o.s)*K+"px "+FONTS[fi][1]+",Arial,sans-serif";
+      ctx.fillStyle=run.c||o.c;ctx.direction=rtl?"rtl":"ltr";ctx.textAlign=rtl?"right":"left";
+      const w=ctx.measureText(run.text).width;ctx.fillText(run.text,cursor,baseline);cursor+=rtl?-w:w;
+    });
+    top+=row.height;
+  });
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));
+  return{data:new Uint8Array(await blob.arrayBuffer()),w:canvas.width/K,h:canvas.height/K};
+}
 async function textPng(txt,o){
   try{await document.fonts.load((o.b?"700 ":"")+"28px "+FONTS[eff(o,txt)][1],txt)}catch(e){}
   const K=4,f=o.s*K,lh=f*1.2,lines=txt.replace(/\s+$/,"").split("\n"),c=document.createElement("canvas"),g=c.getContext("2d");
