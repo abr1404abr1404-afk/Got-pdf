@@ -107,7 +107,8 @@ def validate_pdf_preservation(original: bytes, revised: bytes, *, allow: Iterabl
     allowed = set(allow)
     page_allowances = {category: set(pages) for category, pages in (allow_pages or {}).items()}
     unknown = (allowed | set(page_allowances)) - CATEGORIES
-    invalid_pages = {category: sorted(page for page in pages if not isinstance(page, int) or page < 1)
+    invalid_pages = {category: sorted((repr(page) for page in pages
+                                           if isinstance(page, bool) or not isinstance(page, int) or page < 1))
                      for category, pages in page_allowances.items()}
     invalid_pages = {category: pages for category, pages in invalid_pages.items() if pages}
     if invalid_pages:
