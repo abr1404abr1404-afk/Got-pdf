@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -86,6 +88,23 @@ class OcrBenchmarkMetricTests(unittest.TestCase):
                     _load_manifest(path)
             finally:
                 outside.unlink(missing_ok=True)
+
+    def test_direct_cli_execution_imports_backend_outside_repo_directory(self):
+        repo_root = Path(__file__).resolve().parents[1]
+        script = repo_root / "tools" / "ocr_benchmark.py"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "sample.png").write_bytes(b"invalid image")
+            manifest = root / "manifest.json"
+            manifest.write_text(json.dumps({"samples": [
+                {"id": "sample", "image": "sample.png", "reference": "نص"}
+            ]}), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(script), "--manifest", str(manifest),
+                 "--engines", "tesseract"],
+                cwd=root, capture_output=True, text=True, timeout=30,
+            )
+            self.assertNotIn("Could not import backend OCR dependencies", result.stderr)
 
     def test_invalid_metric_unit(self):
         with self.assertRaises(ValueError):
