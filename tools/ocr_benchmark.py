@@ -14,14 +14,14 @@ from pathlib import Path
 from typing import Iterable
 
 
-_ARABIC_DIACRITICS = re.compile(r"[\\u0610-\\u061a\\u064b-\\u065f\\u0670\\u06d6-\\u06ed]")
-_WHITESPACE = re.compile(r"\\s+")
+_ARABIC_DIACRITICS = re.compile(r"[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed]")
+_WHITESPACE = re.compile(r"\s+")
 
 
 def normalize_text(value: str) -> str:
     """Normalize Unicode and Arabic marks without folding distinct letters."""
     value = unicodedata.normalize("NFKC", value or "")
-    value = value.replace("\\u0640", "")
+    value = value.replace("\u0640", "")
     value = _ARABIC_DIACRITICS.sub("", value)
     return _WHITESPACE.sub(" ", value).strip().casefold()
 
@@ -62,7 +62,7 @@ def error_rate(reference: str, hypothesis: str, unit: str = "characters") -> flo
 
 
 def _extract_text(lines) -> str:
-    return "\\n".join(
+    return "\n".join(
         str(item.get("text", "")).strip()
         for item in lines or []
         if str(item.get("text", "")).strip()
@@ -153,7 +153,7 @@ def _load_manifest(manifest_path: Path) -> tuple[dict, list[dict], Path, str]:
 
 
 def run_benchmark(manifest_path: Path, output_path: Path, engines: list[str]) -> dict:
-    manifest, samples, manifest_root, manifest_sha256 = _load_manifest(manifest_path)
+    manifest, samples, _manifest_root, manifest_sha256 = _load_manifest(manifest_path)
 
     # Import the production pipeline so the benchmark measures the same preprocessing
     # and recognition functions used by the application.
@@ -232,7 +232,7 @@ def run_benchmark(manifest_path: Path, output_path: Path, engines: list[str]) ->
         "results": results,
     }
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return report
 
 
