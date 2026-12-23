@@ -66,13 +66,19 @@ def _signature(page) -> dict[str, Any]:
     widgets.sort(key=lambda x: json.dumps(x, sort_keys=True, ensure_ascii=False))
     images = Counter(tuple(str(v) for v in item[2:]) for item in page.get_images(full=True))
     fonts = Counter(tuple(str(v) for v in (item[1], item[2], item[3], item[4])) for item in page.get_fonts(full=True))
+    def fingerprint(items: list[Any]) -> dict[str, Any]:
+        canonical = json.dumps(items, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        return {"count": len(items), "sha256": sha256(canonical.encode("utf-8")).hexdigest()}
+
+    # Never return link targets, annotation text, form values, or resource identifiers.
     return {
         "mediabox": _rect(page.mediabox), "cropbox": _rect(page.cropbox),
         "rotation": int(page.rotation), "text_chars": len(text),
         "text_sha256": sha256(text.encode("utf-8")).hexdigest(),
-        "links": links, "annotations": annotations, "widgets": widgets,
-        "images": sorted([[list(k), n] for k, n in images.items()]),
-        "fonts": sorted([[list(k), n] for k, n in fonts.items()]),
+        "links": fingerprint(links), "annotations": fingerprint(annotations),
+        "widgets": fingerprint(widgets),
+        "images": fingerprint(sorted([[list(k), n] for k, n in images.items()])),
+        "fonts": fingerprint(sorted([[list(k), n] for k, n in fonts.items()])),
     }
 
 def _document_signatures(doc) -> dict[str, Any]:
