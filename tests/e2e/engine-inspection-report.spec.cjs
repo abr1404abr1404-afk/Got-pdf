@@ -5,59 +5,6 @@ const path = require("node:path");
 const base = process.env.APP_URL || "http://127.0.0.1:4173";
 const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf");
 
-function syntheticReconciliation(browserSnapshot) {
-  const browserText = browserSnapshot.objects.filter(item => item.kind === "text");
-  const matched = browserText.slice(0, Math.min(2, browserText.length));
-  const objects = matched.map((item, index) => ({
-    object_id: item.object_id,
-    page_id: item.page_id,
-    kind: "text",
-    bounds: item.bounds,
-    source_refs: [
-      { engine: "pymupdf", source_id: "synthetic:" + index, fingerprint: "a".repeat(64) },
-      ...item.source_refs
-    ],
-    text: item.text,
-    editable: false
-  }));
-  const firstPage = browserSnapshot.pages[0];
-  if (firstPage) {
-    objects.push({
-      object_id: "synthetic-image",
-      page_id: firstPage.page_id,
-      kind: "image",
-      bounds: { x0: 20, y0: 20, x1: 120, y1: 100 },
-      source_refs: [{ engine: "pymupdf", source_id: "synthetic:image", fingerprint: "b".repeat(64) }],
-      editable: false
-    });
-    objects.push({
-      object_id: "synthetic-vector",
-      page_id: firstPage.page_id,
-      kind: "path",
-      bounds: { x0: 140, y0: 30, x1: 180, y1: 80 },
-      source_refs: [{ engine: "pymupdf", source_id: "synthetic:path", fingerprint: "c".repeat(64) }],
-      editable: false
-    });
-  }
-  return {
-    schema_version: "1.0",
-    document_id: browserSnapshot.document_id,
-    revision: 0,
-    source_sha256: browserSnapshot.source_sha256,
-    pages: browserSnapshot.pages,
-    objects,
-    metadata: {
-      import_engine: "pymupdf",
-      reconciliation: {
-        strategy: "test-fixture",
-        matched_text_objects: matched.length,
-        unmatched_secondary_objects: browserText.length - matched.length,
-        ambiguous_candidates_preserved: true
-      }
-    }
-  };
-}
-
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -87,29 +34,10 @@ function syntheticReconciliation(browserSnapshot) {
       }
     });
 
-    let mockedRequestCount = 0;
-    await page.route("**/api/pdf/document/reconcile", async route => {
-      const body = route.request().postDataBuffer().toString("utf8");
-      const marker = 'name="browser_snapshot"\r\n\r\n';
-      const start = body.indexOf(marker);
-      if (start < 0) throw new Error("Browser snapshot field was not included in the reconcile request.");
-      const contentStart = start + marker.length;
-      const end = body.indexOf("\r\n--", contentStart);
-      if (end < 0) throw new Error("Browser snapshot multipart boundary was not found.");
-      const browserSnapshot = JSON.parse(body.slice(contentStart, end));
-      mockedRequestCount += 1;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(syntheticReconciliation(browserSnapshot))
-      });
+    const smartEditApiRequests = [];
+    page.on("request", request => {
+      if (/\/api\//.test(request.url())) smartEditApiRequests.push(request.url());
     });
-
-    await page.route("**/api/pdf/operations/plan", route => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ schema_version: "1.0", selected_engine: "test-plan", recommendations: [] })
-    }));
 
     await page.goto(base, { waitUntil: "domcontentloaded" });
     await page.locator("#file").setInputFiles(fixture);
@@ -168,8 +96,8 @@ function syntheticReconciliation(browserSnapshot) {
     await smartEditButton.click();
     await page.locator("#engineInspectionReport.on").waitFor({ state: "visible", timeout: 90000 });
 
-    if (mockedRequestCount !== 1) {
-      throw new Error("Expected exactly one reconciliation request, got " + mockedRequestCount);
+    if (smartEditApiRequests.length) {
+      throw new Error("Smart Edit must remain browser-local and make no API requests: " + smartEditApiRequests.join(", "));
     }
     const title = await page.locator("#engineInspectionReportTitle").textContent();
     if (!title.includes("تقرير فحص محركات PDF")) {
@@ -191,6 +119,9 @@ function syntheticReconciliation(browserSnapshot) {
     const payload = JSON.parse(fs.readFileSync(savedPath, "utf8"));
     if (payload.schema_version !== "1.0" || payload.documents?.length !== 1) {
       throw new Error("Inspection report JSON has an unexpected schema.");
+    }
+    if (payload.documents[0].analysis_mode !== "local_only") {
+      throw new Error("Inspection report must disclose local-only analysis mode: " + payload.documents[0].analysis_mode);
     }
     const savedSummary = payload.documents[0].summary;
     if (!Number.isFinite(savedSummary.pageCount) || savedSummary.pageCount < 1) {
@@ -225,7 +156,8 @@ function syntheticReconciliation(browserSnapshot) {
     if (pageErrors.length) throw new Error("Browser errors: " + pageErrors.join(" | "));
     console.log(JSON.stringify({
       status: "passed",
-      mockedReconciliationRequests: mockedRequestCount,
+      smartEditApiRequests: smartEditApiRequests.length,
+      analysisMode: payload.documents[0].analysis_mode,
       pages: savedSummary.pageCount,
       matchedTextObjects: savedSummary.matching.matchedTextObjects,
       browserTextObjects: savedSummary.matching.browserTextObjects,
