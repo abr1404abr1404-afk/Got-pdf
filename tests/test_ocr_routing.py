@@ -1,6 +1,6 @@
 import unittest
 
-from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, should_try_paddle_fallback, strategy_preserves_strokes
+from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, should_route_nuqta, should_try_paddle_fallback, strategy_preserves_strokes
 
 
 class PageRoutingTests(unittest.TestCase):
@@ -92,6 +92,24 @@ class PageRoutingTests(unittest.TestCase):
 
     def test_explicit_tesseract_mode_does_not_start_paddle_fallback(self):
         self.assertFalse(should_try_paddle_fallback("tesseract", True, False, [], 0))
+
+    def test_paddle_fallback_treats_non_finite_confidence_as_weak(self):
+        rows = [{"text": "نص"}]
+        for confidence in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(confidence=confidence):
+                self.assertTrue(should_try_paddle_fallback("hybrid", True, False, rows, confidence))
+
+    def test_paddle_fallback_treats_non_finite_threshold_as_invalid(self):
+        self.assertTrue(should_try_paddle_fallback(
+            "hybrid", True, False, [{"text": "نص"}], 80.0, float("nan")
+        ))
+
+    def test_nuqta_routes_non_finite_confidence_conservatively(self):
+        for confidence in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(confidence=confidence):
+                self.assertTrue(should_route_nuqta(
+                    "ara", True, False, True, confidence
+                ))
 
     def test_malformed_and_non_finite_features_fall_back_safely(self):
         profile = classify_page_features({
