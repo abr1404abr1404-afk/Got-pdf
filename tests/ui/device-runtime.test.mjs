@@ -39,7 +39,7 @@ assert.equal(strong.api.getProfile().localOcrReady, true);
 
 const medium = loadRuntime({ hardwareConcurrency: 6, deviceMemory: 4, userAgent: "Android Chrome" });
 assert.equal(medium.api.getOcrPlan().tier, "balanced");
-assert.equal(medium.api.getOcrPlan().allowPaddle, true);
+assert.equal(medium.api.getOcrPlan().allowPaddle, false, "4 GB devices keep the lightweight Tesseract baseline");
 assert.equal(medium.api.getOcrPlan().enableLayoutTiles, false);
 
 const weak = loadRuntime({
