@@ -69,10 +69,10 @@ from pdf_overlay_render_plan import build_overlay_render_plan
 from pdf_workflow_session import PDFWorkflowSessionStore, WorkflowRevisionConflict
 from pdf_integrity import validate_pdf_preservation
 
-def _require_workflow_pdf_preservation(original: bytes, revised: bytes, *, allow: set[str] = set(), allow_pages: dict | None = None, operation: str) -> dict:
+def _require_workflow_pdf_preservation(original: bytes, revised: bytes, *, allow: set[str] | None = None, allow_pages: dict | None = None, operation: str) -> dict:
     """Reject unexplained structural changes before a workflow revision is committed."""
     try:
-        report = validate_pdf_preservation(original, revised, allow=allow, allow_pages=allow_pages)
+        report = validate_pdf_preservation(original, revised, allow=allow or (), allow_pages=allow_pages)
     except ValueError as exc:
         raise HTTPException(422, f"تعذّر التحقق البنيوي من ناتج {operation}: {exc}") from exc
     if not report["valid"]:
@@ -3722,7 +3722,11 @@ async def apply_pdf_workflow_redaction(
     redaction_rows = redaction_payload.get("regions", []) if isinstance(redaction_payload, dict) else redaction_payload
     redaction_pages = {
         int(item["page"]) for item in redaction_rows
-        if isinstance(item, dict) and isinstance(item.get("page"), int) and item["page"] >= 1
+        if isinstance(item, dict)
+        and not isinstance(item.get("page"), bool)
+        and isinstance(item.get("page"), (int, str))
+        and str(item["page"]).isdigit()
+        and int(item["page"]) >= 1
     }
     integrity = _require_workflow_pdf_preservation(
         current, output, allow={"fonts", "metadata"},
