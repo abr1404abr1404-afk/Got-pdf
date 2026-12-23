@@ -3635,9 +3635,15 @@ async def apply_pdf_workflow_image_edits(
         int(item["page"]) for item in parsed
         if isinstance(item, dict) and isinstance(item.get("page"), int) and item["page"] >= 1
     }
+    # OCR recovery may rebuild image-backed pages while adding a searchable text layer.
+    # Permit image-resource changes only on pages explicitly edited or actually OCR-processed.
+    ocr_processed_pages = {
+        int(item["page"]) for item in report.get("ocr_pages", [])
+        if isinstance(item, dict) and isinstance(item.get("page"), int) and item["page"] >= 1
+    }
     integrity = _require_workflow_pdf_preservation(
         current, output, allow={"fonts", "metadata"},
-        allow_pages={"images": edited_image_pages},
+        allow_pages={"images": edited_image_pages | ocr_processed_pages},
         operation="embedded_image_edit_then_ocr",
     )
     report["integrity_validation"] = integrity
