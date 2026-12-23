@@ -5687,7 +5687,7 @@ function showEngineInspectionReport(reports){
     close.setAttribute("aria-label","إغلاق تقرير الفحص");
     close.addEventListener("click",closeEngineInspectionReport);
     header.append(title,close);
-    const intro=engineReportElement("p","", "ملخص بنية الصفحات والعناصر، ومدى تطابق مقاطع النص بين PDF.js وPyMuPDF. الفحص لا يعدّل الملف الأصلي.");
+    const intro=engineReportElement("p","", "ملخص محلي لبنية الصفحات والعناصر وطبقة النص ونتائج OCR للصفحات المصوّرة. الفحص لا يرفع المستند ولا يعدّل الملف الأصلي.");
     const list=engineReportElement("div","engine-report-list");
     list.id="engineInspectionReportList";
     const note=engineReportElement("p","engine-report-note", "مهم: المطابقة تؤكد تشابه النص والهندسة فقط. العناصر المستوردة تظل للقراءة والفحص، ولا يعني التقرير أنها أصبحت قابلة للتحرير.");
@@ -5772,7 +5772,7 @@ function showEngineInspectionReport(reports){
       const paragraphSection=engineReportElement("section","engine-report-workflow");
       paragraphSection.append(engineReportElement("h4","","تحليل الفقرات ومساراتها الأولية"));
       paragraphSection.append(engineReportElement("p","engine-report-note",
-        "استخرج الفلقي الفقرات من مقاطع النص الأصلية عبر PyMuPDF. هذه توصيات أولية وليست إذنًا بتعديل النص؛ تظل الفقرات للقراءة فقط حتى اجتياز اختبار إعادة الكتابة وفتح الملف مجددًا."
+        "استُخرجت هذه المقاطع محليًا من طبقة النص الأصلية عبر PDF.js. هذه توصيات أولية وليست إذنًا بتعديل النص؛ تظل الفقرات للقراءة فقط حتى اجتياز اختبار إعادة الكتابة وفتح الملف مجددًا."
       ));
       const paragraphList=engineReportElement("ol","engine-report-workflow-steps");
       for(const plan of report.paragraphPlans){
@@ -5877,7 +5877,6 @@ if(engineInspectButton){
     button.disabled=true;
     const originalLabel=button.querySelector(".lb")?.textContent||"تعديل ذكي";
     if(button.querySelector(".lb"))button.querySelector(".lb").textContent="جارٍ تحليل الملف…";
-    const base=(window.ALFALQI_API_BASE||"https://got-pdf.onrender.com").trim().replace(/\/$/,"");
     let matched=0,totalText=0,completed=0;
     try{
       for(const index of documentIndexes){
@@ -5902,27 +5901,35 @@ if(engineInspectButton){
           !page.localAnalysisAvailable ||
           Number(page.counts.text)===0 && Number(page.counts.vector)>0
         );
-        let result;
-        let renderUsed=false;
+        const localLimitations=[];
         if(needsRender){
-          const reasons=[];
-          if(localPages.some(page=>Number(page.counts.text)>0))reasons.push("تحليل الفقرات ومقاطع النص عبر محرك المستند");
-          if(localPages.some(page=>Number(page.counts.image)>0))reasons.push("صور أو صفحات ممسوحة تحتاج فحص OCR");
-          if(localPages.some(page=>Number(page.counts.text)===0))reasons.push("صفحات لا تحتوي طبقة نصية قابلة للاستخراج");
-          if(localPages.some(page=>!page.localAnalysisAvailable))reasons.push("فحص محلي غير مكتمل لعناصر الصفحة");
-          toast("يحتاج هذا الملف إلى Render بسبب: "+reasons.join("، ")+" — جارٍ إرسال نسخة التحليل إلى خادم الفلقي.");
-          const form=new FormData();
-          form.append("file",new Blob([doc.bytes],{type:"application/pdf"}),doc.name||"document.pdf");
-          form.append("browser_snapshot",JSON.stringify(browserSnapshot));
-          const response=await fetch(base+"/api/pdf/document/reconcile",{method:"POST",body:form});
-          const payload=await response.json().catch(()=>({}));
-          if(!response.ok)throw new Error(payload.detail||("تعذّر تحليل "+(doc.name||"PDF")+" ("+response.status+")."));
-          result=payload;
-          renderUsed=true;
-          result.metadata={...(result.metadata||{}),analysis_mode:"render_reconciliation"};
-        }else{
-          result={...browserSnapshot,pages:localPages,metadata:{...browserSnapshot.metadata,reconciliation:{matched_text_objects:0,unmatched_secondary_objects:browserTextObjects},analysis_mode:"local_only"}};
+          if(localPages.some(page=>Number(page.counts.image)>0))localLimitations.push("صفحات الصور ستُحلل محليًا بواسطة Tesseract عند توفره.");
+          if(localPages.some(page=>!page.localAnalysisAvailable))localLimitations.push("تحليل بعض عناصر الرسم المحلي غير متاح في هذا المتصفح.");
+          toast("يعمل التعديل الذكي محليًا فقط. قد تكون بعض تفاصيل العناصر غير مكتملة، ولن يتم رفع الملف إلى أي خادم.");
         }
+        const localParagraphs=browserSnapshot.objects.filter(object=>object&&object.kind==="text").map((object,index)=>({
+          paragraph_id:object.object_id||("local-text-"+(index+1)),
+          page_id:object.page_id||"",
+          text:object.text||"",
+          bounds:object.bounds||{},
+          span_ids:[],
+          native_editability:{
+            candidate:false,route:"manual_review",
+            reason:"تحليل محلي أولي؛ يلزم التحقق من الخطوط والهندسة قبل أي تحرير للنص الأصلي."
+          }
+        }));
+        const result={
+          ...browserSnapshot,
+          pages:localPages,
+          paragraphs:localParagraphs,
+          metadata:{
+            ...(browserSnapshot.metadata||{}),
+            reconciliation:{matched_text_objects:0,unmatched_secondary_objects:browserTextObjects},
+            analysis_mode:"local_only",
+            local_limitations:localLimitations
+          }
+        };
+        const renderUsed=false;
         doc.engineInspection=result;
         doc.engineInspectionUsedRender=renderUsed;
         doc.engineInspectionBrowserTextCount=browserTextObjects;
@@ -5956,30 +5963,45 @@ if(engineInspectButton){
         // Native-text pages keep the existing reconciliation path and are not rasterized.
         if(imageOnlyPages>0){
           try{
-            const ocrForm=new FormData();
-            ocrForm.append("file",new Blob([doc.bytes],{type:"application/pdf"}),doc.name||"document.pdf");
-            ocrForm.append("include_document_snapshot","true");
-            const ocrResponse=await fetch(base+"/api/ocr/pdf",{method:"POST",body:ocrForm});
-            const ocrPayload=await ocrResponse.json().catch(()=>({}));
-            if(!ocrResponse.ok)throw new Error(ocrPayload.detail||("تعذّر فحص صفحات OCR ("+ocrResponse.status+")."));
-            const ocrSnapshot=ocrPayload.document_snapshot;
-            if(!ocrSnapshot||!Array.isArray(ocrSnapshot.pages)||!Array.isArray(ocrSnapshot.objects)){
-              throw new Error("استجابة OCR لا تحتوي لقطة مستند صالحة.");
+            loadImgModule();
+            if(!window.GotPdfLocalOCR||typeof window.GotPdfLocalOCR.recognizePdfPage!=="function"){
+              throw new Error("محرك OCR المحلي غير جاهز؛ أعد المحاولة بعد تحميل وحدة OCR.");
             }
-            const scanPageNumbers=new Set((result.pages||[]).filter(page=>
+            const scanPages=(result.pages||[]).filter(page=>
               page.content_type==="possible_scan"||
               (Number(page.counts?.text)===0&&Number(page.counts?.image)>0)
-            ).map(page=>Number(page.page_number)||Number(page.index)+1).filter(number=>number>0));
-            const ocrPageNumbers=new Map(ocrSnapshot.pages.map(page=>[page.page_id,Number(page.index)+1]));
-            const ocrPlans=ocrSnapshot.objects.filter(object=>
-              object&&object.kind==="text"&&typeof object.text==="string"&&object.text.trim()&&
-              scanPageNumbers.has(ocrPageNumbers.get(object.page_id))
-            ).map((object,index)=>{
-              const pageIndex=ocrPageNumbers.get(object.page_id)-1;
+            );
+            const ocrObjects=[];
+            for(const scanPage of scanPages){
+              const pageNumber=Number(scanPage.page_number)||Number(scanPage.index)+1;
+              const recognized=await window.GotPdfLocalOCR.recognizePdfPage(doc.pdf,pageNumber,"ara+eng");
+              (recognized.lines||[]).forEach((line,lineIndex)=>{
+                if(!line.text||!line.bounds)return;
+                ocrObjects.push({
+                  object_id:"local-ocr-"+pageNumber+"-"+(lineIndex+1),
+                  page_id:scanPage.page_id||"",
+                  kind:"text",
+                  text:line.text,
+                  bounds:line.bounds,
+                  confidence:line.confidence,
+                  editable:false,
+                  metadata:{source_engine:"tesseract-browser",page_number:pageNumber}
+                });
+              });
+            }
+            const ocrPageNumbers=new Map(scanPages.map(page=>[page.page_id,Number(page.index)+1]));
+            const ocrSnapshot={
+              schema_version:"1.0",
+              pages:scanPages.map(page=>({page_id:page.page_id,index:page.index})),
+              objects:ocrObjects,
+              metadata:{engine:"Tesseract المحلي",mode:"local_only",page_count:scanPages.length,object_count:ocrObjects.length}
+            };
+            const ocrPlans=ocrObjects.map((object,index)=>{
+              const pageNumber=ocrPageNumbers.get(object.page_id)||Number(object.metadata.page_number)||"—";
               return {
-                paragraphId:"ocr-"+(object.object_id||index+1),
+                paragraphId:object.object_id||("local-ocr-"+(index+1)),
                 pageId:object.page_id||"",
-                pageNumber:pageIndex>=0?pageIndex+1:"—",
+                pageNumber,
                 text:object.text,
                 bounds:object.bounds||{},
                 spanCount:0,
@@ -5987,18 +6009,17 @@ if(engineInspectButton){
                 editable:false,
                 candidateForPreview:false,
                 previewOperation:null,
-                label:"نص OCR يحتاج مراجعة",
-                reason:"نص مستخرج بصريًا؛ راجع دقته وموضعه يدويًا. لا يُعد نصًا أصليًا قابلًا للتحرير.",
+                label:"نص OCR محلي يحتاج مراجعة",
+                reason:"نص مستخرج على جهازك؛ راجع دقته وموضعه يدويًا. لا يُعد نصًا أصليًا قابلًا للتحرير.",
                 confidence:object.confidence??null
               };
             });
             doc.engineOcrSnapshot=ocrSnapshot;
             doc.engineParagraphPlans.push(...ocrPlans);
-            const recognized=ocrPlans.length;
-            toast("أُضيفت "+recognized+" سطر OCR من الصفحات الممسوحة إلى تقرير المراجعة فقط؛ لم يُجرَ أي تعديل على PDF.");
+            toast("اكتمل OCR المحلي لـ "+ocrPlans.length+" سطرًا من الصفحات المصوّرة؛ راجع النص قبل الاعتماد.");
           }catch(ocrError){
-            console.warn("Optional scanned-page OCR analysis unavailable:",ocrError);
-            toast("اكتمل تحليل بنية PDF، لكن تعذّر OCR لبعض الصفحات الممسوحة: "+(ocrError.message||"خطأ غير معروف"));
+            console.warn("Local scanned-page OCR unavailable:",ocrError);
+            toast("اكتمل الفحص المحلي، لكن تعذّر OCR لبعض الصفحات: "+(ocrError.message||"خطأ غير معروف"));
           }
         }
         doc.enginePagePlans=(result.pages||[]).map(page=>{
@@ -6023,25 +6044,19 @@ if(engineInspectButton){
           }
           return {pageNumber:Number(page.page_number)||Number(page.index)+1||0,route,label,reason,textCount,imageCount,vectorCount};
         });
-        try{
-          const workflowResponse=await fetch(base+"/api/pdf/operations/plan",{
-            method:"POST",
-            headers:{"Content-Type":"application/json"},
-            body:JSON.stringify({
-              operations:["edit_document"],
-              context:{
-                has_sufficient_native_text:nativeTextPages===(result.pages||[]).length,
-                native_text_pages:nativeTextPages,
-                image_only_or_scan_pages:imageOnlyPages
-              }
-            })
-          });
-          const workflowPayload=await workflowResponse.json().catch(()=>({}));
-          doc.engineWorkflowPlan=workflowResponse.ok?workflowPayload:null;
-        }catch(workflowError){
-          console.warn("Unified PDF edit workflow plan unavailable:",workflowError);
-          doc.engineWorkflowPlan=null;
-        }
+        doc.engineWorkflowPlan={
+          status:"local_read_only",
+          selected_engines:["PDF.js المحلي","Tesseract المحلي"],
+          steps:[
+            {id:"inspect",purpose:"فحص بنية PDF وطبقة النص",engine:"PDF.js",when:"always"},
+            {id:"ocr_scans",purpose:"استخراج النص من الصفحات المصوّرة",engine:"Tesseract.js",when:"image_only_pages>0"},
+            {id:"review",purpose:"مراجعة النصوص ومربعاتها قبل أي تعديل",engine:"المستخدم",when:"after_analysis"}
+          ],
+          specialist_candidates:{
+            paddleocr_browser:{runtime_available:Boolean(window.GotPdfPaddleOCR),reason:"محرك اختياري تجريبي للأجهزة المتوسطة والقوية."},
+            webgpu:{runtime_available:false,reason:"اكتشاف WebGPU لا يعني أن نموذج OCR يستخدم GPU حاليًا."}
+          }
+        };
         matched+=Number(result.metadata?.reconciliation?.matched_text_objects)||0;
         completed++;
       }
