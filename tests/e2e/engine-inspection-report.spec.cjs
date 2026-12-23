@@ -104,7 +104,7 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
       throw new Error("The inspection report dialog title is missing: " + title);
     }
     const reportText = await page.locator("#engineInspectionReport").innerText();
-    for (const expected of ["مقاطع النص المكتشفة", "نسبة مطابقة النص بين المحركات", "العناصر المتجهية", "الأبعاد (نقطة)"]) {
+    for (const expected of ["مقاطع النص المكتشفة", "مطابقة المحركات (غير متاحة في التحليل المحلي)", "العناصر المتجهية", "الأبعاد (نقطة)"]) {
       if (!reportText.includes(expected)) throw new Error("Inspection report is missing: " + expected);
     }
     if (!reportText.includes("real-dubai-law.pdf")) {
