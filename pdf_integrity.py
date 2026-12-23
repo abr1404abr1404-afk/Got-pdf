@@ -96,17 +96,24 @@ def inspect_pdf_structure(data: bytes) -> dict[str, Any]:
     finally:
         doc.close()
 
-def validate_pdf_preservation(original: bytes, revised: bytes, *, allow: Iterable[str] = ()) -> dict[str, Any]:
-    """Fail closed on structural changes not explicitly allowed by the caller."""
+def validate_pdf_preservation(original: bytes, revised: bytes, *, allow: Iterable[str] = (), allow_pages: dict[str, Iterable[int]] | None = None) -> dict[str, Any]:
+    """Fail closed on structural changes not explicitly allowed globally or on named 1-based pages."""
     allowed = set(allow)
-    unknown = allowed - CATEGORIES
+    page_allowances = {category: set(pages) for category, pages in (allow_pages or {}).items()}
+    unknown = (allowed | set(page_allowances)) - CATEGORIES
+    invalid_pages = {category: sorted(page for page in pages if not isinstance(page, int) or page < 1)
+                     for category, pages in page_allowances.items()}
+    invalid_pages = {category: pages for category, pages in invalid_pages.items() if pages}
+    if invalid_pages:
+        raise ValueError("Page allowances must contain positive 1-based page numbers.")
     if unknown:
         raise ValueError(f"Unknown preservation categories: {', '.join(sorted(unknown))}.")
     before, after = inspect_pdf_structure(original), inspect_pdf_structure(revised)
     changes = []
     def record(category, page, old, new):
+        is_allowed = category in allowed or (page is not None and page in page_allowances.get(category, set()))
         if old != new:
-            changes.append({"category": category, "page": page, "allowed": category in allowed,
+            changes.append({"category": category, "page": page, "allowed": is_allowed,
                             "before": old, "after": new})
     record("page_count", None, before["page_count"], after["page_count"])
     record("toc", None,
@@ -134,7 +141,7 @@ def validate_pdf_preservation(original: bytes, revised: bytes, *, allow: Iterabl
     return {"valid": not violations, "original_page_count": before["page_count"],
         "revised_page_count": after["page_count"], "structural_changes": changes,
         "text_changes": text_changes, "violations": violations,
-        "checked_categories": sorted(CATEGORIES), "allowed_categories": sorted(allowed),
+        "checked_categories": sorted(CATEGORIES), "allowed_categories": sorted(allowed), "allowed_pages": {key: sorted(value) for key, value in sorted(page_allowances.items())},
         "scope": "read_only_structural_validation",
         "limitations": [
             "Text fingerprints detect change but do not assess semantic correctness or reading order.",
