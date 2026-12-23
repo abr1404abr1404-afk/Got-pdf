@@ -8,7 +8,7 @@ import pymupdf
 
 MAX_INPUT_BYTES = 50 * 1024 * 1024
 MAX_PAGES = 200
-CATEGORIES = {"page_count", "geometry", "rotation", "links", "annotations", "widgets", "images", "fonts"}
+CATEGORIES = {"page_count", "geometry", "rotation", "links", "annotations", "widgets", "images", "fonts", "toc", "metadata"}
 
 def _open(data: bytes, label: str):
     if not isinstance(data, (bytes, bytearray)) or not data:
@@ -75,13 +75,24 @@ def _signature(page) -> dict[str, Any]:
         "fonts": sorted([[list(k), n] for k, n in fonts.items()]),
     }
 
+def _document_signatures(doc) -> dict[str, Any]:
+    """Hash document-level navigation and metadata without exposing their contents."""
+    toc = doc.get_toc()
+    metadata = doc.metadata or {}
+    canonical_metadata = {str(key): str(value or "") for key, value in sorted(metadata.items())}
+    return {
+        "toc_entries": len(toc),
+        "toc_sha256": sha256(json.dumps(toc, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest(),
+        "metadata_present": bool(any(canonical_metadata.values())),
+        "metadata_sha256": sha256(json.dumps(canonical_metadata, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest(),
+    }
+
 def inspect_pdf_structure(data: bytes) -> dict[str, Any]:
-    """Return a privacy-conscious inventory; extracted text is never returned."""
+    """Return a privacy-conscious inventory; extracted text and metadata values are never returned."""
     doc = _open(data, "PDF")
     try:
         return {"page_count": doc.page_count, "pages": [_signature(p) for p in doc],
-                "toc_entries": len(doc.get_toc()),
-                "metadata_present": bool(doc.metadata and any(doc.metadata.values()))}
+                **_document_signatures(doc)}
     finally:
         doc.close()
 
@@ -98,6 +109,12 @@ def validate_pdf_preservation(original: bytes, revised: bytes, *, allow: Iterabl
             changes.append({"category": category, "page": page, "allowed": category in allowed,
                             "before": old, "after": new})
     record("page_count", None, before["page_count"], after["page_count"])
+    record("toc", None,
+           {"entries": before["toc_entries"], "sha256": before["toc_sha256"]},
+           {"entries": after["toc_entries"], "sha256": after["toc_sha256"]})
+    record("metadata", None,
+           {"present": before["metadata_present"], "sha256": before["metadata_sha256"]},
+           {"present": after["metadata_present"], "sha256": after["metadata_sha256"]})
     for index in range(min(before["page_count"], after["page_count"])):
         old, new, number = before["pages"][index], after["pages"][index], index + 1
         record("geometry", number,
