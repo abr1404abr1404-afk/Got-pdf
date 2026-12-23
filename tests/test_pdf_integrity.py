@@ -122,8 +122,12 @@ class PdfIntegrityTests(unittest.TestCase):
         self.assertEqual(len(report["pages"][0]["annotations"]["sha256"]), 64)
 
     def test_invalid_page_allowance_is_rejected(self):
-        with self.assertRaisesRegex(ValueError, "positive 1-based"):
-            validate_pdf_preservation(make_pdf(), make_pdf(), allow_pages={"images": {0}})
+        for invalid_page in (0, True, -1):
+            with self.subTest(page=invalid_page):
+                with self.assertRaisesRegex(ValueError, "positive 1-based"):
+                    validate_pdf_preservation(
+                        make_pdf(), make_pdf(), allow_pages={"images": {invalid_page}}
+                    )
 
     def test_unknown_allow_category_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Unknown preservation"):
