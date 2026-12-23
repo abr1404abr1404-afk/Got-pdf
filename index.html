@@ -5653,7 +5653,9 @@ function downloadEngineInspectionReport(reports){
   const payload={
     schema_version:"1.0",
     generated_at:new Date().toISOString(),
-    report_scope:"PDF structure and cross-engine text matching only; no PDF bytes are included.",
+    report_scope:reports.every(report=>report.analysisMode==="local_only")
+      ?"PDF structure and local analysis only; no PDF bytes are included."
+      :"PDF structure and cross-engine text matching only; no PDF bytes are included.",
     documents:reports.map(report=>({
       file_name:report.fileName||"PDF",
       inspected_at:report.inspectedAt||null,
@@ -5754,7 +5756,9 @@ function showEngineInspectionReport(reports){
     appendMetric(stats,summary.pageCount,"عدد الصفحات");
     appendMetric(stats,summary.totalObjects,"العناصر المكتشفة");
     appendMetric(stats,summary.counts.text,"مقاطع النص المكتشفة");
-    appendMetric(stats,summary.matching.percent===null?"غير متاحة":summary.matching.percent+"%",report.usedRender?"نسبة مطابقة النص بين المحركات":"مطابقة المحركات (لم يُستخدم Render)");
+    appendMetric(stats,summary.matching.percent===null?"غير متاحة":summary.matching.percent+"%",
+      report.analysisMode==="local_only"?"مطابقة المحركات (غير متاحة في التحليل المحلي)":
+      report.usedRender?"نسبة مطابقة النص بين المحركات":"مطابقة المحركات (لم يُستخدم Render)");
     appendMetric(stats,summary.matching.matchedTextObjects+"/"+summary.matching.browserTextObjects,"المقاطع المتطابقة / المقاطع في المتصفح");
     appendMetric(stats,summary.matching.unmatchedBrowserTextObjects,"مقاطع متصفح غير مؤكدة");
     appendMetric(stats,summary.counts.image,"الصور");
