@@ -69,6 +69,22 @@ from pdf_overlay_render_plan import build_overlay_render_plan
 from pdf_workflow_session import PDFWorkflowSessionStore, WorkflowRevisionConflict
 from pdf_integrity import validate_pdf_preservation
 
+def _require_workflow_pdf_preservation(original: bytes, revised: bytes, *, allow: set[str], operation: str) -> dict:
+    """Reject unexplained structural changes before a workflow revision is committed."""
+    try:
+        report = validate_pdf_preservation(original, revised, allow=allow)
+    except ValueError as exc:
+        raise HTTPException(422, f"تعذّر التحقق البنيوي من ناتج {operation}: {exc}") from exc
+    if not report["valid"]:
+        raise HTTPException(
+            422,
+            detail={
+                "message": f"أُوقف حفظ {operation} بسبب تغيّر بنيوي غير مسموح في PDF.",
+                "integrity": report,
+            },
+        )
+    return report
+
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
 try:
@@ -3485,12 +3501,19 @@ async def commit_client_pdf_workflow_revision(
         raise HTTPException(422, str(exc)) from exc
     except Exception as exc:
         raise HTTPException(415, "تعذّر التحقق من ملف PDF الذي أعاده المحرر.") from exc
+    integrity = None
+    if operation != "browser_overlay_export":
+        allowed = {"fonts", "metadata"} if operation == "pdfium_editcore_native_export" else {"fonts", "widgets", "metadata"}
+        integrity = _require_workflow_pdf_preservation(
+            current, output, allow=allowed, operation=operation
+        )
     try:
         state = session.commit(
             output,
             expected_revision=expected_revision,
             operation=operation,
-            report={"engine": engine_name, "operation": operation, "page_count": page_count},
+            report={"engine": engine_name, "operation": operation, "page_count": page_count,
+                    "integrity_validation": integrity},
         )
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -3531,12 +3554,16 @@ async def apply_pdf_workflow_searchable_layer(
         raise HTTPException(422, str(exc)) from exc
     if len(output) > MAX_CONVERTED_MB * 1024 * 1024:
         raise HTTPException(413, "حجم PDF الناتج يتجاوز الحد المسموح.")
+    integrity = _require_workflow_pdf_preservation(
+        current, output, allow={"fonts", "metadata"}, operation="reviewed_ocr_text_layer"
+    )
     try:
         state = session.commit(
             output,
             expected_revision=expected_revision,
             operation="reviewed_ocr_text_layer",
-            report={"ocr_payload_bytes": len(ocr_data.encode("utf-8"))},
+            report={"ocr_payload_bytes": len(ocr_data.encode("utf-8")),
+                    "integrity_validation": integrity},
         )
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -3604,6 +3631,11 @@ async def apply_pdf_workflow_image_edits(
     report["image_operations"] = len(parsed)
     report["source_modified"] = True
     report["upstream_operation"] = "embedded_image_edit"
+    integrity = _require_workflow_pdf_preservation(
+        current, output, allow={"images", "fonts", "metadata"},
+        operation="embedded_image_edit_then_ocr",
+    )
+    report["integrity_validation"] = integrity
     try:
         state = session.commit(
             output,
@@ -3675,6 +3707,11 @@ async def apply_pdf_workflow_redaction(
             report["ocr_recovery"] = json.loads(base64.urlsafe_b64decode(encoded_report.encode("ascii")))
         except (ValueError, UnicodeError, json.JSONDecodeError):
             report["ocr_recovery"] = {"report_decode": "failed"}
+    integrity = _require_workflow_pdf_preservation(
+        current, output, allow={"images", "fonts", "metadata"},
+        operation="permanent_redaction_then_ocr",
+    )
+    report["integrity_validation"] = integrity
     try:
         state = session.commit(
             output,
