@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""Evaluate Arabic/English OCR engines against a small, consented ground-truth set.
-
-Run inside the project's backend environment:
-  python tools/ocr_benchmark.py --manifest benchmarks/manifest.example.json
-"""
+"""Evaluate OCR engines against a consented, human-verified ground-truth manifest."""
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import platform
 import re
 import sys
 import time
 import unicodedata
 from pathlib import Path
 from typing import Iterable
+
+# Support direct execution from any working directory (python tools/ocr_benchmark.py).
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 
 _ARABIC_DIACRITICS = re.compile(r"[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed]")
@@ -46,15 +49,18 @@ def edit_distance(reference: Iterable, hypothesis: Iterable) -> int:
     return previous[-1]
 
 
-def error_rate(reference: str, hypothesis: str, unit: str = "characters") -> float:
-    ref = normalize_text(reference)
-    hyp = normalize_text(hypothesis)
+def _metric_units(value: str, unit: str) -> list[str]:
+    normalized = normalize_text(value)
     if unit == "words":
-        ref_units, hyp_units = ref.split(), hyp.split()
-    elif unit == "characters":
-        ref_units, hyp_units = list(ref), list(hyp)
-    else:
-        raise ValueError("unit must be 'characters' or 'words'")
+        return normalized.split()
+    if unit == "characters":
+        return list(normalized)
+    raise ValueError("unit must be 'characters' or 'words'")
+
+
+def error_rate(reference: str, hypothesis: str, unit: str = "characters") -> float:
+    ref_units = _metric_units(reference, unit)
+    hyp_units = _metric_units(hypothesis, unit)
     if not ref_units:
         return 0.0 if not hyp_units else 1.0
     return edit_distance(ref_units, hyp_units) / len(ref_units)
@@ -68,8 +74,24 @@ def _extract_text(lines) -> str:
     )
 
 
+def _corpus_error_rate(rows: list[dict], unit: str) -> float | None:
+    """Micro-averaged error rate: total edits divided by total reference units."""
+    total_edits = 0
+    total_reference_units = 0
+    for row in rows:
+        reference = str(row.get("reference", ""))
+        prediction = str(row.get("prediction", ""))
+        ref_units = _metric_units(reference, unit)
+        hyp_units = _metric_units(prediction, unit)
+        total_edits += edit_distance(ref_units, hyp_units)
+        total_reference_units += len(ref_units)
+    if not total_reference_units:
+        return None
+    return round(total_edits / total_reference_units, 4)
+
+
 def summarize_results(results: list[dict], engines: list[str]) -> tuple[list[dict], list[dict]]:
-    """Summarize engine performance overall and within each labeled sample category."""
+    """Summarize macro sample means and corpus-weighted CER/WER by engine/category."""
     def metrics(rows: list[dict]) -> dict:
         successful = [row for row in rows if not row.get("error")]
         return {
@@ -78,6 +100,8 @@ def summarize_results(results: list[dict], engines: list[str]) -> tuple[list[dic
             "failed_samples": len(rows) - len(successful),
             "mean_cer": round(sum(r["cer"] for r in rows) / len(rows), 4) if rows else None,
             "mean_wer": round(sum(r["wer"] for r in rows) / len(rows), 4) if rows else None,
+            "corpus_cer": _corpus_error_rate(rows, "characters"),
+            "corpus_wer": _corpus_error_rate(rows, "words"),
             "mean_seconds": round(sum(r["seconds"] for r in rows) / len(rows), 4) if rows else None,
         }
 
@@ -98,11 +122,43 @@ def summarize_results(results: list[dict], engines: list[str]) -> tuple[list[dic
     return overall, by_category
 
 
-def run_benchmark(manifest_path: Path, output_path: Path, engines: list[str]) -> dict:
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    samples = manifest.get("samples", [])
+def _load_manifest(manifest_path: Path) -> tuple[dict, list[dict], Path, str]:
+    manifest_bytes = manifest_path.read_bytes()
+    manifest = json.loads(manifest_bytes.decode("utf-8"))
+    if not isinstance(manifest, dict):
+        raise ValueError("manifest must be a JSON object")
+    samples = manifest.get("samples")
     if not isinstance(samples, list) or not samples:
         raise ValueError("manifest.samples must contain at least one labeled sample")
+    root = manifest_path.resolve().parent
+    seen_ids = set()
+    validated = []
+    for index, sample in enumerate(samples):
+        if not isinstance(sample, dict):
+            raise ValueError(f"samples[{index}] must be an object")
+        sample_id = str(sample.get("id") or "").strip()
+        image = str(sample.get("image") or "").strip()
+        reference = sample.get("reference")
+        if not sample_id or not image:
+            raise ValueError(f"samples[{index}] requires non-empty id and image")
+        if sample_id in seen_ids:
+            raise ValueError(f"duplicate sample id: {sample_id}")
+        seen_ids.add(sample_id)
+        if not isinstance(reference, str) or not reference.strip():
+            raise ValueError(f"{sample_id}: reference must be a non-empty verified transcription")
+        image_path = (root / image).resolve()
+        try:
+            image_path.relative_to(root)
+        except ValueError as exc:
+            raise ValueError(f"{sample_id}: image path must stay inside the manifest directory") from exc
+        if not image_path.is_file():
+            raise FileNotFoundError(f"{sample_id}: image not found: {image_path}")
+        validated.append({**sample, "_sample_id": sample_id, "_image_path": image_path})
+    return manifest, validated, root, hashlib.sha256(manifest_bytes).hexdigest()
+
+
+def run_benchmark(manifest_path: Path, output_path: Path, engines: list[str]) -> dict:
+    manifest, samples, _manifest_root, manifest_sha256 = _load_manifest(manifest_path)
 
     # Import the production pipeline so the benchmark measures the same preprocessing
     # and recognition functions used by the application.
@@ -115,15 +171,14 @@ def run_benchmark(manifest_path: Path, output_path: Path, engines: list[str]) ->
 
     results = []
     for sample in samples:
-        sample_id = str(sample.get("id") or sample.get("image") or "sample")
-        image_path = (manifest_path.parent / sample["image"]).resolve()
-        reference = str(sample.get("reference", ""))
+        sample_id = sample["_sample_id"]
+        image_path = sample["_image_path"]
+        reference = sample["reference"]
         language = str(sample.get("language") or manifest.get("language") or "ara")
         category = str(sample.get("category") or "uncategorized").strip() or "uncategorized"
-        if not image_path.is_file():
-            raise FileNotFoundError(f"{sample_id}: image not found: {image_path}")
 
         raw = image_path.read_bytes()
+        image_sha256 = hashlib.sha256(raw).hexdigest()
         image = ocr._decode_image(raw)
         prepared = ocr._preprocess(image)
 
@@ -151,6 +206,7 @@ def run_benchmark(manifest_path: Path, output_path: Path, engines: list[str]) ->
             elapsed = time.perf_counter() - started
             results.append({
                 "sample_id": sample_id,
+                "image_sha256": image_sha256,
                 "category": category,
                 "engine": engine_name,
                 "cer": error_rate(reference, prediction, "characters"),
@@ -162,11 +218,19 @@ def run_benchmark(manifest_path: Path, output_path: Path, engines: list[str]) ->
             })
 
     summary, category_summary = summarize_results(results, engines)
-
     report = {
-        "schema_version": 1,
+        "schema_version": 2,
         "manifest": str(manifest_path),
+        "manifest_sha256": manifest_sha256,
+        "sample_count": len(samples),
+        "sample_ids": [sample["_sample_id"] for sample in samples],
+        "runtime": {"python": platform.python_version(), "platform": platform.platform()},
         "normalization": "NFKC; remove Arabic diacritics and tatweel; collapse whitespace; casefold",
+        "aggregation_note": (
+            "mean_cer/mean_wer are unweighted per-sample macro means; "
+            "corpus_cer/corpus_wer are micro averages weighted by reference length. "
+            "Failed engine runs count as empty predictions; inspect failed_samples and per-sample errors."
+        ),
         "metrics_note": "Lower CER/WER is better. Results depend on sample quality and reference transcription.",
         "summary": summary,
         "category_summary": category_summary,
