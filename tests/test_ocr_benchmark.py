@@ -74,7 +74,7 @@ class OcrBenchmarkMetricTests(unittest.TestCase):
     def test_manifest_rejects_image_paths_outside_dataset_directory(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            outside = root.parent / "outside.png"
+            outside = root.parent / f"{root.name}-outside.png"
             outside.write_bytes(b"x")
             try:
                 manifest = {"samples": [
