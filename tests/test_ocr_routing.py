@@ -124,12 +124,17 @@ class PageRoutingTests(unittest.TestCase):
         self.assertEqual(profile["features"]["column_gutter"], 0.0)
         self.assertEqual(profile["strategy"], "enhanced_sparse")
 
-    def test_gutter_projection_ignores_invalid_non_finite_samples(self):
+    def test_gutter_projection_fails_closed_on_invalid_samples(self):
+        # Invalid samples must not be interpreted as blank paper: that could
+        # fabricate a central gutter and misroute the page as multi-column.
         projection = [0.18] * 100
         projection[40:60] = [float("nan"), float("inf"), "bad"] + [0.0] * 17
-        result = measure_central_gutter(projection)
-        self.assertGreaterEqual(result, 0.72)
-        self.assertLessEqual(result, 1.0)
+        self.assertEqual(measure_central_gutter(projection), 0.0)
+
+    def test_gutter_projection_still_detects_valid_two_column_gap(self):
+        projection = [0.18] * 100
+        projection[40:60] = [0.0] * 20
+        self.assertGreaterEqual(measure_central_gutter(projection), 0.72)
 
     def test_handwriting_is_not_claimed_from_heuristics(self):
         profile = classify_page_features({
