@@ -1,6 +1,6 @@
 # Engine capability registry
 
-engine_capabilities.py is the first executable part of the competitive-engine roadmap.
+engine_capabilities.py is the first executable part of the competitive-engine roadmap. The existing read-only document operation planner now consults this registry before accepting adapter names and requires each planned PDF.js, PyMuPDF, or pdf-lib step to match a declared operation.
 
 It declares source-verified boundaries for:
 - PDF.js: browser-local rendering, text extraction and read-only structural inspection.
