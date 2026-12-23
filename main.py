@@ -69,10 +69,10 @@ from pdf_overlay_render_plan import build_overlay_render_plan
 from pdf_workflow_session import PDFWorkflowSessionStore, WorkflowRevisionConflict
 from pdf_integrity import validate_pdf_preservation
 
-def _require_workflow_pdf_preservation(original: bytes, revised: bytes, *, allow: set[str], operation: str) -> dict:
+def _require_workflow_pdf_preservation(original: bytes, revised: bytes, *, allow: set[str] = set(), allow_pages: dict | None = None, operation: str) -> dict:
     """Reject unexplained structural changes before a workflow revision is committed."""
     try:
-        report = validate_pdf_preservation(original, revised, allow=allow)
+        report = validate_pdf_preservation(original, revised, allow=allow, allow_pages=allow_pages)
     except ValueError as exc:
         raise HTTPException(422, f"تعذّر التحقق البنيوي من ناتج {operation}: {exc}") from exc
     if not report["valid"]:
@@ -3631,8 +3631,13 @@ async def apply_pdf_workflow_image_edits(
     report["image_operations"] = len(parsed)
     report["source_modified"] = True
     report["upstream_operation"] = "embedded_image_edit"
+    edited_image_pages = {
+        int(item["page"]) for item in parsed
+        if isinstance(item, dict) and isinstance(item.get("page"), int) and item["page"] >= 1
+    }
     integrity = _require_workflow_pdf_preservation(
-        current, output, allow={"images", "fonts", "metadata"},
+        current, output, allow={"fonts", "metadata"},
+        allow_pages={"images": edited_image_pages},
         operation="embedded_image_edit_then_ocr",
     )
     report["integrity_validation"] = integrity
@@ -3707,8 +3712,15 @@ async def apply_pdf_workflow_redaction(
             report["ocr_recovery"] = json.loads(base64.urlsafe_b64decode(encoded_report.encode("ascii")))
         except (ValueError, UnicodeError, json.JSONDecodeError):
             report["ocr_recovery"] = {"report_decode": "failed"}
+    redaction_payload = json.loads(regions)
+    redaction_rows = redaction_payload.get("regions", []) if isinstance(redaction_payload, dict) else redaction_payload
+    redaction_pages = {
+        int(item["page"]) for item in redaction_rows
+        if isinstance(item, dict) and isinstance(item.get("page"), int) and item["page"] >= 1
+    }
     integrity = _require_workflow_pdf_preservation(
-        current, output, allow={"images", "fonts", "metadata"},
+        current, output, allow={"fonts", "metadata"},
+        allow_pages={"images": redaction_pages},
         operation="permanent_redaction_then_ocr",
     )
     report["integrity_validation"] = integrity
