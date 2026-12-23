@@ -10,11 +10,11 @@ import pymupdf
 # Public fixture hosts occasionally rate-limit or time out in CI. Retry transient
 # connection/read failures without weakening fixture validation or skipping samples.
 _retry = Retry(
-    total=3,
-    connect=3,
-    read=2,
-    status=3,
-    backoff_factor=1.0,
+    total=5,
+    connect=5,
+    read=4,
+    status=5,
+    backoff_factor=2.0,
     status_forcelist=(429, 500, 502, 503, 504),
     allowed_methods=frozenset({"GET"}),
     raise_on_status=False,
@@ -72,7 +72,7 @@ for page_index in range(min(5, doc.page_count)):
 
 # Five paired handwriting pages from the public Muharaf research dataset.
 MUHARAF_ROWS = "https://datasets-server.huggingface.co/rows?dataset=TheRealOKAI%2Fmuharaf-public-pages&config=default&split=train&offset=0&length=12"
-rows_response = requests.get(MUHARAF_ROWS, timeout=(15, 120), headers={"User-Agent": "GotPDF-handwriting-ocr-test/1.0"})
+rows_response = _http.get(MUHARAF_ROWS, timeout=(15, 120), headers={"User-Agent": "GotPDF-handwriting-ocr-test/1.0"})
 rows_response.raise_for_status()
 rows = rows_response.json().get("rows") or []
 handwriting_count = 0
@@ -84,7 +84,7 @@ for row_index, item in enumerate(rows):
     if not image_url or len(reference) < 8:
         continue
     try:
-        image_response = requests.get(image_url, timeout=(20, 180), headers={"User-Agent": "GotPDF-handwriting-ocr-test/1.0"})
+        image_response = _http.get(image_url, timeout=(20, 180), headers={"User-Agent": "GotPDF-handwriting-ocr-test/1.0"})
         image_response.raise_for_status()
         with Image.open(BytesIO(image_response.content)) as handwritten:
             image_name = "real-muharaf-handwriting.png" if handwriting_count == 0 else f"real-muharaf-handwriting-{handwriting_count + 1}.png"
@@ -179,7 +179,7 @@ doc.close()
 # A second independent Arabic PDF from the Ministry of Justice.
 # This is the Arabic Implementing Regulations of the Law of Advocacy.
 SECOND_URL = "https://momah.gov.sa/sites/default/files/2022-02/%D9%86%D8%B8%D8%A7%D9%85%20%D8%A7%D9%84%D8%B7%D8%B1%D9%82%20%D9%88%D8%A7%D9%84%D9%85%D8%A8%D8%A7%D9%86%D9%8A%20%D8%A7%D9%84%D9%86%D8%B3%D8%AE%D8%A9%20%D8%A7%D9%84%D9%86%D9%87%D8%A7%D8%A6%D9%8A%D8%A9.pdf"
-second_response = requests.get(
+second_response = _http.get(
     SECOND_URL, timeout=(20, 180),
     headers={
         "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
