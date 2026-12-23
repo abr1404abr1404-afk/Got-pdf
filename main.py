@@ -67,6 +67,7 @@ from pdf_editor_session import PDFEditorSession
 from document_operations import OperationTransaction, MAX_TRANSACTION_PAYLOAD_BYTES
 from pdf_overlay_render_plan import build_overlay_render_plan
 from pdf_workflow_session import PDFWorkflowSessionStore, WorkflowRevisionConflict
+from pdf_integrity import validate_pdf_preservation
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
@@ -3383,6 +3384,16 @@ async def apply_pdf_workflow_session_edit(
             report = json.loads(base64.urlsafe_b64decode(encoded_report.encode("ascii")))
         except (ValueError, UnicodeError, json.JSONDecodeError):
             report = {"report_decode": "failed"}
+    integrity = validate_pdf_preservation(current, result.body, allow={"fonts"})
+    report["integrity_validation"] = integrity
+    if not integrity["valid"]:
+        raise HTTPException(
+            422,
+            detail={
+                "message": "تم إيقاف التعديل لأن بنية PDF تغيّرت خارج نطاق عملية النص/المتجهات المسموح.",
+                "integrity": integrity,
+            },
+        )
     try:
         state = session.commit(
             result.body,

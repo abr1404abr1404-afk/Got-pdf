@@ -68,6 +68,30 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state.json()["source_sha256"], opened["source_sha256"])
         self.assertEqual(state.json()["current_sha256"], opened["current_sha256"])
 
+    async def test_apply_rejects_unexpected_page_geometry_change_without_committing(self):
+        opened = await self.open_session()
+        session_id = opened["session_id"]
+        changed = pymupdf.open()
+        changed.new_page(width=500, height=700)
+        changed_bytes = changed.tobytes()
+        changed.close()
+
+        async def fake_edit_assist(*args, **kwargs):
+            return main.Response(content=changed_bytes, media_type="application/pdf")
+
+        with patch.object(main, "pdf_edit_assist", fake_edit_assist):
+            rejected = await self.client.post(
+                f"/api/pdf/workflow/session/{session_id}/apply",
+                data={"expected_revision": "0", "operations": "[]"},
+            )
+        self.assertEqual(rejected.status_code, 422, rejected.text[:500])
+        detail = rejected.json()["detail"]
+        self.assertIn("integrity", detail)
+        self.assertFalse(detail["integrity"]["valid"])
+        state = await self.client.get(f"/api/pdf/workflow/session/{session_id}")
+        self.assertEqual(state.json()["revision"], 0)
+        self.assertEqual(state.json()["history_revisions"], 1)
+
     async def test_native_vector_edit_and_undo_share_the_same_pdf_session(self):
         document = pymupdf.open()
         page = document.new_page(width=400, height=500)
