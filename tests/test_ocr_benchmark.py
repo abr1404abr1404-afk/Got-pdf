@@ -78,7 +78,7 @@ class OcrBenchmarkMetricTests(unittest.TestCase):
             outside.write_bytes(b"x")
             try:
                 manifest = {"samples": [
-                    {"id": "escape", "image": "../outside.png", "reference": "نص"}
+                    {"id": "escape", "image": f"../{root.name}-outside.png", "reference": "نص"}
                 ]}
                 path = root / "manifest.json"
                 path.write_text(json.dumps(manifest), encoding="utf-8")
