@@ -650,7 +650,7 @@ async function recognizePdfPageLocally(pdf,pageNumber,language="ara+eng",options
     const scaleX=unit.width/Math.max(1,processed.width);
     const scaleY=unit.height/Math.max(1,processed.height);
     const lines=(data.lines||[]).filter(line=>line&&line.bbox&&String(line.text||"").trim()).map(line=>({
-      text:String(line.text||"").trim().replace(/\\s+/g," "),
+      text:String(line.text||"").trim().replace(/\s+/g," "),
       confidence:Number(line.confidence)||0,
       bounds:{
         x0:Number(line.bbox.x0)*scaleX,y0:Number(line.bbox.y0)*scaleY,
