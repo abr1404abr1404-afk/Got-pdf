@@ -13,6 +13,11 @@ import unicodedata
 from pathlib import Path
 from typing import Iterable
 
+# Support direct execution from any working directory (python tools/ocr_benchmark.py).
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 
 _ARABIC_DIACRITICS = re.compile(r"[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed]")
 _WHITESPACE = re.compile(r"\s+")
