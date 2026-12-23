@@ -11,6 +11,7 @@ from typing import Iterable
 
 from document_model import DocumentSnapshot
 from document_operations import USER_OBJECT_ORIGIN
+from engine_capabilities import get_engine_capability
 
 
 SUPPORTED_OPERATIONS = {
@@ -52,7 +53,15 @@ def _ordered_unique(values: Iterable[str]) -> tuple[str, ...]:
         raise ValueError("available_adapters must be an iterable of adapter names.") from exc
     if any(not isinstance(value, str) or not value for value in normalized):
         raise ValueError("Adapter names must be non-empty strings.")
+    unknown = sorted({value for value in normalized if get_engine_capability(value) is None})
+    if unknown:
+        raise ValueError("Unknown or unregistered adapter names: " + ", ".join(unknown))
     return tuple(sorted(set(normalized)))
+
+
+def _supports(adapter: str, operation: str) -> bool:
+    capability = get_engine_capability(adapter)
+    return capability is not None and operation in capability.operations
 
 
 def plan_document_operation(
@@ -115,12 +124,12 @@ def plan_document_operation(
         blockers.append("This operation requires at least one selected object.")
 
     if operation == "inspect":
-        if "pymupdf" in adapters:
+        if "pymupdf" in adapters and _supports("pymupdf", "inspect_pdf_objects"):
             steps.append(PlannedStep("inspect-pdf", "pymupdf", "extract-canonical-objects",
                                      "PyMuPDF is the existing server-side canonical inspection adapter."))
         else:
-            blockers.append("The PyMuPDF inspection adapter is unavailable.")
-        if "pdfjs" in adapters:
+            blockers.append("The PyMuPDF inspection adapter is unavailable or does not declare object inspection.")
+        if "pdfjs" in adapters and _supports("pdfjs", "inspect_browser_snapshot"):
             steps.append(PlannedStep("inspect-browser", "pdfjs", "extract-text-runs",
                                      "PDF.js can provide complementary browser text geometry."))
         validation.extend(("Verify source SHA-256 and page geometry.",
@@ -129,7 +138,9 @@ def plan_document_operation(
         required = {"pymupdf", "pdfjs"}
         if snapshot.source_sha256 is None:
             blockers.append("Reconciliation requires a verified source SHA-256 fingerprint.")
-        if required.issubset(adapters):
+        if (required.issubset(adapters) and
+                _supports("pymupdf", "inspect_pdf_objects") and
+                _supports("pdfjs", "inspect_browser_snapshot")):
             steps.extend((
                 PlannedStep("inspect-primary", "pymupdf", "inspect-source",
                             "Build the server-owned primary snapshot."),
@@ -157,11 +168,11 @@ def plan_document_operation(
 
         steps.append(PlannedStep("domain-transaction", "alfalqi", operation,
                                  "Apply the operation through the revision-checked transactional domain model."))
-        if "pdf_lib" in adapters:
+        if "pdf_lib" in adapters and _supports("pdf_lib", "serialize_pdf"):
             steps.append(PlannedStep("write-new-buffer", "pdf_lib", "materialize-user-overlays",
                                      "The writer must create a new PDF buffer and preserve the source bytes."))
         else:
-            blockers.append("The pdf-lib output adapter is unavailable.")
+            blockers.append("The pdf-lib output adapter is unavailable or does not declare PDF serialization.")
         validation.extend(("Reopen the output with an independent PDF parser.",
                            "Verify page count, geometry, text and untouched-object preservation.",
                            "Offer output only after validation succeeds."))
