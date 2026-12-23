@@ -125,9 +125,13 @@ def should_try_paddle_fallback(
         return True
     try:
         confidence = float(mean_confidence)
-        cutoff = max(0.0, min(100.0, float(threshold)))
+        raw_cutoff = float(threshold)
     except (TypeError, ValueError, OverflowError):
         return True
+    if not math.isfinite(confidence) or not math.isfinite(raw_cutoff):
+        return True
+    confidence = max(0.0, min(100.0, confidence))
+    cutoff = max(0.0, min(100.0, raw_cutoff))
     return confidence < cutoff
 
 
@@ -175,8 +179,5 @@ def should_route_nuqta(
         return False
     if all_pages:
         return True
-    try:
-        confidence = float(primary_confidence)
-    except (TypeError, ValueError, OverflowError):
-        confidence = 0.0
+    confidence = _finite_float(primary_confidence, default=0.0)
     return bool(not has_primary_text or confidence < 72.0 or difficult_layout)
