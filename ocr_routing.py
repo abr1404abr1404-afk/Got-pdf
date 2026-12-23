@@ -40,7 +40,14 @@ def measure_central_gutter(
     window_fraction: float = 0.04,
 ) -> float:
     """Measure a sustained low-ink central band, not a single whitespace gap."""
-    values = [_bounded_float(value, 0.0, 1.0) for value in projection]
+    # A malformed projection cannot safely establish a whitespace gutter.
+    # Fail closed instead of converting invalid samples to zero ink, which could
+    # fabricate a two-column layout and change OCR segmentation.
+    raw_values = list(projection)
+    values = [_finite_float(value, default=float("nan")) for value in raw_values]
+    if any(not math.isfinite(value) for value in values):
+        return 0.0
+    values = [max(0.0, min(1.0, value)) for value in values]
     if len(values) < 12:
         return 0.0
     start = max(0, min(len(values), int(len(values) * center_start)))
