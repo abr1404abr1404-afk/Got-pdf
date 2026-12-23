@@ -724,15 +724,13 @@ window.imgOcr=async function(pg,lang,auto,engine){
     const {ox=0,oy=0,dw,dh}=pg.src;
     let raw=[], backendUsed=false, backendQuality=null;
     window.__alfalqiLastOcrDiagnostics={stage:"started",language:lang||"ara",sourceWidth:dw,sourceHeight:dh,blobBytes:pg.src.blob?.size||0,fromPdf:!!pg.src.fromPdf};
-    // OCR runs on the user device by default: the Render Free API repeatedly times out on real Arabic scans.
-    // A dedicated OCR service can be opted into without changing the API used by other PDF features.
     // Strict local-only OCR: page images are never posted to a remote OCR endpoint.
     if(!backendUsed){
       const c=await prep(pg.src.blob,devicePlan);
       let paddleUsed=false,engineUsed="";
       if(requestedEngine==="paddle"){
-        if(!devicePlan.allowPaddle)throw new Error("تم اختيار الوضع الخفيف لهذا الجهاز؛ PaddleOCR يحتاج ذاكرة أكبر. سيُستخدم Tesseract المحلي.");
         try{
+          if(!devicePlan.allowPaddle)throw new Error("تم اختيار الوضع الخفيف لهذا الجهاز؛ PaddleOCR يحتاج ذاكرة أكبر. سيتم الرجوع إلى Tesseract المحلي.");
           if(!window.GotPdfPaddleOCR||typeof window.GotPdfPaddleOCR.recognize!=="function")
             throw new Error("محوّل PaddleOCR المحلي غير محمّل.");
           toast("جارٍ تهيئة PaddleOCR. قد يستغرق تنزيل النموذج وقتًا في أول استخدام…");
