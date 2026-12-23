@@ -71,7 +71,7 @@ class EngineCapabilityRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly"):
             validate_engine_steps([{"engine": "pdfjs"}])
         with self.assertRaisesRegex(ValueError, "not a string"):
-            validate_engine_steps([], allowed_localities="browser_local")
+            validate_engine_steps([{"engine": "pdfjs", "operation": "inspect_browser_snapshot"}], allowed_localities="browser_local")
 
 
 if __name__ == "__main__":
