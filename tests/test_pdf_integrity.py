@@ -55,6 +55,55 @@ class PdfIntegrityTests(unittest.TestCase):
         self.assertIn("page_count", {x["category"] for x in result["violations"]})
         self.assertTrue(validate_pdf_preservation(one, two, allow={"page_count"})["valid"])
 
+    def test_page_scoped_allowance_does_not_hide_changes_on_other_pages(self):
+        def image_pdf(remove_second=False):
+            doc = pymupdf.open()
+            for index in range(2):
+                page = doc.new_page(width=200, height=200)
+                pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 8, 8), 0)
+                pix.clear_with(0xCC3333)
+                page.insert_image(pymupdf.Rect(20, 20, 80, 80), pixmap=pix)
+                if remove_second and index == 1:
+                    page.add_redact_annot(pymupdf.Rect(10, 10, 90, 90), fill=False)
+                    page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_REMOVE)
+            payload = doc.tobytes()
+            doc.close()
+            return payload
+
+        before = image_pdf()
+        after = image_pdf(remove_second=True)
+        result = validate_pdf_preservation(before, after, allow_pages={"images": {2}})
+        self.assertTrue(result["valid"], result["violations"])
+        self.assertIn(2, result["allowed_pages"]["images"])
+
+    def test_page_scoped_allowance_rejects_changes_on_unlisted_page(self):
+        def image_pdf(remove_first=False, remove_second=False):
+            doc = pymupdf.open()
+            for index in range(2):
+                page = doc.new_page(width=200, height=200)
+                pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 8, 8), 0)
+                pix.clear_with(0xCC3333)
+                page.insert_image(pymupdf.Rect(20, 20, 80, 80), pixmap=pix)
+                if (index == 0 and remove_first) or (index == 1 and remove_second):
+                    page.add_redact_annot(pymupdf.Rect(10, 10, 90, 90), fill=False)
+                    page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_REMOVE)
+            payload = doc.tobytes()
+            doc.close()
+            return payload
+
+        result = validate_pdf_preservation(
+            image_pdf(), image_pdf(remove_first=True, remove_second=True),
+            allow_pages={"images": {2}},
+        )
+        self.assertFalse(result["valid"])
+        self.assertIn(("images", 1), {
+            (item["category"], item["page"]) for item in result["violations"]
+        })
+
+    def test_invalid_page_allowance_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "positive 1-based"):
+            validate_pdf_preservation(make_pdf(), make_pdf(), allow_pages={"images": {0}})
+
     def test_unknown_allow_category_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Unknown preservation"):
             validate_pdf_preservation(make_pdf(), make_pdf(), allow={"text"})
