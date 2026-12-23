@@ -101,7 +101,7 @@ for (const match of html.matchAll(scriptPattern)) {
   }
 }
 
-for (const feature of ['id="smartEditPdf"', 'تعديل ذكي', 'AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib)', 'AlFaqiEngineInspectionReport.summarizeInspection', '/api/pdf/document/reconcile', 'doc.engineInspection=result', 'doc.enginePagePlans=', 'doc.engineParagraphPlans=', 'paragraph_routes:report.paragraphPlans', 'تحليل الفقرات ومساراتها الأولية', 'const needsRender=localPages.some', 'showEngineInspectionReport(engineInspectionReports())', 'downloadEngineInspectionReport(currentEngineInspectionReports)', 'تنزيل التقرير JSON', 'const needsRender=localPages.some', 'local_analysis', 'جارٍ إرسال نسخة التحليل إلى خادم الفلقي']) {
+for (const feature of ['id="smartEditPdf"', 'تعديل ذكي', 'AlFaqiPdfJsAdapter.inspect(doc.bytes,pdfjsLib)', 'AlFaqiEngineInspectionReport.summarizeInspection', 'analysis_mode:"local_only"', 'window.GotPdfLocalOCR.recognizePdfPage', 'doc.engineInspection=result', 'doc.enginePagePlans=', 'doc.engineParagraphPlans=', 'paragraph_routes:report.paragraphPlans', 'تحليل الفقرات ومساراتها الأولية', 'const needsRender=localPages.some', 'showEngineInspectionReport(engineInspectionReports())', 'downloadEngineInspectionReport(currentEngineInspectionReports)', 'تنزيل التقرير JSON', 'local_analysis', 'لن يتم رفع الملف إلى أي خادم']) {
   if (!html.includes(feature)) failures.push("Unified smart PDF edit analysis action is missing: " + feature);
 }
 for (const retiredChoice of ['id="inspectEngines"', 'id="openNativePdfEditor"', 'id="openOverlayPreview"', 'id="viewEngineReport"']) {
@@ -263,15 +263,15 @@ if (pdfBuildStart < 0 || pdfBuildEnd < 0) {
     failures.push("Failed cleanup-image embedding must stop export instead of silently losing image detail.");
   }
 }
-// OCR must use the configured Render API by default and expose recognized lines as editable overlays.
+// Other explicitly server-backed tools still need their configured service URL; OCR itself is local-only.
 if (!html.includes('window.ALFALQI_API_BASE||"https://got-pdf.onrender.com"')) {
-  failures.push("OCR and cleanup must have a working default backend URL.");
+  failures.push("Server-dependent optional tools must have a working default service URL.");
 }
 if (!html.includes('if(keep.length&&!editing)document.getElementById("edt").click()')) {
   failures.push("Successful OCR must activate text-line editing automatically.");
 }
-if (!html.includes("وقد تقل دقته في الخطوط الزخرفية")) {
-  failures.push("Local OCR fallback must disclose its lower accuracy on decorative scripts.");
+if (!html.includes("قد تقل دقته في الخطوط الزخرفية")) {
+  failures.push("Local OCR must disclose that decorative scripts may be less accurate.");
 }
 for (const feature of ["previewOcrCleanup", "image/text-cleanup/preview", "cleanupPreviousCover", "التراجع عن إزالة الحبر", "cleanupApplied"]) {
   if (!html.includes(feature)) failures.push("OCR cleanup preview/apply/undo workflow is incomplete: " + feature);
