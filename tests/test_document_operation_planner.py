@@ -59,6 +59,22 @@ class DocumentOperationPlannerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Adapter names"):
             plan_document_operation(self.snapshot, "inspect", available_adapters=("pymupdf", None))
 
+    def test_unregistered_engine_adapters_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Unknown or unregistered adapter"):
+            plan_document_operation(
+                self.snapshot, "inspect", available_adapters=("pymupdf", "pdfium")
+            )
+
+    def test_planner_uses_declared_adapter_operations(self):
+        plan = plan_document_operation(
+            self.snapshot, "inspect", available_adapters=("pymupdf", "pdfjs")
+        )
+        self.assertTrue(plan["ready"])
+        self.assertEqual(
+            [step["adapter"] for step in plan["steps"]],
+            ["pymupdf", "pdfjs"],
+        )
+
     def test_user_overlay_plan_is_ready_and_requires_validation(self):
         plan = plan_document_operation(
             self.snapshot, "move_overlay",
