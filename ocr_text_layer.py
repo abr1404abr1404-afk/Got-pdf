@@ -24,9 +24,6 @@ def add_verified_ocr_text_layer(original_pdf: bytes, *, page_index: int,
         raise ValueError("original_pdf must be non-empty PDF bytes")
     if not isinstance(words, list) or not words or len(words) > MAX_OCR_ITEMS:
         raise ValueError("words must contain between 1 and 20000 OCR items")
-    font = Path(font_path) if isinstance(font_path, str) else None
-    if font is None or not font.is_file():
-        raise ValueError("font_path must reference an existing local font file")
     prepared, expected_parts = [], []
     for index, item in enumerate(words):
         if not isinstance(item, dict) or set(item) != {"text", "bbox"}:
@@ -43,6 +40,9 @@ def add_verified_ocr_text_layer(original_pdf: bytes, *, page_index: int,
             raise ValueError(f"OCR item {index} has invalid geometry")
         prepared.append((text, rect))
         expected_parts.append(text)
+    font = Path(font_path) if isinstance(font_path, str) else None
+    if font is None or not font.is_file():
+        raise ValueError("font_path must reference an existing local font file")
     expected = " ".join(expected_parts)
     if len(expected) > MAX_TEXT_CHARS:
         raise ValueError("OCR text exceeds the 500000-character limit")
