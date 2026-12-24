@@ -7,10 +7,12 @@ reopening it and checking structural preservation.
 from __future__ import annotations
 
 from hashlib import sha256
+from io import BytesIO
 from typing import Any
 
 import numpy as np
 import pymupdf
+from PIL import Image
 
 from image_cleanup import validate_staged_text_replacement
 from pdf_integrity import validate_pdf_preservation
@@ -74,9 +76,9 @@ def write_staged_raster_replacement(
         if candidate.shape != embedded_bgr.shape:
             raise ValueError("replacement image dimensions must match the embedded image")
         rgb = np.ascontiguousarray(candidate[:, :, ::-1])
-        replacement_pixmap = pymupdf.Pixmap(
-            pymupdf.csRGB, candidate.shape[1], candidate.shape[0], rgb.tobytes()
-        )
+        encoded = BytesIO()
+        Image.fromarray(rgb, mode="RGB").save(encoded, format="PNG")
+        replacement_pixmap = pymupdf.Pixmap(stream=encoded.getvalue())
         page.replace_image(xref, pixmap=replacement_pixmap)
         output = doc.tobytes(garbage=4, deflate=True, clean=True)
     finally:
