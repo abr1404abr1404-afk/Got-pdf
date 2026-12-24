@@ -1,4 +1,5 @@
-"""Conservative preview-only removal of text ink from raster regions."""
+"""Conservative, staged preview-only removal of text ink from raster regions."""
+import hashlib
 import cv2
 import numpy as np
 
@@ -65,3 +66,72 @@ def preview_text_removal(image, bbox, method="telea"):
         risk_flags.append("textured_or_noisy_background")
     output=image.copy(); output[y0:y1,x0:x1]=cv2.inpaint(region,mask,3,flags[method])
     return output,{"method":method,"bbox":[x0,y0,x1,y1],"mask_pixels":ink,"region_pixels":int(mask.size),"mask_ratio":round(ratio,5),"ink_threshold":round(threshold,2),"estimated_border_noise":round(noise,2),"selection_edge_ink_pixels":edge_pixels,"selection_edge_ink_ratio":round(edge_ratio,5),"risk_flags":risk_flags,"review_required":bool(risk_flags),"scope":"selected_region_only","preview_only":True,"limitations":"قد تتأثر الخلفيات المزخرفة أو المتداخلة أو النصوص المقتطعة عند حدود التحديد؛ راجع المعاينة."}
+
+def _image_sha256(image):
+    """Hash image shape, dtype, and bytes so staged edits bind to exact input pixels."""
+    if not isinstance(image, np.ndarray) or image.dtype != np.uint8 or image.ndim != 3 or image.shape[2] != 3 or image.size == 0:
+        raise ValueError("image must be a non-empty uint8 BGR color image")
+    digest = hashlib.sha256()
+    digest.update(str(image.shape).encode("ascii"))
+    digest.update(str(image.dtype).encode("ascii"))
+    digest.update(np.ascontiguousarray(image).tobytes())
+    return digest.hexdigest()
+
+
+def stage_text_removal(image, bbox, method="telea"):
+    """Create an isolated candidate edit bound to the exact source image.
+
+    This deliberately does not mutate or persist the source. A caller must
+    validate the returned stage before any later PDF writer is allowed to use it.
+    """
+    source_digest = _image_sha256(image)
+    candidate, preview_info = preview_text_removal(image, bbox, method)
+    candidate_digest = _image_sha256(candidate)
+    x0, y0, x1, y1 = preview_info["bbox"]
+    outside = np.ones(image.shape[:2], dtype=bool)
+    outside[y0:y1, x0:x1] = False
+    outside_unchanged = bool(np.array_equal(candidate[outside], image[outside]))
+    if not outside_unchanged:
+        raise ValueError("staged edit changed pixels outside the selected region")
+    return {
+        "schema_version": 1,
+        "source_sha256": source_digest,
+        "candidate_sha256": candidate_digest,
+        "candidate_image": candidate.copy(),
+        "bbox": [x0, y0, x1, y1],
+        "preview": preview_info,
+        "outside_region_unchanged": outside_unchanged,
+        "persisted": False,
+        "operation": "raster_text_removal_preview",
+    }
+
+
+def validate_staged_text_removal(stage, source_image):
+    """Reject malformed or stale stages before a downstream writer can consume them."""
+    if not isinstance(stage, dict) or stage.get("schema_version") != 1:
+        raise ValueError("unsupported staged edit")
+    current_source_digest = _image_sha256(source_image)
+    if current_source_digest != stage.get("source_sha256"):
+        raise ValueError("source image changed after this edit was staged")
+    candidate = stage.get("candidate_image")
+    candidate_digest = _image_sha256(candidate)
+    if candidate_digest != stage.get("candidate_sha256"):
+        raise ValueError("staged candidate was modified after validation")
+    if stage.get("persisted") is not False or stage.get("operation") != "raster_text_removal_preview":
+        raise ValueError("stage is not an uncommitted raster preview")
+    if stage.get("outside_region_unchanged") is not True:
+        raise ValueError("staged edit failed the outside-region preservation check")
+    x0, y0, x1, y1 = stage.get("bbox", [])
+    if candidate.shape != source_image.shape or not (0 <= x0 < x1 <= candidate.shape[1] and 0 <= y0 < y1 <= candidate.shape[0]):
+        raise ValueError("staged edit geometry is invalid")
+    outside = np.ones(source_image.shape[:2], dtype=bool)
+    outside[y0:y1, x0:x1] = False
+    if not np.array_equal(candidate[outside], source_image[outside]):
+        raise ValueError("staged candidate changed pixels outside the selected region")
+    return {
+        "valid": True,
+        "source_sha256": current_source_digest,
+        "candidate_sha256": candidate_digest,
+        "bbox": [x0, y0, x1, y1],
+        "persisted": False,
+    }
