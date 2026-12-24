@@ -78,8 +78,10 @@ def write_staged_raster_replacement(
         rgb = np.ascontiguousarray(candidate[:, :, ::-1])
         encoded = BytesIO()
         Image.fromarray(rgb, mode="RGB").save(encoded, format="PNG")
-        replacement_pixmap = pymupdf.Pixmap(stream=encoded.getvalue())
-        page.replace_image(xref, pixmap=replacement_pixmap)
+        # Page.replace_image accepts encoded image bytes directly.  Avoid
+        # constructing Pixmap from a stream: that constructor is not available
+        # across the PyMuPDF versions supported by CI.
+        page.replace_image(xref, stream=encoded.getvalue())
         output = doc.tobytes(garbage=4, deflate=True, clean=True)
     finally:
         doc.close()
