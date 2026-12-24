@@ -68,6 +68,7 @@ from document_operations import OperationTransaction, MAX_TRANSACTION_PAYLOAD_BY
 from pdf_overlay_render_plan import build_overlay_render_plan
 from pdf_workflow_session import PDFWorkflowSessionStore, WorkflowRevisionConflict
 from pdf_integrity import validate_pdf_preservation
+from pdf_workflow_transaction import WorkflowValidationError, execute_pdf_workflow_operation
 
 def _require_workflow_pdf_preservation(original: bytes, revised: bytes, *, allow: set[str] | None = None, allow_pages: dict | None = None, operation: str) -> dict:
     """Reject unexplained structural changes before a workflow revision is committed."""
@@ -3400,25 +3401,24 @@ async def apply_pdf_workflow_session_edit(
             report = json.loads(base64.urlsafe_b64decode(encoded_report.encode("ascii")))
         except (ValueError, UnicodeError, json.JSONDecodeError):
             report = {"report_decode": "failed"}
-    integrity = validate_pdf_preservation(current, result.body, allow={"fonts"})
-    report["integrity_validation"] = integrity
-    if not integrity["valid"]:
-        raise HTTPException(
-            422,
-            detail={
-                "message": "تم إيقاف التعديل لأن بنية PDF تغيّرت خارج نطاق عملية النص/المتجهات المسموح.",
-                "integrity": integrity,
-            },
-        )
     try:
-        state = session.commit(
-            result.body,
+        transaction = execute_pdf_workflow_operation(
+            session,
             expected_revision=expected_revision,
             operation="native_text_vector_and_ocr",
-            report=report,
+            writer=lambda source: {
+                "pdf_bytes": result.body,
+                "source_pdf_sha256": hashlib.sha256(source).hexdigest(),
+                "operation": "native_text_vector_and_ocr",
+                "edit_class": "guarded_native_text_vector_and_ocr_pipeline",
+            },
+            allow={"fonts"},
         )
+        state = transaction["state"]
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+    except WorkflowValidationError as exc:
+        raise HTTPException(422, f"تم رفض ناتج التعديل بعد التحقق المستقل: {exc}") from exc
     except OverflowError as exc:
         raise HTTPException(503, str(exc)) from exc
     headers = dict(result.headers)
