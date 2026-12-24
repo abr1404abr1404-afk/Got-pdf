@@ -467,6 +467,32 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Overlay export committed", result[0].get_text())
             self.assertNotIn("Form values committed", result[0].get_text())
 
+    async def test_client_export_noop_does_not_create_revision_for_native_or_overlay(self):
+        source = make_pdf()
+        opened = await self.client.post(
+            "/api/pdf/workflow/session/open",
+            files={"file": ("source.pdf", source, "application/pdf")},
+        )
+        self.assertEqual(opened.status_code, 200, opened.text[:300])
+        session_id = opened.json()["session_id"]
+
+        for operation in ("pdfium_editcore_native_export", "browser_overlay_export"):
+            response = await self.client.post(
+                f"/api/pdf/workflow/session/{session_id}/commit-client",
+                data={"expected_revision": "0", "operation": operation},
+                files={"file": ("unchanged.pdf", source, "application/pdf")},
+            )
+            self.assertEqual(response.status_code, 200, response.text[:300])
+            payload = response.json()
+            self.assertFalse(payload["committed"])
+            self.assertEqual(payload["revision"], 0)
+            self.assertEqual(payload["history_revisions"], 1)
+
+        state = await self.client.get(f"/api/pdf/workflow/session/{session_id}")
+        self.assertEqual(state.status_code, 200)
+        self.assertEqual(state.json()["revision"], 0)
+        self.assertEqual(state.json()["history_revisions"], 1)
+
     async def test_browser_overlay_export_can_delete_pages_and_shared_undo_restores_them(self):
         source_doc = pymupdf.open()
         source_doc.new_page(width=320, height=420).insert_text((25, 55), "Keep first page")
