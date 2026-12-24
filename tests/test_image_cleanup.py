@@ -1,7 +1,8 @@
 import unittest
 import cv2
 import numpy as np
-from image_cleanup import (preview_text_removal, stage_text_removal, validate_staged_text_removal,\n                           stage_text_replacement, validate_staged_text_replacement)
+from image_cleanup import (preview_text_removal, stage_text_removal, validate_staged_text_removal,
+                           stage_text_replacement, validate_staged_text_replacement)
 
 class ImageCleanupTests(unittest.TestCase):
     def test_flat_background_and_source_unchanged(self):
