@@ -3693,21 +3693,31 @@ async def apply_pdf_workflow_image_edits(
         int(item["page"]) for item in report.get("ocr_pages", [])
         if isinstance(item, dict) and isinstance(item.get("page"), int) and item["page"] >= 1
     }
-    integrity = _require_workflow_pdf_preservation(
-        current, output, allow={"fonts", "metadata"},
-        allow_pages={"images": edited_image_pages | ocr_processed_pages},
-        operation="embedded_image_edit_then_ocr",
-    )
-    report["integrity_validation"] = integrity
     try:
-        state = session.commit(
-            output,
+        transaction = execute_pdf_workflow_operation(
+            session,
             expected_revision=expected_revision,
             operation="embedded_image_edit_then_ocr",
-            report=report,
+            writer=lambda source: {
+                "pdf_bytes": output,
+                "source_pdf_sha256": hashlib.sha256(source).hexdigest(),
+                "operation": "embedded_image_edit_then_ocr",
+                "edit_class": "embedded_image_edit_with_reviewed_ocr_recovery",
+                "report": report,
+            },
+            allow={"fonts", "metadata"},
+            allow_pages={"images": edited_image_pages | ocr_processed_pages},
         )
+        state = transaction["state"]
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+    except WorkflowValidationError as exc:
+        if exc.preservation is not None:
+            raise HTTPException(422, detail={
+                "message": "تم إيقاف تعديل الصور لأن ناتج PDF لم يحافظ على البنية المطلوبة.",
+                "integrity": exc.preservation,
+            }) from exc
+        raise HTTPException(422, f"تم رفض ناتج تعديل الصور بعد التحقق المستقل: {exc}") from exc
     except OverflowError as exc:
         raise HTTPException(503, str(exc)) from exc
     headers = dict(recovery.headers)
