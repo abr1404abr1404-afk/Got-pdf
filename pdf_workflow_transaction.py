@@ -40,7 +40,7 @@ def execute_pdf_workflow_operation(session: PDFWorkflowSession, *, expected_revi
     preservation = validate_pdf_preservation(source, output, allow=allow, allow_pages=allow_pages)
     if not preservation.get("valid", False):
         raise WorkflowValidationError("candidate PDF failed structural preservation checks")
-    report = {"coordinator": "validated_pdf_workflow_v1", "session_id": session_id, "base_revision": expected_revision, "immutable_source_sha256": immutable_source_hash, "base_pdf_sha256": source_hash, "output_pdf_sha256": output_hash, "writer_operation": str(result.get("operation", operation))[:80], "edit_class": str(result.get("edit_class", "unspecified"))[:80], "preservation_valid": True, "preservation_changes": len(preservation.get("structural_changes", []))}
+    report = {"coordinator": "validated_pdf_workflow_v1", "session_id": session_id, "base_revision": expected_revision, "immutable_source_sha256": immutable_source_hash, "base_pdf_sha256": source_hash, "output_pdf_sha256": output_hash, "writer_operation": str(result.get("operation", operation))[:80], "edit_class": str(result.get("edit_class", "unspecified"))[:80], "preservation_valid": True, "preservation_changes": len(preservation.get("structural_changes", [])), "adapter_report": result.get("report", {}) if isinstance(result.get("report", {}), dict) else {}}
     state = session.commit(output, expected_revision=expected_revision, operation=operation, report=report)
     return {"state": state, "session_id": session_id, "base_revision": expected_revision, "immutable_source_sha256": immutable_source_hash, "source_pdf_sha256": source_hash, "output_pdf_sha256": output_hash, "preservation": preservation, "writer_report": report, "committed": output != source}
 
