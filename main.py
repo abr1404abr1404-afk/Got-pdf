@@ -3811,7 +3811,7 @@ async def apply_pdf_workflow_redaction(
             },
         )
         state = transaction["state"]
-        report["integrity_validation"] = transaction["validation"]
+        report["integrity_validation"] = transaction["preservation"]
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
     except WorkflowValidationError as exc:
