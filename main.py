@@ -67,6 +67,23 @@ from pdf_editor_session import PDFEditorSession
 from document_operations import OperationTransaction, MAX_TRANSACTION_PAYLOAD_BYTES
 from pdf_overlay_render_plan import build_overlay_render_plan
 from pdf_workflow_session import PDFWorkflowSessionStore, WorkflowRevisionConflict
+from pdf_integrity import validate_pdf_preservation
+
+def _require_workflow_pdf_preservation(original: bytes, revised: bytes, *, allow: set[str] | None = None, allow_pages: dict | None = None, operation: str) -> dict:
+    """Reject unexplained structural changes before a workflow revision is committed."""
+    try:
+        report = validate_pdf_preservation(original, revised, allow=allow or (), allow_pages=allow_pages)
+    except ValueError as exc:
+        raise HTTPException(422, f"تعذّر التحقق البنيوي من ناتج {operation}: {exc}") from exc
+    if not report["valid"]:
+        raise HTTPException(
+            422,
+            detail={
+                "message": f"أُوقف حفظ {operation} بسبب تغيّر بنيوي غير مسموح في PDF.",
+                "integrity": report,
+            },
+        )
+    return report
 
 OPENCV_THREADS = min(4, max(1, int(os.getenv("OPENCV_THREADS", "1"))))
 cv2.setNumThreads(OPENCV_THREADS)
@@ -3383,6 +3400,16 @@ async def apply_pdf_workflow_session_edit(
             report = json.loads(base64.urlsafe_b64decode(encoded_report.encode("ascii")))
         except (ValueError, UnicodeError, json.JSONDecodeError):
             report = {"report_decode": "failed"}
+    integrity = validate_pdf_preservation(current, result.body, allow={"fonts"})
+    report["integrity_validation"] = integrity
+    if not integrity["valid"]:
+        raise HTTPException(
+            422,
+            detail={
+                "message": "تم إيقاف التعديل لأن بنية PDF تغيّرت خارج نطاق عملية النص/المتجهات المسموح.",
+                "integrity": integrity,
+            },
+        )
     try:
         state = session.commit(
             result.body,
@@ -3474,12 +3501,19 @@ async def commit_client_pdf_workflow_revision(
         raise HTTPException(422, str(exc)) from exc
     except Exception as exc:
         raise HTTPException(415, "تعذّر التحقق من ملف PDF الذي أعاده المحرر.") from exc
+    integrity = None
+    if operation != "browser_overlay_export":
+        allowed = {"fonts", "metadata"} if operation == "pdfium_editcore_native_export" else {"fonts", "widgets", "metadata"}
+        integrity = _require_workflow_pdf_preservation(
+            current, output, allow=allowed, operation=operation
+        )
     try:
         state = session.commit(
             output,
             expected_revision=expected_revision,
             operation=operation,
-            report={"engine": engine_name, "operation": operation, "page_count": page_count},
+            report={"engine": engine_name, "operation": operation, "page_count": page_count,
+                    "integrity_validation": integrity},
         )
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -3520,12 +3554,16 @@ async def apply_pdf_workflow_searchable_layer(
         raise HTTPException(422, str(exc)) from exc
     if len(output) > MAX_CONVERTED_MB * 1024 * 1024:
         raise HTTPException(413, "حجم PDF الناتج يتجاوز الحد المسموح.")
+    integrity = _require_workflow_pdf_preservation(
+        current, output, allow={"fonts", "metadata"}, operation="reviewed_ocr_text_layer"
+    )
     try:
         state = session.commit(
             output,
             expected_revision=expected_revision,
             operation="reviewed_ocr_text_layer",
-            report={"ocr_payload_bytes": len(ocr_data.encode("utf-8"))},
+            report={"ocr_payload_bytes": len(ocr_data.encode("utf-8")),
+                    "integrity_validation": integrity},
         )
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -3593,6 +3631,22 @@ async def apply_pdf_workflow_image_edits(
     report["image_operations"] = len(parsed)
     report["source_modified"] = True
     report["upstream_operation"] = "embedded_image_edit"
+    edited_image_pages = {
+        int(item["page"]) for item in parsed
+        if isinstance(item, dict) and isinstance(item.get("page"), int) and item["page"] >= 1
+    }
+    # OCR recovery may rebuild image-backed pages while adding a searchable text layer.
+    # Permit image-resource changes only on pages explicitly edited or actually OCR-processed.
+    ocr_processed_pages = {
+        int(item["page"]) for item in report.get("ocr_pages", [])
+        if isinstance(item, dict) and isinstance(item.get("page"), int) and item["page"] >= 1
+    }
+    integrity = _require_workflow_pdf_preservation(
+        current, output, allow={"fonts", "metadata"},
+        allow_pages={"images": edited_image_pages | ocr_processed_pages},
+        operation="embedded_image_edit_then_ocr",
+    )
+    report["integrity_validation"] = integrity
     try:
         state = session.commit(
             output,
@@ -3664,6 +3718,22 @@ async def apply_pdf_workflow_redaction(
             report["ocr_recovery"] = json.loads(base64.urlsafe_b64decode(encoded_report.encode("ascii")))
         except (ValueError, UnicodeError, json.JSONDecodeError):
             report["ocr_recovery"] = {"report_decode": "failed"}
+    redaction_payload = json.loads(regions)
+    redaction_rows = redaction_payload.get("regions", []) if isinstance(redaction_payload, dict) else redaction_payload
+    redaction_pages = {
+        int(item["page"]) for item in redaction_rows
+        if isinstance(item, dict)
+        and not isinstance(item.get("page"), bool)
+        and isinstance(item.get("page"), (int, str))
+        and str(item["page"]).isdigit()
+        and int(item["page"]) >= 1
+    }
+    integrity = _require_workflow_pdf_preservation(
+        current, output, allow={"fonts", "metadata"},
+        allow_pages={"images": redaction_pages},
+        operation="permanent_redaction_then_ocr",
+    )
+    report["integrity_validation"] = integrity
     try:
         state = session.commit(
             output,

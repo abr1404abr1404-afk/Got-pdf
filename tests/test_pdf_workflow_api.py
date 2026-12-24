@@ -68,6 +68,30 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state.json()["source_sha256"], opened["source_sha256"])
         self.assertEqual(state.json()["current_sha256"], opened["current_sha256"])
 
+    async def test_apply_rejects_unexpected_page_geometry_change_without_committing(self):
+        opened = await self.open_session()
+        session_id = opened["session_id"]
+        changed = pymupdf.open()
+        changed.new_page(width=500, height=700)
+        changed_bytes = changed.tobytes()
+        changed.close()
+
+        async def fake_edit_assist(*args, **kwargs):
+            return main.Response(content=changed_bytes, media_type="application/pdf")
+
+        with patch.object(main, "pdf_edit_assist", fake_edit_assist):
+            rejected = await self.client.post(
+                f"/api/pdf/workflow/session/{session_id}/apply",
+                data={"expected_revision": "0", "operations": "[]"},
+            )
+        self.assertEqual(rejected.status_code, 422, rejected.text[:500])
+        detail = rejected.json()["detail"]
+        self.assertIn("integrity", detail)
+        self.assertFalse(detail["integrity"]["valid"])
+        state = await self.client.get(f"/api/pdf/workflow/session/{session_id}")
+        self.assertEqual(state.json()["revision"], 0)
+        self.assertEqual(state.json()["history_revisions"], 1)
+
     async def test_native_vector_edit_and_undo_share_the_same_pdf_session(self):
         document = pymupdf.open()
         page = document.new_page(width=400, height=500)
@@ -227,6 +251,45 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rejected.status_code, 503, rejected.text[:300])
         state = await self.client.get(f"/api/pdf/workflow/session/{session_id}")
         self.assertEqual(state.status_code, 200)
+        self.assertEqual(state.json()["revision"], 0)
+        self.assertEqual(state.json()["history_revisions"], 1)
+
+    async def test_client_commit_rejects_unexpected_link_loss_before_revision(self):
+        source_doc = pymupdf.open()
+        page = source_doc.new_page(width=320, height=420)
+        page.insert_text((25, 55), "Keep linked source")
+        page.insert_link({
+            "kind": pymupdf.LINK_URI,
+            "from": pymupdf.Rect(20, 70, 180, 95),
+            "uri": "https://example.com/reference",
+        })
+        source = source_doc.tobytes()
+        source_doc.close()
+
+        edited_doc = pymupdf.open()
+        edited_page = edited_doc.new_page(width=320, height=420)
+        edited_page.insert_text((25, 55), "Keep linked source")
+        edited = edited_doc.tobytes()
+        edited_doc.close()
+
+        opened = await self.client.post(
+            "/api/pdf/workflow/session/open",
+            files={"file": ("linked.pdf", source, "application/pdf")},
+        )
+        self.assertEqual(opened.status_code, 200, opened.text[:300])
+        session_id = opened.json()["session_id"]
+
+        rejected = await self.client.post(
+            f"/api/pdf/workflow/session/{session_id}/commit-client",
+            data={"expected_revision": "0", "operation": "pdfium_editcore_native_export"},
+            files={"file": ("link-lost.pdf", edited, "application/pdf")},
+        )
+        self.assertEqual(rejected.status_code, 422, rejected.text[:500])
+        detail = rejected.json()["detail"]
+        self.assertIn("integrity", detail)
+        self.assertFalse(detail["integrity"]["valid"])
+        self.assertIn("links", [item["category"] for item in detail["integrity"]["violations"]])
+        state = await self.client.get(f"/api/pdf/workflow/session/{session_id}")
         self.assertEqual(state.json()["revision"], 0)
         self.assertEqual(state.json()["history_revisions"], 1)
 
