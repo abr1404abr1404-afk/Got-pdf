@@ -38,6 +38,27 @@ class DocumentModelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "source_id must be a string"):
             EngineObjectRef("pdfjs", ["mutable", "list"], "b" * 64)
 
+    def test_engine_reference_rejects_non_string_engine_and_fingerprint(self):
+        for engine, fingerprint in ((None, "b" * 64), ("pdfjs", None), ([], "b" * 64)):
+            with self.subTest(engine=engine, fingerprint=fingerprint), self.assertRaisesRegex(ValueError, "engine|fingerprint"):
+                EngineObjectRef(engine, "text:1", fingerprint)
+
+    def test_object_rejects_unknown_kind_and_invalid_source_reference(self):
+        ref = EngineObjectRef("pdfjs", "text:strict", "d" * 64)
+        object_id = stable_object_id(self.document_id, self.page_id, ref)
+        with self.assertRaisesRegex(ValueError, "kind"):
+            DocumentObject(object_id, self.page_id, [], Rect(0, 0, 1, 1))
+        with self.assertRaisesRegex(ValueError, "source_refs"):
+            DocumentObject(object_id, self.page_id, "text", Rect(0, 0, 1, 1), source_refs=({},))
+
+    def test_page_and_snapshot_reject_wrong_nested_types(self):
+        with self.assertRaisesRegex(ValueError, "crop_box"):
+            DocumentPage(self.page_id, 0, 100, 100, crop_box={})
+        with self.assertRaisesRegex(ValueError, "DocumentPage"):
+            DocumentSnapshot(self.document_id, 0, ({"page_id": self.page_id},))
+        with self.assertRaisesRegex(ValueError, "DocumentObject"):
+            DocumentSnapshot(self.document_id, 0, (self.page,), objects=({},))
+
     def test_canonical_geometry_and_intersection(self):
         a = Rect(10, 20, 100, 80)
         b = Rect(90, 70, 120, 110)
