@@ -36,6 +36,8 @@ This update records implementation progress against the roadmap. It does not cha
 
 ## Real-editing acceptance standard
 
+The unified click-to-edit experience for native PDF text, OCR-derived image text, and mixed pages is specified in [UNIVERSAL_TEXT_EDITING_SPEC.md](./UNIVERSAL_TEXT_EDITING_SPEC.md). The specification requires source classification, confidence-aware fallbacks, Arabic/RTL support, preview, independent reopen validation, and honest operation labels.
+
 The acceptance gates for original-text editing, compatible replacement, overlays, OCR-derived text, Arabic shaping, QR validation, and save/reopen integrity are specified in [REAL_EDITING_ACCEPTANCE_STANDARD.md](./REAL_EDITING_ACCEPTANCE_STANDARD.md). This is a proposed test contract, not a claim that the current editor passes it.
 
 ## Non-negotiable engineering rules
