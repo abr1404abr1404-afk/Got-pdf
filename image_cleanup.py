@@ -135,3 +135,118 @@ def validate_staged_text_removal(stage, source_image):
         "bbox": [x0, y0, x1, y1],
         "persisted": False,
     }
+
+
+def stage_text_replacement(
+    image,
+    bbox,
+    replacement_text,
+    font_path,
+    *,
+    font_size=None,
+    color=(32, 32, 32),
+    alignment="right",
+    method="telea",
+    allow_risky_preview=False,
+):
+    """Build a non-persistent raster text-replacement preview.
+
+    The selected region is first cleaned using the existing conservative
+    inpainting preview, then new text is drawn with a caller-supplied local
+    font. This is NOT a PDF writer and never mutates the source image.
+    Arabic shaping requires Pillow built with libraqm. No fonts are downloaded.
+    """
+    from pathlib import Path
+    from PIL import Image, ImageDraw, ImageFont, features
+
+    if not isinstance(replacement_text, str) or not replacement_text.strip():
+        raise ValueError("replacement_text must contain visible text")
+    if not isinstance(font_path, (str, Path)) or not Path(font_path).is_file():
+        raise ValueError("font_path must reference an existing local font file")
+    if not features.check_feature("raqm"):
+        raise ValueError("Pillow libraqm support is required for Arabic text shaping")
+    if alignment not in {"right", "center", "left"}:
+        raise ValueError("alignment must be right, center, or left")
+    if (not isinstance(color, (tuple, list)) or len(color) != 3 or
+            any(not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 255 for v in color)):
+        raise ValueError("color must be an RGB tuple of three integers from 0 to 255")
+    if font_size is not None and (not isinstance(font_size, (int, float)) or
+                                  isinstance(font_size, bool) or not 6 <= font_size <= 256):
+        raise ValueError("font_size must be between 6 and 256")
+
+    removal = stage_text_removal(image, bbox, method)
+    if removal["preview"]["review_required"] and not allow_risky_preview:
+        raise ValueError("removal preview requires human review before text replacement")
+    x0, y0, x1, y1 = removal["bbox"]
+    inset = max(2, round(min(x1 - x0, y1 - y0) * 0.06))
+    max_width, max_height = x1 - x0 - 2 * inset, y1 - y0 - 2 * inset
+    if max_width <= 0 or max_height <= 0:
+        raise ValueError("selected region is too small for replacement text")
+
+    rgb = cv2.cvtColor(removal["candidate_image"], cv2.COLOR_BGR2RGB)
+    canvas = Image.fromarray(rgb)
+    draw = ImageDraw.Draw(canvas)
+    start_size = int(font_size or min(96, max(8, round(max_height * 0.78))))
+    chosen = None
+    for size in range(start_size, 5, -1):
+        font = ImageFont.truetype(str(font_path), size=size, layout_engine=ImageFont.Layout.RAQM)
+        bounds = draw.textbbox((0, 0), replacement_text, font=font, direction="rtl", language="ar")
+        if bounds[2] - bounds[0] <= max_width and bounds[3] - bounds[1] <= max_height:
+            chosen = font
+            break
+    if chosen is None:
+        raise ValueError("replacement text does not fit the selected region at a readable size")
+
+    anchor = {"right": "rm", "center": "mm", "left": "lm"}[alignment]
+    x = x1 - inset if alignment == "right" else (x0 + x1) // 2 if alignment == "center" else x0 + inset
+    y = (y0 + y1) // 2
+    draw.text((x, y), replacement_text, font=chosen, fill=tuple(color),
+              anchor=anchor, direction="rtl", language="ar")
+    candidate = cv2.cvtColor(np.asarray(canvas), cv2.COLOR_RGB2BGR)
+    candidate_digest = _image_sha256(candidate)
+    outside = np.ones(image.shape[:2], dtype=bool)
+    outside[y0:y1, x0:x1] = False
+    if not np.array_equal(candidate[outside], image[outside]):
+        raise ValueError("replacement preview changed pixels outside the selected region")
+    return {
+        "schema_version": 1,
+        "source_sha256": removal["source_sha256"],
+        "candidate_sha256": candidate_digest,
+        "candidate_image": candidate,
+        "bbox": [x0, y0, x1, y1],
+        "replacement_text": replacement_text,
+        "font_path": str(font_path),
+        "font_size_used": chosen.size,
+        "color_rgb": list(color),
+        "alignment": alignment,
+        "removal_preview": removal["preview"],
+        "outside_region_unchanged": True,
+        "persisted": False,
+        "operation": "raster_text_replacement_preview",
+        "limitations": "معاينة لصورة نقطية فقط؛ لا تحفظ PDF ولا تضمن مطابقة الخط أو الخلفية الأصلية.",
+    }
+
+
+def validate_staged_text_replacement(stage, source_image):
+    """Validate source binding, candidate integrity, and crop isolation."""
+    if not isinstance(stage, dict) or stage.get("schema_version") != 1:
+        raise ValueError("unsupported staged replacement")
+    source_digest = _image_sha256(source_image)
+    if source_digest != stage.get("source_sha256"):
+        raise ValueError("source image changed after replacement was staged")
+    candidate = stage.get("candidate_image")
+    candidate_digest = _image_sha256(candidate)
+    if candidate_digest != stage.get("candidate_sha256"):
+        raise ValueError("replacement candidate was modified after staging")
+    if stage.get("persisted") is not False or stage.get("operation") != "raster_text_replacement_preview":
+        raise ValueError("stage is not an uncommitted replacement preview")
+    x0, y0, x1, y1 = stage.get("bbox", [])
+    if candidate.shape != source_image.shape or not (0 <= x0 < x1 <= candidate.shape[1] and 0 <= y0 < y1 <= candidate.shape[0]):
+        raise ValueError("replacement geometry is invalid")
+    outside = np.ones(source_image.shape[:2], dtype=bool)
+    outside[y0:y1, x0:x1] = False
+    if not np.array_equal(candidate[outside], source_image[outside]):
+        raise ValueError("replacement changed pixels outside the selected region")
+    return {"valid": True, "source_sha256": source_digest,
+            "candidate_sha256": candidate_digest, "bbox": [x0, y0, x1, y1],
+            "persisted": False}
