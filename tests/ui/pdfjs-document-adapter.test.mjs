@@ -90,3 +90,49 @@ test("rejects non-PDF input and missing PDF.js", async () => {
   await assert.rejects(adapter.inspect(new Uint8Array([1, 2, 3]), {}), /PDF.js must be loaded/);
   await assert.rejects(adapter.inspect(new Uint8Array([1, 2, 3]), { getDocument() {} }), /PDF header/);
 });
+
+
+test("keeps PDF.js canonical text bounds independent of display rotation and CropBox origin", async () => {
+  const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]);
+  const expectedBounds = { x0: 30, y0: 138, x1: 70, y1: 150 };
+
+  for (const rotation of [0, 90, 180, 270]) {
+    const page = {
+      view: [50, 100, 250, 400],
+      rotate: rotation,
+      userUnit: 1,
+      getViewport: ({ scale, rotation: requestedRotation }) => {
+        assert.equal(scale, 1);
+        // Canonical snapshots deliberately use unrotated page space.
+        assert.equal(requestedRotation, 0);
+        return {
+          width: 200, height: 300, scale: 1,
+          transform: [1, 0, 0, -1, -50, 400]
+        };
+      },
+      getTextContent: async () => ({
+        items: [{
+          str: "coordinate",
+          transform: [12, 0, 0, 12, 80, 250],
+          width: 40, dir: "ltr", fontName: "F1", hasEOL: false
+        }]
+      })
+    };
+    const pdfjs = {
+      getDocument: () => ({
+        promise: Promise.resolve({
+          numPages: 1,
+          getPage: async () => page,
+          destroy: async () => {}
+        })
+      })
+    };
+
+    const snapshot = await adapter.inspect(bytes, pdfjs);
+    assert.equal(snapshot.pages[0].rotation, rotation);
+    assert.deepEqual(snapshot.pages[0].crop_box, {
+      x0: 0, y0: 0, x1: 200, y1: 300
+    });
+    assert.deepEqual(snapshot.objects[0].bounds, expectedBounds);
+  }
+});
