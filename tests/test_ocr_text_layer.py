@@ -22,7 +22,7 @@ class OCRTextLayerTests(unittest.TestCase):
             self.skipTest("DejaVuSans test font is unavailable")
         result = add_verified_ocr_text_layer(
             _pdf(), page_index=0, font_path=self.font,
-            words=[{"text": "Attendance", "bbox": [20, 30, 150, 55]}],
+            words=[{"text": "Attendance", "bbox": [10, 20, 290, 75]}],
         )
         self.assertTrue(result["round_trip_extraction_verified"])
         self.assertEqual(result["edit_class"], "searchable_ocr_layer_not_native_text_edit")
