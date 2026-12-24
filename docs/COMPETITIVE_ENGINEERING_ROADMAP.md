@@ -1,3 +1,34 @@
+# Progress update — 2026-12-24
+
+This update records implementation progress against the roadmap. It does not change the roadmap's release gates or claim Acrobat parity.
+
+## Verified foundation now present on `main`
+
+- Versioned canonical document model in `document_model.py`, with immutable page/object records, validated geometry, provenance references, and canonical unrotated CropBox coordinates.
+- Read-only source adapters for PyMuPDF and PDF.js, plus a bounded browser-snapshot codec and source-fingerprint checks.
+- Conservative cross-engine text provenance reconciliation in `document_reconciliation.py`; ambiguous matches remain separate and imported content remains read-only.
+- Revision-checked, bounded in-memory transaction history with undo/redo for Alfalqi-created objects in `document_operations.py` and `pdf_editor_session.py`. This is not yet a general cross-engine executor or PDF writer.
+- Read-only overlay render planning and a guarded preview API; preview plans do not serialize a PDF.
+- Independent structural preservation validation in `pdf_integrity.py`, including pre-commit rejection of unexpected structural changes.
+- Strict canonical-model type validation, merged in PR #72.
+
+## Work in review (not part of main yet)
+
+- [PR #70](https://github.com/abr1404abr1404-afk/Got-pdf/pull/70): declarative engine capability registry integrated with the read-only operation planner. CI passed on the reviewed head, but the PR remains a draft and is not merged.
+- [PR #74](https://github.com/abr1404abr1404-afk/Got-pdf/pull/74): CropBox/rotation coordinate regression tests for PyMuPDF and PDF.js. Frontend and device-emulation jobs passed; the extended real-Arabic OCR/EditCore workflow passed. The Python workflow's final real-PDF-to-Word fixture step was still running at this update.
+
+## Remaining gaps and next sequence
+
+1. Finish the full coordinate-contract CI run and review any fixture or adapter discrepancy before treating the contract as release-ready.
+2. Review the capability registry and its planner integration; only then decide whether to merge it.
+3. Build a bounded execution coordinator for existing, already-tested overlay operations. Keep imported PDF objects read-only, enforce document/source revisions, and never mutate the original bytes.
+4. Connect execution to a new-buffer PDF writer and independent structural, text, and visual validation. A failed validation must leave the current session and undo/redo journal unchanged.
+5. Continue the Arabic-native editing work separately: the existing overlay and compatibility-artwork paths are not proof of native glyph-level editing, paragraph reflow, or full Arabic shaping.
+
+The source inventory and benchmark baselines still require periodic refresh. All deployment, Render configuration, secrets, and production OCR settings remain outside this roadmap's scope unless separately approved.
+
+---
+
 # Got PDF — Competitive Engineering Roadmap
 
 **Status:** active engineering plan; not a claim of feature parity or superiority.  
