@@ -107,3 +107,14 @@ The repository already contains OCR quality/routing components, a preview-only r
 ## Definition of done
 
 A supported edit is complete only when the selected target is correct, the requested text is exact, Arabic rendering is correct, protected content is unchanged, output reopens independently, search/copy behavior matches the declared operation type, and undo/redo/rollback pass. Any unverified path must be labeled as a preview, overlay, OCR-derived reconstruction, or unsupported operation—not as successful native editing.
+
+
+## Staged raster edit milestone
+
+The raster cleanup helper now exposes `stage_text_removal` and
+`validate_staged_text_removal`. A stage is bound to a SHA-256 digest of the
+source pixels and the candidate pixels, includes the selected bounding box,
+and is explicitly marked `persisted: false`. Validation rejects stale source
+images, candidate tampering, malformed geometry, or any changed pixels outside
+the selected region. This is still a raster preview stage only: it does not
+insert replacement text, write a PDF, or commit a user-visible document edit.
