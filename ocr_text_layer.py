@@ -15,7 +15,7 @@ MAX_OCR_ITEMS = 20_000
 MAX_TEXT_CHARS = 500_000
 
 def _normalized(value: str) -> str:
-    return re.sub(r"\\s+", " ", value).strip()
+    return re.sub(r"\s+", " ", value).strip()
 
 def add_verified_ocr_text_layer(original_pdf: bytes, *, page_index: int,
                                 words: list[dict[str, Any]], font_path: str) -> dict[str, Any]:
