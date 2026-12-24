@@ -3508,28 +3508,66 @@ async def commit_client_pdf_workflow_revision(
     except Exception as exc:
         raise HTTPException(415, "تعذّر التحقق من ملف PDF الذي أعاده المحرر.") from exc
     integrity = None
-    if operation != "browser_overlay_export":
-        allowed = {"fonts", "metadata"} if operation == "pdfium_editcore_native_export" else {"fonts", "widgets", "metadata"}
-        integrity = _require_workflow_pdf_preservation(
-            current, output, allow=allowed, operation=operation
-        )
+    report = {"engine": engine_name, "operation": operation, "page_count": page_count}
     try:
-        state = session.commit(
-            output,
-            expected_revision=expected_revision,
-            operation=operation,
-            report={"engine": engine_name, "operation": operation, "page_count": page_count,
-                    "integrity_validation": integrity},
-        )
+        if operation != "browser_overlay_export":
+            allowed = {"fonts", "metadata"} if operation == "pdfium_editcore_native_export" else {"fonts", "widgets", "metadata"}
+            integrity = _require_workflow_pdf_preservation(
+                current, output, allow=allowed, operation=operation
+            )
+            report["integrity_validation"] = integrity
+            transaction = execute_pdf_workflow_operation(
+                session,
+                expected_revision=expected_revision,
+                operation=operation,
+                writer=lambda source: {
+                    "pdf_bytes": output,
+                    "source_pdf_sha256": hashlib.sha256(source).hexdigest(),
+                    "operation": operation,
+                    "edit_class": (
+                        "browser_native_pdf_export"
+                        if operation == "pdfium_editcore_native_export"
+                        else "browser_form_fill_export"
+                    ),
+                    "report": report,
+                },
+                allow=allowed,
+            )
+            state = transaction["state"]
+            committed = transaction["committed"]
+        else:
+            # Overlay export intentionally supports page-level operations that
+            # do not have a one-to-one structural preservation mapping. Keep its
+            # explicit page-bounds validation above and do not misclassify it as
+            # a native text/object-preserving export.
+            state = session.commit(
+                output,
+                expected_revision=expected_revision,
+                operation=operation,
+                report={**report, "edit_class": "browser_overlay_page_operation"},
+            )
+            committed = output != current
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+    except WorkflowValidationError as exc:
+        if exc.preservation is not None:
+            raise HTTPException(422, detail={
+                "message": "تم إيقاف حفظ نسخة المحرر بسبب تغيّر بنيوي غير مسموح في PDF.",
+                "integrity": exc.preservation,
+            }) from exc
+        raise HTTPException(422, f"تم رفض نسخة المحرر بعد التحقق المستقل: {exc}") from exc
     except OverflowError as exc:
         raise HTTPException(503, str(exc)) from exc
     return {
         **state,
         "engine": engine_name,
         "operation": operation,
-        "message": "تم اعتماد نسخة المحرر ضمن سجل الملف المشترك.",
+        "committed": committed,
+        "message": (
+            "لم تتغير بيانات PDF؛ لم تُضف مراجعة جديدة."
+            if not committed
+            else "تم اعتماد نسخة المحرر ضمن سجل الملف المشترك."
+        ),
     }
 
 
