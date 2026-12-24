@@ -12,20 +12,20 @@ This update records implementation progress against the roadmap. It does not cha
 - Independent structural preservation validation in `pdf_integrity.py`, including pre-commit rejection of unexpected structural changes.
 - Strict canonical-model type validation, merged in PR #72.
 
-## Work in review (not part of main yet)
+## Recently merged foundations and current verification
 
-- [PR #70](https://github.com/abr1404abr1404-afk/Got-pdf/pull/70): declarative engine capability registry integrated with the read-only operation planner. CI passed on the reviewed head, but the PR remains a draft and is not merged.
-- [PR #74](https://github.com/abr1404abr1404-afk/Got-pdf/pull/74): CropBox/rotation coordinate regression tests for PyMuPDF and PDF.js. Frontend and device-emulation jobs passed; the extended real-Arabic OCR/EditCore workflow passed. The Python workflow's final real-PDF-to-Word fixture step was still running at this update.
+- [PR #70](https://github.com/abr1404abr1404-afk/Got-pdf/pull/70) is merged: the declarative engine capability registry is integrated with the read-only operation planner. It validates declared operations; it does not execute engines or prove runtime readiness.
+- [PR #74](https://github.com/abr1404abr1404-afk/Got-pdf/pull/74) is merged: CropBox/rotation coordinate regression coverage for PyMuPDF and PDF.js.
+- Current main revision: `06c27f333568ec31821157bc4cb6828e0fa88ae1`.
+- On that revision, GitHub Pages deployment and the backend Render health smoke test completed successfully. The Python workflow was still running its real Arabic PDF-to-Word fixture step, and the live OCR smoke workflow was pending at the time of this update. These observations do not establish readiness of every deployment or OCR path.
 
 ## Remaining gaps and next sequence
 
-1. Finish the full coordinate-contract CI run and review any fixture or adapter discrepancy before treating the contract as release-ready.
-2. Review the capability registry and its planner integration; only then decide whether to merge it.
-3. Build a bounded execution coordinator for existing, already-tested overlay operations. Keep imported PDF objects read-only, enforce document/source revisions, and never mutate the original bytes.
-4. Connect execution to a new-buffer PDF writer and independent structural, text, and visual validation. A failed validation must leave the current session and undo/redo journal unchanged.
-5. Continue the Arabic-native editing work separately: the existing overlay and compatibility-artwork paths are not proof of native glyph-level editing, paragraph reflow, or full Arabic shaping.
-
-The source inventory and benchmark baselines still require periodic refresh. All deployment, Render configuration, secrets, and production OCR settings remain outside this roadmap's scope unless separately approved.
+1. Keep the merged coordinate contract and capability registry covered by CI; resolve failing or skipped fixtures before widening support.
+2. Implement a bounded execution coordinator for already-tested Alfalqi-created overlays. Stage changes without mutating the live session, enforce document/source revisions, and reject imported objects.
+3. Connect only a real writer that produces a new PDF buffer; do not accept a no-op or mock writer as materialization.
+4. Reopen output independently and validate structural preservation plus operation-specific text and visual results. Commit the staged transaction to the live undo/redo journal only after every gate passes; failed validation must leave session revision and history unchanged.
+5. Keep Arabic-native imported-text editing separate. Overlay rendering and compatibility artwork do not prove glyph-level editing, paragraph reflow, or correct mixed RTL/LTR shaping.
 
 ---
 
@@ -204,12 +204,12 @@ Report median and tail latency, memory, file size, quality metrics, failures and
 
 ## Immediate work queue
 
-1. Fix deterministic CI device emulation for the optional browser PaddleOCR test without weakening production device safeguards.
-2. Refresh the source inventory against the current main revision and reconcile documentation drift.
-3. Define canonical coordinate spaces and a versioned document-model contract.
-4. Add a capability registry for current adapters, with tests that reject undeclared operations.
-5. Build the baseline fixture manifest and round-trip validation harness.
-6. Only then select the first high-value engine prototype (native text editing or PDFium/qpdf adapter) based on measured gaps.
+1. Refresh the source inventory and baseline fixture manifest against the current main revision.
+2. Implement the bounded execution coordinator and staged transaction contract for existing overlay operations.
+3. Add a real new-buffer writer adapter for the first operation type whose rendering, font and preservation behavior can be tested reliably.
+4. Add independent reopen, structural, text and visual round-trip tests; prove rollback leaves session and undo/redo state unchanged.
+5. Benchmark the first supported edit path on Arabic, English and mixed-script fixtures before expanding operation coverage.
+6. Continue native imported-text editing as a separate prototype with explicit shaping and layout acceptance gates.
 
 ## Definition of success
 
