@@ -1,7 +1,7 @@
 import unittest
 import cv2
 import numpy as np
-from image_cleanup import preview_text_removal, stage_text_removal, validate_staged_text_removal
+from image_cleanup import (preview_text_removal, stage_text_removal, validate_staged_text_removal,\n                           stage_text_replacement, validate_staged_text_replacement)
 
 class ImageCleanupTests(unittest.TestCase):
     def test_flat_background_and_source_unchanged(self):
@@ -43,6 +43,63 @@ class ImageCleanupTests(unittest.TestCase):
         stage["candidate_image"][0,0]=0
         with self.assertRaisesRegex(ValueError,"candidate was modified"):
             validate_staged_text_removal(stage,image)
+
+
+    def test_staged_raster_text_replacement_is_local_and_non_persistent(self):
+        from pathlib import Path
+        from PIL import features
+        if not features.check_feature("raqm"):
+            self.skipTest("Pillow libraqm is not available")
+        candidates = [
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+            Path("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"),
+            Path("/usr/share/fonts/truetype/noto/NotoSansArabicUI-Regular.ttf"),
+        ]
+        font = next((item for item in candidates if item.is_file()), None)
+        if font is None:
+            self.skipTest("No local Arabic-capable font installed")
+        image = np.full((140, 320, 3), 248, np.uint8)
+        cv2.putText(image, "OLD", (65, 88), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (15, 15, 15), 3)
+        original = image.copy()
+        stage = stage_text_replacement(
+            image, [45, 35, 245, 110], "نص جديد", font,
+            font_size=24, allow_risky_preview=True,
+        )
+        self.assertTrue(np.array_equal(image, original))
+        self.assertFalse(stage["persisted"])
+        self.assertEqual(stage["operation"], "raster_text_replacement_preview")
+        self.assertEqual(stage["replacement_text"], "نص جديد")
+        self.assertTrue(stage["outside_region_unchanged"])
+        result = validate_staged_text_replacement(stage, image)
+        self.assertTrue(result["valid"])
+        self.assertTrue(np.array_equal(stage["candidate_image"][:35], image[:35]))
+        self.assertTrue(np.array_equal(stage["candidate_image"][110:], image[110:]))
+        self.assertTrue(np.array_equal(stage["candidate_image"][:, :45], image[:, :45]))
+        self.assertTrue(np.array_equal(stage["candidate_image"][:, 245:], image[:, 245:]))
+
+    def test_staged_replacement_rejects_stale_source_and_tampered_candidate(self):
+        from pathlib import Path
+        from PIL import features
+        if not features.check_feature("raqm"):
+            self.skipTest("Pillow libraqm is not available")
+        candidates = [
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+            Path("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"),
+        ]
+        font = next((item for item in candidates if item.is_file()), None)
+        if font is None:
+            self.skipTest("No local Arabic-capable font installed")
+        image = np.full((140, 320, 3), 248, np.uint8)
+        cv2.putText(image, "OLD", (65, 88), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (15, 15, 15), 3)
+        stage = stage_text_replacement(image, [45, 35, 245, 110], "بديل", font,
+                                       font_size=24, allow_risky_preview=True)
+        changed = image.copy()
+        changed[0, 0] = 0
+        with self.assertRaisesRegex(ValueError, "source image changed"):
+            validate_staged_text_replacement(stage, changed)
+        stage["candidate_image"][0, 0] = 0
+        with self.assertRaisesRegex(ValueError, "candidate was modified"):
+            validate_staged_text_replacement(stage, image)
 
     def test_invalid_method_and_bbox(self):
         image=np.full((60,100,3),255,np.uint8); cv2.putText(image,"A",(10,42),cv2.FONT_HERSHEY_SIMPLEX,1.0,(0,0,0),2,cv2.LINE_AA)
