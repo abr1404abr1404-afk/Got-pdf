@@ -19,6 +19,14 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-page
       }
     });
     await page.addInitScript(() => {
+      // This integration test verifies the PaddleOCR-capable path, not the
+      // conservative-device fallback. Give the browser a deterministic strong
+      // device profile so CI host hardware does not decide the test outcome.
+      Object.defineProperties(navigator, {
+        hardwareConcurrency: { configurable: true, value: 12 },
+        deviceMemory: { configurable: true, value: 16 },
+        connection: { configurable: true, value: { saveData: false, effectiveType: "4g" } }
+      });
       window.__ALFALQI_PADDLEOCR_FACTORY__ = async options => {
         window.__paddleFactoryOptions = options;
         return {
