@@ -64,7 +64,7 @@ def add_verified_ocr_text_layer(original_pdf: bytes, *, page_index: int,
             width_at_one_point = max(font_metrics.text_length(text, fontsize=1), 0.01)
             fitted_size = min(
                 72.0,
-                rect.height * 0.62,
+                rect.height * 0.40,
                 (rect.width * 0.90) / width_at_one_point,
             )
             if fitted_size < 4:
