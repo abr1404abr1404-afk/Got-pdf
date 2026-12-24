@@ -118,3 +118,19 @@ and is explicitly marked `persisted: false`. Validation rejects stale source
 images, candidate tampering, malformed geometry, or any changed pixels outside
 the selected region. This is still a raster preview stage only: it does not
 insert replacement text, write a PDF, or commit a user-visible document edit.
+
+
+### Arabic raster replacement preview milestone
+
+A non-persistent `stage_text_replacement` prototype now composes the cleanup
+preview with replacement text using a caller-supplied local font and Pillow's
+libraqm shaping. It supports explicit RGB color and left/center/right alignment,
+fits text to the selected box, rejects missing local fonts and unreadable fits,
+and requires explicit opt-in for removal previews flagged as risky. Its validator
+binds the candidate to the source-pixel digest and verifies that pixels outside
+the selected rectangle are unchanged.
+
+This is an image-level preview only. It does not preserve the original image
+text as searchable PDF text, match the original font automatically, repair
+complex backgrounds reliably, or write/commit a PDF. It must not be described
+as complete PDF text editing.
