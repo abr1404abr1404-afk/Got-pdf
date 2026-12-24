@@ -9,6 +9,8 @@ import pymupdf
 
 from image_cleanup import _image_sha256
 from raster_pdf_writer import write_staged_raster_replacement
+from pdf_workflow_session import PDFWorkflowSession
+from pdf_workflow_transaction import execute_pdf_workflow_operation
 
 
 def _fixture():
@@ -82,6 +84,33 @@ class RasterPDFWriterTests(unittest.TestCase):
             write_staged_raster_replacement(
                 multi_image_pdf, page_index=0, source_image_bgr=source, stage=stage
             )
+
+
+    def test_raster_writer_commits_through_validated_workflow_coordinator(self):
+        pdf, source, stage, candidate = _fixture()
+        session = PDFWorkflowSession.open(pdf)
+        result = execute_pdf_workflow_operation(
+            session,
+            expected_revision=0,
+            operation="raster_page_image_replacement",
+            writer=lambda source_pdf: write_staged_raster_replacement(
+                source_pdf,
+                page_index=0,
+                source_image_bgr=source,
+                stage=stage,
+            ),
+            allow_pages={"images": [1]},
+        )
+        self.assertTrue(result["committed"])
+        self.assertEqual(result["state"]["revision"], 1)
+        self.assertEqual(result["writer_report"]["edit_class"], "image_replacement_not_native_text_edit")
+        self.assertEqual(result["immutable_source_sha256"], session.source_sha256)
+        reopened = pymupdf.open(stream=session.read(), filetype="pdf")
+        try:
+            _, _, reopened_image = __import__("raster_pdf_writer")._single_page_image(reopened, 0)
+            self.assertTrue(np.array_equal(reopened_image, candidate))
+        finally:
+            reopened.close()
 
 
 if __name__ == "__main__":
