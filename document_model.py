@@ -56,6 +56,8 @@ def _uuid(value: str, field_name: str) -> str:
 
 
 def _finite_number(value: float, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{name} must be a finite number.")
     number = float(value)
     if not math.isfinite(number):
         raise ValueError(f"{name} must be finite.")
@@ -156,6 +158,10 @@ class DocumentObject:
         object.__setattr__(self, "page_id", _uuid(self.page_id, "page_id"))
         if self.kind not in OBJECT_KINDS:
             raise ValueError(f"Unsupported object kind: {self.kind}")
+        if self.text is not None and not isinstance(self.text, str):
+            raise ValueError("text must be a string or null.")
+        if not isinstance(self.editable, bool):
+            raise ValueError("editable must be a boolean.")
         if not isinstance(self.bounds, Rect):
             raise ValueError("bounds must be a Rect.")
         if not isinstance(self.z_order, int) or isinstance(self.z_order, bool):
@@ -192,8 +198,8 @@ class DocumentPage:
             raise ValueError("Page width and height must be positive.")
         object.__setattr__(self, "width", width)
         object.__setattr__(self, "height", height)
-        if self.rotation not in {0, 90, 180, 270}:
-            raise ValueError("rotation must be one of 0, 90, 180, 270.")
+        if not isinstance(self.rotation, int) or isinstance(self.rotation, bool) or self.rotation not in {0, 90, 180, 270}:
+            raise ValueError("rotation must be an integer in 0, 90, 180, 270.")
         if self.crop_box is not None and (
             self.crop_box.width <= 0 or self.crop_box.height <= 0
         ):
