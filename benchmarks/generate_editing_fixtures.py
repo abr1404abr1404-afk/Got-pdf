@@ -128,8 +128,8 @@ def make_poster(out: Path):
     draw.rectangle((0,0,width,28),fill="#087f83")
     draw.rounded_rectangle((75,190,width-75,350),radius=55,fill="#ffffff",outline="#12a6a0",width=5)
     draw_rtl(draw, (width//2,270), "جدول اللقاءات عن بُعد", title, "#29123d", anchor="mm")
-    draw_rtl(draw, (width//2,430), "لقاءات المعلمين والمعلمات — نموذج تجريبي", subtitle, "#ffffff", anchor="mm")
     draw.rounded_rectangle((75,390,width-75,480),radius=35,fill="#174b82")
+    draw_rtl(draw, (width//2,430), "لقاءات المعلمين والمعلمات — نموذج تجريبي", subtitle, "#ffffff", anchor="mm")
     draw_rtl(draw, (width//2,590), "الخميس ١٥ / ٧ / ١٤٤٨ هـ", title, "#29123d", anchor="mm")
     rows=[("اللقاء الأول","من ٨:٠٠ إلى ٩:٠٠ صباحًا"),("اللقاء الثاني","من ٩:٠٠ إلى ١٠:٠٠ صباحًا")]
     targets=[]
