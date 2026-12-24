@@ -9,7 +9,7 @@ class WorkflowValidationError(ValueError):
     """A candidate PDF failed execution-boundary validation."""
 
 def execute_pdf_workflow_operation(session: PDFWorkflowSession, *, expected_revision: int, operation: str, writer: Callable[[bytes], dict[str, Any]], allow: Iterable[str] = (), allow_pages: dict[str, Iterable[int]] | None = None) -> dict[str, Any]:
-    """Reopen and validate writer output before committing one workflow revision."""
+    """Reopen and validate writer output before committing one PDF revision."""
     if not isinstance(session, PDFWorkflowSession):
         raise TypeError("session must be a PDFWorkflowSession")
     if not isinstance(expected_revision, int) or isinstance(expected_revision, bool) or expected_revision < 0:
@@ -20,6 +20,8 @@ def execute_pdf_workflow_operation(session: PDFWorkflowSession, *, expected_revi
         raise TypeError("writer must be callable")
     source = session.read(expected_revision=expected_revision)
     source_hash = sha256(source).hexdigest()
+    immutable_source_hash = session.source_sha256
+    session_id = session.session_id
     result = writer(source)
     if not isinstance(result, dict):
         raise WorkflowValidationError("writer must return a result mapping")
@@ -40,8 +42,8 @@ def execute_pdf_workflow_operation(session: PDFWorkflowSession, *, expected_revi
     preservation = validate_pdf_preservation(source, output, allow=allow, allow_pages=allow_pages)
     if not preservation.get("valid", False):
         raise WorkflowValidationError("candidate PDF failed structural preservation checks")
-    report = {"coordinator": "validated_pdf_workflow_v1", "source_pdf_sha256": source_hash, "output_pdf_sha256": output_hash, "writer_operation": str(result.get("operation", operation))[:80], "edit_class": str(result.get("edit_class", "unspecified"))[:80], "preservation_valid": True, "preservation_changes": len(preservation.get("structural_changes", []))}
+    report = {"coordinator": "validated_pdf_workflow_v1", "session_id": session_id, "base_revision": expected_revision, "immutable_source_sha256": immutable_source_hash, "base_pdf_sha256": source_hash, "output_pdf_sha256": output_hash, "writer_operation": str(result.get("operation", operation))[:80], "edit_class": str(result.get("edit_class", "unspecified"))[:80], "preservation_valid": True, "preservation_changes": len(preservation.get("structural_changes", []))}
     state = session.commit(output, expected_revision=expected_revision, operation=operation, report=report)
-    return {"state": state, "source_pdf_sha256": source_hash, "output_pdf_sha256": output_hash, "preservation": preservation, "writer_report": report, "committed": True}
+    return {"state": state, "session_id": session_id, "base_revision": expected_revision, "immutable_source_sha256": immutable_source_hash, "source_pdf_sha256": source_hash, "output_pdf_sha256": output_hash, "preservation": preservation, "writer_report": report, "committed": True}
 
 __all__ = ["WorkflowValidationError", "execute_pdf_workflow_operation"]
