@@ -6,10 +6,10 @@ from image_cleanup import preview_text_removal
 class ImageCleanupTests(unittest.TestCase):
     def test_flat_background_and_source_unchanged(self):
         image=np.full((120,260,3),248,np.uint8); cv2.putText(image,"TEST",(35,82),cv2.FONT_HERSHEY_SIMPLEX,1.5,(15,15,15),3,cv2.LINE_AA); original=image.copy()
-        preview,info=preview_text_removal(image,[25,35,180,95]); self.assertTrue(np.array_equal(image,original)); self.assertGreater(info["mask_pixels"],0); self.assertLess(info["mask_ratio"],0.38); self.assertEqual(preview.shape,image.shape)
+        preview,info=preview_text_removal(image,[25,35,180,95]); self.assertTrue(np.array_equal(image,original)); self.assertGreater(info["mask_pixels"],0); self.assertLess(info["mask_ratio"],0.38); self.assertEqual(preview.shape,image.shape); self.assertIn("review_required",info); self.assertIn("selection_edge_ink_ratio",info); self.assertIsInstance(info["risk_flags"],list)
     def test_other_region_untouched(self):
         image=np.full((140,300,3),245,np.uint8); cv2.putText(image,"FIRST",(20,55),cv2.FONT_HERSHEY_SIMPLEX,1.0,(0,0,0),2,cv2.LINE_AA); cv2.putText(image,"SECOND",(20,115),cv2.FONT_HERSHEY_SIMPLEX,1.0,(0,0,0),2,cv2.LINE_AA)
-        preview,_=preview_text_removal(image,[10,20,160,70]); self.assertTrue(np.array_equal(preview[80:],image[80:]))
+        preview,info=preview_text_removal(image,[10,20,160,70]); self.assertTrue(np.array_equal(preview[:20],image[:20])); self.assertTrue(np.array_equal(preview[70:],image[70:])); self.assertTrue(np.array_equal(preview[:,:10],image[:,:10])); self.assertTrue(np.array_equal(preview[:,160:],image[:,160:])); self.assertEqual(info["scope"],"selected_region_only")
     def test_texture_mask_not_whole_rectangle(self):
         image=np.full((130,280,3),242,np.uint8)
         for y in range(0,130,5): image[y:y+1]=215
