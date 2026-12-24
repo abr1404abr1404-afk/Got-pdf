@@ -149,6 +149,8 @@ def make_poster(out: Path):
 
 
 def generate(out_dir: str | Path):
+    if not features.check_feature("raqm"):
+        raise RuntimeError("Pillow must include libraqm for correctly shaped Arabic benchmark text.")
     out=Path(out_dir)
     out.mkdir(parents=True,exist_ok=True)
     cases=[make_attendance(out),make_poster(out)]
