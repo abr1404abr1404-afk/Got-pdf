@@ -57,9 +57,21 @@ def add_verified_ocr_text_layer(original_pdf: bytes, *, page_index: int,
         for text, rect in prepared:
             if not page.rect.contains(rect):
                 raise ValueError("OCR word bbox must be fully inside the page")
+            # Fit the invisible text to both the supplied box width and
+            # height.  A height-only font size can overflow long words even
+            # when the caller supplies a generous rectangle.
+            font_metrics = pymupdf.Font(fontfile=str(font))
+            width_at_one_point = max(font_metrics.text_length(text, fontsize=1), 0.01)
+            fitted_size = min(
+                72.0,
+                rect.height * 0.62,
+                (rect.width * 0.90) / width_at_one_point,
+            )
+            if fitted_size < 4:
+                raise ValueError("OCR text does not fit its supplied bounding box")
             inserted = page.insert_textbox(
                 rect, text, fontfile=str(font),
-                fontsize=max(4, min(72, rect.height * 0.82)),
+                fontsize=fitted_size,
                 align=pymupdf.TEXT_ALIGN_RIGHT, render_mode=3, overlay=True,
             )
             if inserted < 0:
