@@ -3411,6 +3411,7 @@ async def apply_pdf_workflow_session_edit(
                 "source_pdf_sha256": hashlib.sha256(source).hexdigest(),
                 "operation": "native_text_vector_and_ocr",
                 "edit_class": "guarded_native_text_vector_and_ocr_pipeline",
+                "report": report,
             },
             allow={"fonts"},
         )
