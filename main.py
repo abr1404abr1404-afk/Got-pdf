@@ -3790,21 +3790,37 @@ async def apply_pdf_workflow_redaction(
         and str(item["page"]).isdigit()
         and int(item["page"]) >= 1
     }
-    integrity = _require_workflow_pdf_preservation(
-        current, output, allow={"fonts", "metadata"},
-        allow_pages={"images": redaction_pages},
-        operation="permanent_redaction_then_ocr",
-    )
-    report["integrity_validation"] = integrity
     try:
-        state = session.commit(
-            output,
+        transaction = execute_pdf_workflow_operation(
+            session,
             expected_revision=expected_revision,
             operation="permanent_redaction_then_ocr",
-            report=report,
+            writer=lambda source: {
+                "pdf_bytes": output,
+                "source_pdf_sha256": hashlib.sha256(source).hexdigest(),
+                "operation": "permanent_redaction_then_ocr",
+                "edit_class": "permanent_redaction_with_reviewed_ocr_recovery",
+                "report": report,
+            },
+            allow={"fonts", "metadata"},
+            allow_pages={
+                "images": redaction_pages,
+                "links": redaction_pages,
+                "annotations": redaction_pages,
+                "widgets": redaction_pages,
+            },
         )
+        state = transaction["state"]
+        report["integrity_validation"] = transaction["validation"]
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+    except WorkflowValidationError as exc:
+        if exc.preservation is not None:
+            raise HTTPException(422, detail={
+                "message": "تم إيقاف الحجب لأن ناتج PDF لم يحافظ على البنية المطلوبة خارج الصفحات المحددة.",
+                "integrity": exc.preservation,
+            }) from exc
+        raise HTTPException(422, f"تم رفض ناتج الحجب بعد التحقق المستقل: {exc}") from exc
     except OverflowError as exc:
         raise HTTPException(503, str(exc)) from exc
     headers = dict(recovery.headers)
