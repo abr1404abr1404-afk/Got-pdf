@@ -36,6 +36,19 @@ class PDFWorkflowTransactionTests(unittest.TestCase):
         finally:
             reopened.close()
 
+    def test_noop_writer_does_not_create_revision_or_history_entry(self):
+        before = self.session.snapshot()
+        result = execute_pdf_workflow_operation(
+            self.session, expected_revision=0, operation="noop",
+            writer=lambda source: {"pdf_bytes": source, "operation": "noop_writer"},
+        )
+        after = self.session.snapshot()
+        self.assertFalse(result["committed"])
+        self.assertEqual(result["state"]["revision"], 0)
+        self.assertEqual(after["revision"], before["revision"])
+        self.assertEqual(after["history_revisions"], before["history_revisions"])
+        self.assertEqual(self.session.read(), self.source)
+
     def test_invalid_output_leaves_history_and_revision_unchanged(self):
         before = self.session.snapshot()
         with self.assertRaises(WorkflowValidationError):
