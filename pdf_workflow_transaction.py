@@ -29,8 +29,6 @@ def execute_pdf_workflow_operation(session: PDFWorkflowSession, *, expected_revi
     if not isinstance(output, (bytes, bytearray)) or not output:
         raise WorkflowValidationError("writer did not return non-empty PDF bytes")
     output = bytes(output)
-    if output == source:
-        raise WorkflowValidationError("writer returned unchanged PDF bytes")
     if not output.startswith(b"%PDF-"):
         raise WorkflowValidationError("writer returned bytes without a PDF header")
     if result.get("source_pdf_sha256") not in (None, source_hash):
@@ -44,6 +42,6 @@ def execute_pdf_workflow_operation(session: PDFWorkflowSession, *, expected_revi
         raise WorkflowValidationError("candidate PDF failed structural preservation checks")
     report = {"coordinator": "validated_pdf_workflow_v1", "session_id": session_id, "base_revision": expected_revision, "immutable_source_sha256": immutable_source_hash, "base_pdf_sha256": source_hash, "output_pdf_sha256": output_hash, "writer_operation": str(result.get("operation", operation))[:80], "edit_class": str(result.get("edit_class", "unspecified"))[:80], "preservation_valid": True, "preservation_changes": len(preservation.get("structural_changes", []))}
     state = session.commit(output, expected_revision=expected_revision, operation=operation, report=report)
-    return {"state": state, "session_id": session_id, "base_revision": expected_revision, "immutable_source_sha256": immutable_source_hash, "source_pdf_sha256": source_hash, "output_pdf_sha256": output_hash, "preservation": preservation, "writer_report": report, "committed": True}
+    return {"state": state, "session_id": session_id, "base_revision": expected_revision, "immutable_source_sha256": immutable_source_hash, "source_pdf_sha256": source_hash, "output_pdf_sha256": output_hash, "preservation": preservation, "writer_report": report, "committed": output != source}
 
 __all__ = ["WorkflowValidationError", "execute_pdf_workflow_operation"]
