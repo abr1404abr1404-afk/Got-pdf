@@ -52,6 +52,25 @@ class DocumentModelTests(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 Rect(*args)
 
+    def test_rejects_boolean_and_string_geometry_values(self):
+        for args in ((True, 0, 10, 10), (0, 0, "10", 10)):
+            with self.subTest(args=args), self.assertRaisesRegex(ValueError, "finite number"):
+                Rect(*args)
+
+    def test_rejects_non_integer_or_boolean_rotation(self):
+        for rotation in (True, False, 90.0, "90"):
+            with self.subTest(rotation=rotation), self.assertRaisesRegex(ValueError, "rotation"):
+                DocumentPage(self.page_id, 0, 100, 100, rotation=rotation)
+
+    def test_rejects_non_boolean_editable_and_non_string_text(self):
+        ref = EngineObjectRef("pdfjs", "text:strict-types", "c" * 64)
+        object_id = stable_object_id(self.document_id, self.page_id, ref)
+        for editable in (0, 1, "false", None):
+            with self.subTest(editable=editable), self.assertRaisesRegex(ValueError, "editable"):
+                DocumentObject(object_id, self.page_id, "text", Rect(0, 0, 10, 10), editable=editable)
+        with self.assertRaisesRegex(ValueError, "text must be a string"):
+            DocumentObject(object_id, self.page_id, "text", Rect(0, 0, 10, 10), text=123)
+
     def test_stable_object_id_is_deterministic_and_page_scoped(self):
         first = stable_object_id(self.document_id, self.page_id, self.ref)
         second = stable_object_id(self.document_id, self.page_id, self.ref)
