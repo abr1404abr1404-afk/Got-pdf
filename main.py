@@ -3419,6 +3419,11 @@ async def apply_pdf_workflow_session_edit(
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
     except WorkflowValidationError as exc:
+        if exc.preservation is not None:
+            raise HTTPException(422, detail={
+                "message": "تم إيقاف التعديل لأن ناتج PDF لم يحافظ على البنية المطلوبة.",
+                "integrity": exc.preservation,
+            }) from exc
         raise HTTPException(422, f"تم رفض ناتج التعديل بعد التحقق المستقل: {exc}") from exc
     except OverflowError as exc:
         raise HTTPException(503, str(exc)) from exc
