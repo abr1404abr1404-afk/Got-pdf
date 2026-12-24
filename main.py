@@ -3540,13 +3540,21 @@ async def commit_client_pdf_workflow_revision(
             # do not have a one-to-one structural preservation mapping. Keep its
             # explicit page-bounds validation above and do not misclassify it as
             # a native text/object-preserving export.
-            state = session.commit(
-                output,
-                expected_revision=expected_revision,
-                operation=operation,
-                report={**report, "edit_class": "browser_overlay_page_operation"},
-            )
-            committed = output != current
+            if output == current:
+                # Overlay exports can also be no-ops. Re-check the optimistic
+                # revision after validation so an unchanged upload cannot hide
+                # a concurrent edit or add a redundant history entry.
+                session.read(expected_revision=expected_revision)
+                state = session.snapshot()
+                committed = False
+            else:
+                state = session.commit(
+                    output,
+                    expected_revision=expected_revision,
+                    operation=operation,
+                    report={**report, "edit_class": "browser_overlay_page_operation"},
+                )
+                committed = True
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
     except WorkflowValidationError as exc:
