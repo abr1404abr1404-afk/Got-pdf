@@ -1,6 +1,7 @@
 """Tests for the fail-closed single-image raster PDF writer."""
+import unittest
+
 import numpy as np
-import pytest
 import pymupdf
 
 from image_cleanup import _image_sha256
@@ -30,50 +31,54 @@ def _fixture():
     return pdf, source, stage, candidate
 
 
-def test_writer_creates_new_pdf_and_reopens_exact_candidate():
-    pdf, source, stage, candidate = _fixture()
-    result = write_staged_raster_replacement(
-        pdf, page_index=0, source_image_bgr=source, stage=stage
-    )
-    assert result["pdf_bytes"] != pdf
-    assert result["persisted"] is True
-    assert result["edit_class"] == "image_replacement_not_native_text_edit"
-    reopened = pymupdf.open(stream=result["pdf_bytes"], filetype="pdf")
-    pix = reopened[0].get_pixmap(colorspace=pymupdf.csRGB, alpha=False)
-    assert pix.width == candidate.shape[1]
-    assert pix.height == candidate.shape[0]
-    reopened.close()
-
-
-def test_writer_rejects_stale_source_image():
-    pdf, source, stage, _ = _fixture()
-    changed = source.copy()
-    changed[0, 0] = (0, 0, 0)
-    with pytest.raises(ValueError, match="source image changed"):
-        write_staged_raster_replacement(
-            pdf, page_index=0, source_image_bgr=changed, stage=stage
-        )
-
-
-def test_writer_rejects_modified_candidate():
-    pdf, source, stage, _ = _fixture()
-    stage["candidate_image"] = stage["candidate_image"].copy()
-    stage["candidate_image"][0, 0] = (0, 0, 0)
-    with pytest.raises(ValueError, match="candidate was modified"):
-        write_staged_raster_replacement(
+class RasterPDFWriterTests(unittest.TestCase):
+    def test_writer_creates_new_pdf_and_reopens_exact_candidate(self):
+        pdf, source, stage, candidate = _fixture()
+        result = write_staged_raster_replacement(
             pdf, page_index=0, source_image_bgr=source, stage=stage
         )
+        self.assertNotEqual(result["pdf_bytes"], pdf)
+        self.assertTrue(result["persisted"])
+        self.assertEqual(result["edit_class"], "image_replacement_not_native_text_edit")
+        reopened = pymupdf.open(stream=result["pdf_bytes"], filetype="pdf")
+        try:
+            pix = reopened[0].get_pixmap(colorspace=pymupdf.csRGB, alpha=False)
+            self.assertEqual(pix.width, candidate.shape[1])
+            self.assertEqual(pix.height, candidate.shape[0])
+        finally:
+            reopened.close()
+
+    def test_writer_rejects_stale_source_image(self):
+        pdf, source, stage, _ = _fixture()
+        changed = source.copy()
+        changed[0, 0] = (0, 0, 0)
+        with self.assertRaisesRegex(ValueError, "source image changed"):
+            write_staged_raster_replacement(
+                pdf, page_index=0, source_image_bgr=changed, stage=stage
+            )
+
+    def test_writer_rejects_modified_candidate(self):
+        pdf, source, stage, _ = _fixture()
+        stage["candidate_image"] = stage["candidate_image"].copy()
+        stage["candidate_image"][0, 0] = (0, 0, 0)
+        with self.assertRaisesRegex(ValueError, "candidate was modified"):
+            write_staged_raster_replacement(
+                pdf, page_index=0, source_image_bgr=source, stage=stage
+            )
+
+    def test_writer_rejects_multi_image_page(self):
+        pdf, source, stage, _ = _fixture()
+        doc = pymupdf.open(stream=pdf, filetype="pdf")
+        doc[0].insert_image(pymupdf.Rect(2, 2, 8, 8), pixmap=pymupdf.Pixmap(
+            pymupdf.csRGB, 2, 2, bytes([255, 0, 0] * 4)
+        ))
+        multi_image_pdf = doc.tobytes()
+        doc.close()
+        with self.assertRaisesRegex(ValueError, "exactly one unique embedded image"):
+            write_staged_raster_replacement(
+                multi_image_pdf, page_index=0, source_image_bgr=source, stage=stage
+            )
 
 
-def test_writer_rejects_multi_image_page():
-    pdf, source, stage, _ = _fixture()
-    doc = pymupdf.open(stream=pdf, filetype="pdf")
-    doc[0].insert_image(pymupdf.Rect(2, 2, 8, 8), pixmap=pymupdf.Pixmap(
-        pymupdf.csRGB, 2, 2, bytes([255, 0, 0] * 4)
-    ))
-    multi_image_pdf = doc.tobytes()
-    doc.close()
-    with pytest.raises(ValueError, match="exactly one unique embedded image"):
-        write_staged_raster_replacement(
-            multi_image_pdf, page_index=0, source_image_bgr=source, stage=stage
-        )
+if __name__ == "__main__":
+    unittest.main()
