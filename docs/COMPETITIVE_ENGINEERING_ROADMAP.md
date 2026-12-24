@@ -222,3 +222,19 @@ Report median and tail latency, memory, file size, quality metrics, failures and
 ## Definition of success
 
 Got PDF is not “better” because it has more buttons or more engines. It is better only where independent, repeatable tests show superior or equal-quality results, with fewer failures, clear privacy behavior, strong Arabic support and no loss of existing workflows. The goal is continuous measured improvement, not an unsupported promise of total Acrobat replacement.
+
+
+## Implementation update — staged raster writer and OCR text layer
+
+The current feature branch now contains two narrow, opt-in PDF output paths:
+
+- `raster_pdf_writer.py` replaces one unique embedded raster image on a page after exact source-image matching, staged-candidate validation, reopen verification and structural preservation checks. It is explicitly classified as raster image replacement, not native text editing.
+- `ocr_text_layer.py` adds caller-supplied OCR words as invisible searchable text using a caller-supplied local font. It verifies extraction after reopening and checks structural preservation. It does not perform OCR recognition, score recognition accuracy, or recreate original PDF text objects.
+
+Both paths return new PDF bytes and leave source bytes untouched. Their tests are committed, but CI for the latest commits has not yet been confirmed. These are limited foundations, not a universal editor or a release-ready feature.
+
+Next gates:
+1. Run the complete Python and frontend CI on this exact branch head.
+2. Add fixture-driven Arabic OCR integration tests using the generated synthetic announcement and attendance samples, including reading order and visual non-interference.
+3. Add a bounded transaction coordinator that stages output and commits history only after independent validation.
+4. Prototype native imported-text replacement separately; never label an OCR layer or raster replacement as native text editing.
