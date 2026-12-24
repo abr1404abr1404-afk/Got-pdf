@@ -38,6 +38,27 @@ class DocumentModelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "source_id must be a string"):
             EngineObjectRef("pdfjs", ["mutable", "list"], "b" * 64)
 
+    def test_engine_reference_rejects_non_string_engine_and_fingerprint(self):
+        for engine, fingerprint in ((None, "b" * 64), ("pdfjs", None), ([], "b" * 64)):
+            with self.subTest(engine=engine, fingerprint=fingerprint), self.assertRaisesRegex(ValueError, "engine|fingerprint"):
+                EngineObjectRef(engine, "text:1", fingerprint)
+
+    def test_object_rejects_unknown_kind_and_invalid_source_reference(self):
+        ref = EngineObjectRef("pdfjs", "text:strict", "d" * 64)
+        object_id = stable_object_id(self.document_id, self.page_id, ref)
+        with self.assertRaisesRegex(ValueError, "kind"):
+            DocumentObject(object_id, self.page_id, [], Rect(0, 0, 1, 1))
+        with self.assertRaisesRegex(ValueError, "source_refs"):
+            DocumentObject(object_id, self.page_id, "text", Rect(0, 0, 1, 1), source_refs=({},))
+
+    def test_page_and_snapshot_reject_wrong_nested_types(self):
+        with self.assertRaisesRegex(ValueError, "crop_box"):
+            DocumentPage(self.page_id, 0, 100, 100, crop_box={})
+        with self.assertRaisesRegex(ValueError, "DocumentPage"):
+            DocumentSnapshot(self.document_id, 0, ({"page_id": self.page_id},))
+        with self.assertRaisesRegex(ValueError, "DocumentObject"):
+            DocumentSnapshot(self.document_id, 0, (self.page,), objects=({},))
+
     def test_canonical_geometry_and_intersection(self):
         a = Rect(10, 20, 100, 80)
         b = Rect(90, 70, 120, 110)
@@ -51,6 +72,25 @@ class DocumentModelTests(unittest.TestCase):
         for args in ((10, 0, 5, 4), (0, 0, float("nan"), 2), (0, 0, 2, float("inf"))):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 Rect(*args)
+
+    def test_rejects_boolean_and_string_geometry_values(self):
+        for args in ((True, 0, 10, 10), (0, 0, "10", 10)):
+            with self.subTest(args=args), self.assertRaisesRegex(ValueError, "finite number"):
+                Rect(*args)
+
+    def test_rejects_non_integer_or_boolean_rotation(self):
+        for rotation in (True, False, 90.0, "90"):
+            with self.subTest(rotation=rotation), self.assertRaisesRegex(ValueError, "rotation"):
+                DocumentPage(self.page_id, 0, 100, 100, rotation=rotation)
+
+    def test_rejects_non_boolean_editable_and_non_string_text(self):
+        ref = EngineObjectRef("pdfjs", "text:strict-types", "c" * 64)
+        object_id = stable_object_id(self.document_id, self.page_id, ref)
+        for editable in (0, 1, "false", None):
+            with self.subTest(editable=editable), self.assertRaisesRegex(ValueError, "editable"):
+                DocumentObject(object_id, self.page_id, "text", Rect(0, 0, 10, 10), editable=editable)
+        with self.assertRaisesRegex(ValueError, "text must be a string"):
+            DocumentObject(object_id, self.page_id, "text", Rect(0, 0, 10, 10), text=123)
 
     def test_stable_object_id_is_deterministic_and_page_scoped(self):
         first = stable_object_id(self.document_id, self.page_id, self.ref)
