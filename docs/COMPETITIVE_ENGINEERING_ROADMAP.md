@@ -34,6 +34,10 @@ This update records implementation progress against the roadmap. It does not cha
 **Status:** active engineering plan; not a claim of feature parity or superiority.  
 **Product objective:** build an Arabic-first PDF workspace that can outperform leading commercial editors on measured workflows while remaining free-first and preserving existing capabilities.
 
+## Real-editing acceptance standard
+
+The acceptance gates for original-text editing, compatible replacement, overlays, OCR-derived text, Arabic shaping, QR validation, and save/reopen integrity are specified in [REAL_EDITING_ACCEPTANCE_STANDARD.md](./REAL_EDITING_ACCEPTANCE_STANDARD.md). This is a proposed test contract, not a claim that the current editor passes it.
+
 ## Non-negotiable engineering rules
 
 1. **No feature regression:** a new engine does not replace an existing path until the same regression corpus passes and output quality is equal or better.
