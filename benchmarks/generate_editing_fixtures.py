@@ -73,20 +73,20 @@ def make_attendance(out: Path):
     small = load_font(18)
     green, dark, pale = "#19734c", "#202b35", "#eef5f1"
     draw.rectangle((55, 70, width-55, 76), fill=green)
-    draw.text((width-75, 125), "وزارة التعليم — نموذج تجريبي", font=header, fill=dark, anchor="ra")
+    draw_rtl(draw, (width-75, 125), "وزارة التعليم — نموذج تجريبي", header, dark)
     draw.text((75, 125), "بيانات اصطناعية للاختبار", font=small, fill="#59636d", anchor="la")
-    draw.text((width//2, 230), "تقرير الحضور والغياب", font=title, fill=green, anchor="mm")
-    draw.text((width//2, 285), "الخميس ١٥ رجب ١٤٤٨ هـ • الصف السادس • الحصة ٣", font=body, fill="#68727b", anchor="mm")
+    draw_rtl(draw, (width//2, 230), "تقرير الحضور والغياب", title, green, anchor="mm")
+    draw_rtl(draw, (width//2, 285), "الخميس ١٥ رجب ١٤٤٨ هـ • الصف السادس • الحصة ٣", body, "#68727b", anchor="mm")
     summary=(55,345,width-55,410)
     draw.rounded_rectangle(summary, radius=14, fill="#f0faf4", outline="#a9dfbf", width=3)
-    draw.text((width-80,377),"حاضر: ١٢ • غائب: ٣ • متأخر: ١",font=body,fill=dark,anchor="rm")
+    draw_rtl(draw, (width-80,377), "حاضر: ١٢ • غائب: ٣ • متأخر: ١", body, dark, anchor="rm")
     # RTL table columns: number, name, status. Each target cell is recorded.
     x0, x1, x2, x3 = 55, 130, 875, width-55
     y=455; row_h=58
     draw.rectangle((x0,y,x3,y+row_h),fill="#e8ecef")
-    draw.text((x3-18,y+row_h//2),"اسم الطالب",font=header,fill=dark,anchor="rm")
+    draw_rtl(draw, (x3-18,y+row_h//2), "اسم الطالب", header, dark, anchor="rm")
     draw.text((x1-15,y+row_h//2),"م",font=header,fill=dark,anchor="rm")
-    draw.text((x0+22,y+row_h//2),"الحالة",font=header,fill=dark,anchor="lm")
+    draw_rtl(draw, (x0+22,y+row_h//2), "الحالة", header, dark, anchor="lm")
     names=[
       "طالب تجريبي واحد","طالب تجريبي اثنان","طالب تجريبي ثلاثة","طالب تجريبي أربعة",
       "طالب تجريبي خمسة","طالب تجريبي ستة","طالب تجريبي سبعة","طالب تجريبي ثمانية",
@@ -100,18 +100,18 @@ def make_attendance(out: Path):
         fill="#ffffff" if i%2 else "#f6f8f9"
         draw.rectangle((x0,top,x3,top+row_h),fill=fill)
         draw.line((x0,top+row_h,x3,top+row_h),fill="#d9dfe3",width=1)
-        draw.text((x3-18,top+row_h//2),name,font=body,fill=dark,anchor="rm")
+        draw_rtl(draw, (x3-18,top+row_h//2), name, body, dark, anchor="rm")
         draw.text((x1-15,top+row_h//2),str(i),font=small,fill="#6a737b",anchor="rm")
         color={"حاضر":"#d8f4e2","غائب":"#f9dddd","بعذر":"#dce9fb","متأخر":"#fff0c9"}[status]
         pill=(x0+12,top+10,x1-12,top+row_h-10)
         draw.rounded_rectangle(pill,radius=18,fill=color)
-        draw.text(((pill[0]+pill[2])//2,(pill[1]+pill[3])//2),status,font=small,fill=dark,anchor="mm")
+        draw_rtl(draw, ((pill[0]+pill[2])//2,(pill[1]+pill[3])//2), status, small, dark, anchor="mm")
         if i==4:
             # Ground-truth boxes use image pixel coordinates and identify a synthetic target only.
             targets.append({"id":"attendance-name-row-04","kind":"raster_text","text":name,"bbox":[x2,top,x3,top+row_h],"language":"ar","direction":"rtl","protected_regions":["neighbor_rows","status_pill","table_rules"]})
         if i==7:
             targets.append({"id":"attendance-status-row-07","kind":"raster_text","text":status,"bbox":[x0,top,x1,top+row_h],"language":"ar","direction":"rtl","protected_regions":["student_name","neighbor_rows"]})
-    draw.text((width-80, y+row_h*18+65),"المعلم: اسم تجريبي",font=body,fill=dark,anchor="ra")
+    draw_rtl(draw, (width-80, y+row_h*18+65), "المعلم: اسم تجريبي", body, dark)
     draw.text((80, y+row_h*18+65),"مدير المدرسة: اسم تجريبي",font=body,fill=dark,anchor="la")
     image_path=out/"synthetic_attendance_ar.png"
     image.save(image_path,optimize=False)
@@ -127,17 +127,17 @@ def make_poster(out: Path):
     title=load_font(58); subtitle=load_font(32); body=load_font(28); small=load_font(19)
     draw.rectangle((0,0,width,28),fill="#087f83")
     draw.rounded_rectangle((75,190,width-75,350),radius=55,fill="#ffffff",outline="#12a6a0",width=5)
-    draw.text((width//2,270),"جدول اللقاءات عن بُعد",font=title,fill="#29123d",anchor="mm")
-    draw.text((width//2,430),"لقاءات المعلمين والمعلمات — نموذج تجريبي",font=subtitle,fill="#ffffff",anchor="mm")
+    draw_rtl(draw, (width//2,270), "جدول اللقاءات عن بُعد", title, "#29123d", anchor="mm")
+    draw_rtl(draw, (width//2,430), "لقاءات المعلمين والمعلمات — نموذج تجريبي", subtitle, "#ffffff", anchor="mm")
     draw.rounded_rectangle((75,390,width-75,480),radius=35,fill="#174b82")
-    draw.text((width//2,590),"الخميس ١٥ / ٧ / ١٤٤٨ هـ",font=title,fill="#29123d",anchor="mm")
+    draw_rtl(draw, (width//2,590), "الخميس ١٥ / ٧ / ١٤٤٨ هـ", title, "#29123d", anchor="mm")
     rows=[("اللقاء الأول","من ٨:٠٠ إلى ٩:٠٠ صباحًا"),("اللقاء الثاني","من ٩:٠٠ إلى ١٠:٠٠ صباحًا")]
     targets=[]
     for i,(label,time) in enumerate(rows):
         top=720+i*260
         draw.rounded_rectangle((70,top,width-70,top+205),radius=28,fill="#ffffff",outline="#1aa9a2",width=4)
-        draw.text((width-120,top+65),label,font=subtitle,fill="#29123d",anchor="rm")
-        draw.text((width-120,top+140),time,font=body,fill="#29123d",anchor="rm")
+        draw_rtl(draw, (width-120,top+65), label, subtitle, "#29123d", anchor="rm")
+        draw_rtl(draw, (width-120,top+140), time, body, "#29123d", anchor="rm")
         # Deliberately neutral QR placeholder: never pretend a decorative matrix is a valid QR.
         qx,qy=115,top+35
         draw.rectangle((qx,qy,qx+130,qy+130),fill="#ffffff",outline="#333333",width=3)
