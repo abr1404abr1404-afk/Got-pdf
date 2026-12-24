@@ -49,7 +49,7 @@ class OCRTextLayerTests(unittest.TestCase):
             )
 
     def test_whitespace_normalization_collapses_real_whitespace(self):
-        self.assertEqual(_normalized("alpha\\n\\t beta   gamma"), "alpha beta gamma")
+        self.assertEqual(_normalized("alpha\n\t beta   gamma"), "alpha beta gamma")
 
 
 if __name__ == "__main__":
