@@ -1,5 +1,8 @@
 """Tests for the fail-closed single-image raster PDF writer."""
 import unittest
+from io import BytesIO
+
+from PIL import Image
 
 import numpy as np
 import pymupdf
@@ -15,8 +18,9 @@ def _fixture():
     candidate[15:30, 20:40] = (220, 220, 220)
     doc = pymupdf.open()
     page = doc.new_page(width=64, height=48)
-    pix = pymupdf.Pixmap(pymupdf.csRGB, 64, 48, source[:, :, ::-1].tobytes())
-    page.insert_image(page.rect, pixmap=pix)
+    encoded = BytesIO()
+    Image.fromarray(source[:, :, ::-1], mode="RGB").save(encoded, format="PNG")
+    page.insert_image(page.rect, stream=encoded.getvalue())
     pdf = doc.tobytes()
     doc.close()
     stage = {
@@ -69,9 +73,9 @@ class RasterPDFWriterTests(unittest.TestCase):
     def test_writer_rejects_multi_image_page(self):
         pdf, source, stage, _ = _fixture()
         doc = pymupdf.open(stream=pdf, filetype="pdf")
-        doc[0].insert_image(pymupdf.Rect(2, 2, 8, 8), pixmap=pymupdf.Pixmap(
-            pymupdf.csRGB, 2, 2, bytes([255, 0, 0] * 4)
-        ))
+        encoded = BytesIO()
+        Image.new("RGB", (2, 2), (255, 0, 0)).save(encoded, format="PNG")
+        doc[0].insert_image(pymupdf.Rect(2, 2, 8, 8), stream=encoded.getvalue())
         multi_image_pdf = doc.tobytes()
         doc.close()
         with self.assertRaisesRegex(ValueError, "exactly one unique embedded image"):
