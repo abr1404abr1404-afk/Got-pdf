@@ -97,8 +97,8 @@ The repository already contains OCR quality/routing components, a preview-only r
 
 ## Engineering sequence
 
-1. Build a redacted/synthetic fixture generator and ground-truth manifests for Case P and Case A.
-2. Add deterministic OCR/selection tests for Arabic table cells, status pills, poster headings, and QR preservation.
+1. [In progress] A deterministic synthetic fixture generator now creates an Arabic attendance-table image plus image-only PDF, an Arabic poster image, and ground-truth target boxes. It uses synthetic labels only and requires a local Arabic font with Pillow/libraqm; its QR blocks are explicitly non-scannable placeholders.
+2. Add deterministic OCR/selection tests for Arabic table cells, status pills, poster headings, and preservation of protected regions. The generator is not an OCR accuracy result; ground-truth fixtures still need engine-level evaluation.
 3. Turn raster cleanup from preview-only into a staged, reversible edit transaction; require local visual validation and explicit confirmation when uncertain.
 4. Add a real new-buffer PDF writer and independent reopen/semantic/visual validation.
 5. Extend native PDF editing beyond the ASCII-only prototype only after Arabic shaping, mixed-direction text, font preservation, and paragraph layout pass their own tests.
