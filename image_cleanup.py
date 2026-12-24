@@ -50,5 +50,18 @@ def preview_text_removal(image, bbox, method="telea"):
     ink=int(cv2.countNonZero(mask)); ratio=ink/max(1,mask.size)
     if ink==0: raise ValueError("لم يتم العثور على حبر واضح داخل المنطقة.")
     if ratio>0.38: raise ValueError("المنطقة مزدحمة بالتفاصيل؛ قلّص مربع النص.")
+    # Ink touching the crop boundary can indicate a clipped glyph or nearby content.
+    # Surface this as a review signal instead of silently claiming a clean removal.
+    edge_band=max(2,min(5,round(min(mask.shape)*0.04)))
+    edge=np.zeros_like(mask,dtype=bool)
+    edge[:edge_band,:]=True; edge[-edge_band:,:]=True
+    edge[:,:edge_band]=True; edge[:,-edge_band:]=True
+    edge_pixels=int(cv2.countNonZero(mask[edge]))
+    edge_ratio=edge_pixels/max(1,ink)
+    risk_flags=[]
+    if edge_ratio>0.015:
+        risk_flags.append("ink_touches_selection_boundary")
+    if noise>12.0:
+        risk_flags.append("textured_or_noisy_background")
     output=image.copy(); output[y0:y1,x0:x1]=cv2.inpaint(region,mask,3,flags[method])
-    return output,{"method":method,"bbox":[x0,y0,x1,y1],"mask_pixels":ink,"region_pixels":int(mask.size),"mask_ratio":round(ratio,5),"ink_threshold":round(threshold,2),"estimated_border_noise":round(noise,2),"scope":"selected_region_only","preview_only":True,"limitations":"قد تتأثر الخلفيات المزخرفة أو المتداخلة؛ راجع المعاينة."}
+    return output,{"method":method,"bbox":[x0,y0,x1,y1],"mask_pixels":ink,"region_pixels":int(mask.size),"mask_ratio":round(ratio,5),"ink_threshold":round(threshold,2),"estimated_border_noise":round(noise,2),"selection_edge_ink_pixels":edge_pixels,"selection_edge_ink_ratio":round(edge_ratio,5),"risk_flags":risk_flags,"review_required":bool(risk_flags),"scope":"selected_region_only","preview_only":True,"limitations":"قد تتأثر الخلفيات المزخرفة أو المتداخلة أو النصوص المقتطعة عند حدود التحديد؛ راجع المعاينة."}
