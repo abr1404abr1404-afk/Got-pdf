@@ -45,6 +45,12 @@ class PDFWorkflowTransactionTests(unittest.TestCase):
         self.assertEqual(after["history_revisions"], before["history_revisions"])
         self.assertEqual(self.session.read(), self.source)
 
+    def test_malformed_pdf_with_header_is_rejected_without_mutation(self):
+        with self.assertRaisesRegex(WorkflowValidationError, "could not be validated"):
+            execute_pdf_workflow_operation(self.session, expected_revision=0, operation="malformed", writer=lambda source: {"pdf_bytes": b"%PDF-1.7\\nnot a valid document"})
+        self.assertEqual(self.session.snapshot()["revision"], 0)
+        self.assertEqual(self.session.read(), self.source)
+
     def test_structural_preservation_failure_is_atomic(self):
         def writer(source):
             doc = pymupdf.open(stream=source, filetype="pdf")
