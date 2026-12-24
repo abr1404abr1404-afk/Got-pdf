@@ -1,7 +1,7 @@
 import unittest
 import cv2
 import numpy as np
-from image_cleanup import preview_text_removal
+from image_cleanup import preview_text_removal, stage_text_removal, validate_staged_text_removal
 
 class ImageCleanupTests(unittest.TestCase):
     def test_flat_background_and_source_unchanged(self):
@@ -20,6 +20,30 @@ class ImageCleanupTests(unittest.TestCase):
         image=np.full((50,80,3),255,np.uint8); cv2.putText(image,"A",(2,35),cv2.FONT_HERSHEY_SIMPLEX,0.8,(0,0,0),2,cv2.LINE_AA)
         _,info=preview_text_removal(image,[-5,5,45,45]); self.assertEqual(info["bbox"][0],0)
         with self.assertRaises(ValueError): preview_text_removal(image,[100,100,120,120])
+    def test_staged_preview_is_bound_to_source_and_does_not_persist(self):
+        image=np.full((120,260,3),248,np.uint8)
+        cv2.putText(image,"TEST",(35,82),cv2.FONT_HERSHEY_SIMPLEX,1.5,(15,15,15),3,cv2.LINE_AA)
+        original=image.copy()
+        stage=stage_text_removal(image,[25,35,180,95])
+        self.assertTrue(np.array_equal(image,original))
+        self.assertFalse(stage["persisted"])
+        self.assertTrue(stage["outside_region_unchanged"])
+        result=validate_staged_text_removal(stage,image)
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["source_sha256"],stage["source_sha256"])
+
+    def test_staged_preview_rejects_stale_source_and_tampered_candidate(self):
+        image=np.full((120,260,3),248,np.uint8)
+        cv2.putText(image,"TEST",(35,82),cv2.FONT_HERSHEY_SIMPLEX,1.5,(15,15,15),3,cv2.LINE_AA)
+        stage=stage_text_removal(image,[25,35,180,95])
+        changed=image.copy()
+        changed[0,0]=0
+        with self.assertRaisesRegex(ValueError,"source image changed"):
+            validate_staged_text_removal(stage,changed)
+        stage["candidate_image"][0,0]=0
+        with self.assertRaisesRegex(ValueError,"candidate was modified"):
+            validate_staged_text_removal(stage,image)
+
     def test_invalid_method_and_bbox(self):
         image=np.full((60,100,3),255,np.uint8); cv2.putText(image,"A",(10,42),cv2.FONT_HERSHEY_SIMPLEX,1.0,(0,0,0),2,cv2.LINE_AA)
         with self.assertRaises(ValueError): preview_text_removal(image,[1,1,80,50],"unknown")
