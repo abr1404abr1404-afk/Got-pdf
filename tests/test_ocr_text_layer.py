@@ -26,9 +26,12 @@ def test_ocr_layer_is_searchable_after_reopen():
     reopened.close()
 
 def test_rejects_ocr_bbox_outside_page():
-    with pytest.raises(ValueError, match="font_path"):
+    font = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    if not os.path.isfile(font):
+        pytest.skip("DejaVuSans test font is unavailable")
+    with pytest.raises(ValueError, match="fully inside"):
         add_verified_ocr_text_layer(
-            _pdf(), page_index=0, font_path="/missing/font.ttf",
+            _pdf(), page_index=0, font_path=font,
             words=[{"text": "outside", "bbox": [290, 190, 320, 220]}],
         )
 
