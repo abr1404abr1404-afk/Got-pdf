@@ -115,11 +115,11 @@ class EngineObjectRef:
     fingerprint: str
 
     def __post_init__(self) -> None:
-        if self.engine not in ENGINE_NAMES:
-            raise ValueError(f"Unsupported engine identifier: {self.engine}")
+        if not isinstance(self.engine, str) or self.engine not in ENGINE_NAMES:
+            raise ValueError("engine must be a registered string identifier.")
         if not isinstance(self.source_id, str) or not self.source_id or len(self.source_id) > 512:
             raise ValueError("source_id must be a string containing 1..512 characters.")
-        if not re.fullmatch(r"[a-f0-9]{16,128}", self.fingerprint):
+        if not isinstance(self.fingerprint, str) or not re.fullmatch(r"[a-f0-9]{16,128}", self.fingerprint):
             raise ValueError("fingerprint must be 16..128 lowercase hexadecimal characters.")
 
 
@@ -156,8 +156,8 @@ class DocumentObject:
     def __post_init__(self) -> None:
         object.__setattr__(self, "object_id", _uuid(self.object_id, "object_id"))
         object.__setattr__(self, "page_id", _uuid(self.page_id, "page_id"))
-        if self.kind not in OBJECT_KINDS:
-            raise ValueError(f"Unsupported object kind: {self.kind}")
+        if not isinstance(self.kind, str) or self.kind not in OBJECT_KINDS:
+            raise ValueError("kind must be a supported string object type.")
         if self.text is not None and not isinstance(self.text, str):
             raise ValueError("text must be a string or null.")
         if not isinstance(self.editable, bool):
@@ -171,8 +171,14 @@ class DocumentObject:
             if not 0 <= confidence <= 1:
                 raise ValueError("confidence must be between 0 and 1.")
             object.__setattr__(self, "confidence", confidence)
-        object.__setattr__(self, "source_refs", tuple(self.source_refs))
-        if len(self.source_refs) != len(set(self.source_refs)):
+        try:
+            source_refs = tuple(self.source_refs)
+        except TypeError as exc:
+            raise ValueError("source_refs must be an iterable of EngineObjectRef values.") from exc
+        if any(not isinstance(ref, EngineObjectRef) for ref in source_refs):
+            raise ValueError("source_refs must contain only EngineObjectRef values.")
+        object.__setattr__(self, "source_refs", source_refs)
+        if len(source_refs) != len(set(source_refs)):
             raise ValueError("source_refs cannot contain duplicates.")
         # Metadata is copied to prevent accidental mutation through caller aliases.
         object.__setattr__(self, "metadata", _freeze(self.metadata))
@@ -200,6 +206,8 @@ class DocumentPage:
         object.__setattr__(self, "height", height)
         if not isinstance(self.rotation, int) or isinstance(self.rotation, bool) or self.rotation not in {0, 90, 180, 270}:
             raise ValueError("rotation must be an integer in 0, 90, 180, 270.")
+        if self.crop_box is not None and not isinstance(self.crop_box, Rect):
+            raise ValueError("crop_box must be a Rect or null.")
         if self.crop_box is not None and (
             self.crop_box.width <= 0 or self.crop_box.height <= 0
         ):
@@ -225,8 +233,17 @@ class DocumentSnapshot:
             raise ValueError(f"Unsupported document schema version: {self.schema_version}")
         if not self.pages:
             raise ValueError("A document snapshot must contain at least one page.")
-        object.__setattr__(self, "pages", tuple(self.pages))
-        object.__setattr__(self, "objects", tuple(self.objects))
+        try:
+            pages = tuple(self.pages)
+            objects = tuple(self.objects)
+        except TypeError as exc:
+            raise ValueError("pages and objects must be iterable collections.") from exc
+        if not all(isinstance(page, DocumentPage) for page in pages):
+            raise ValueError("pages must contain only DocumentPage values.")
+        if not all(isinstance(item, DocumentObject) for item in objects):
+            raise ValueError("objects must contain only DocumentObject values.")
+        object.__setattr__(self, "pages", pages)
+        object.__setattr__(self, "objects", objects)
         page_ids = [page.page_id for page in self.pages]
         if len(page_ids) != len(set(page_ids)):
             raise ValueError("Page identifiers must be unique.")
