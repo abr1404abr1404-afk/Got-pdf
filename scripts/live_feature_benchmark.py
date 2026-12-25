@@ -307,18 +307,29 @@ def main():
                                     if not candidates:
                                         raise ValueError("Edited image occurrence is missing from its page")
                                     before = target_image["rect"]
-                                    after = min(candidates, key=lambda item: abs(item["rect"][0]-before[0])+abs(item["rect"][1]-before[1]))["rect"]
                                     before_w, before_h = before[2] - before[0], before[3] - before[1]
-                                    after_w, after_h = after[2] - after[0], after[3] - after[1]
-                                    width_ratio = after_w / max(before_w, 1e-6)
-                                    height_ratio = after_h / max(before_h, 1e-6)
+                                    # Redaction-based replacement can leave an unused source
+                                    # image resource in the PDF resource table. The image
+                                    # inventory may therefore contain both that stale resource
+                                    # (ratio 1.0) and the newly inserted 90% occurrence.
+                                    # Select by measured dimensions, not proximity to the old
+                                    # rectangle, which would prefer the stale resource.
+                                    measured = []
+                                    for candidate in candidates:
+                                        rect = candidate["rect"]
+                                        after_w, after_h = rect[2] - rect[0], rect[3] - rect[1]
+                                        width_ratio = after_w / max(before_w, 1e-6)
+                                        height_ratio = after_h / max(before_h, 1e-6)
+                                        measured.append((abs(width_ratio - 0.90) + abs(height_ratio - 0.90),
+                                                         width_ratio, height_ratio))
+                                    _, width_ratio, height_ratio = min(measured, key=lambda item: item[0])
                                     if abs(width_ratio - 0.90) > 0.06 or abs(height_ratio - 0.90) > 0.06:
                                         raise ValueError(f"Image resize ratio mismatch: width={width_ratio:.3f}, height={height_ratio:.3f}")
                                     add(out,"live_real_embedded_image_edit","passed",source_image_count=len(embedded),
                                         output_image_count=len(verified_images),width_ratio=round(width_ratio,3),
                                         height_ratio=round(height_ratio,3),scale=0.90,fixture="embedded RGB JPEG")
                     except Exception as exc:
-                        add(out,"live_real_image_pdf_inventory","failed",error=f"{type(exc).__name__}: {str(exc)[:400]}")
+                        add(out,"live_real_embedded_image_edit_verify","failed",error=f"{type(exc).__name__}: {str(exc)[:400]}")
                 if spans:
                     rect=spans[0][1]
                     box=[max(0,int((rect.x0-5)*1.5)),max(0,int((rect.y0-5)*1.5)),
