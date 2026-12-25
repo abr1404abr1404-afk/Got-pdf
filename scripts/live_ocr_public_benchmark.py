@@ -139,15 +139,18 @@ def main():
         if configured_mode == "paddleocr":
             benchmark_engines = ("paddleocr",) if paddle_available else ()
         else:
-            benchmark_engines = ("tesseract", "paddleocr", "hybrid") if paddle_available else ("tesseract",)
+            # Keep Tesseract-only and hybrid routes separate. Hybrid mode can
+            # exercise configured OCR.space / optional recovery even when the
+            # PaddleOCR worker is unavailable; it must not be skipped merely
+            # because Paddle is absent.
+            benchmark_engines = ("tesseract", "hybrid") + (("paddleocr",) if paddle_available else ())
         out["configured_ocr_mode"] = configured_mode
         out["benchmark_engines"] = list(benchmark_engines)
         if not paddle_available:
             reason = "PaddleOCR is neither enabled locally nor backed by a reachable, authenticated remote worker"
-            out["tests"].extend([
-                {"name": "paddleocr_engine_preflight", "status": "skipped", "reason": reason},
-                {"name": "hybrid_engine_preflight", "status": "skipped", "reason": reason + "; hybrid comparison requires PaddleOCR"},
-            ])
+            out["tests"].append({
+                "name": "paddleocr_engine_preflight", "status": "skipped", "reason": reason,
+            })
         if not benchmark_engines:
             out["tests"].append({
                 "name": "configured_engine_preflight",
