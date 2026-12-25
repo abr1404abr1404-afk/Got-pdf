@@ -3766,6 +3766,13 @@ async def apply_pdf_workflow_redaction(
     if recovery.status_code >= 400:
         return recovery
     output = recovery.body
+    # OCR is a separate writer and may reintroduce recognized text over a
+    # redacted scan region. Reapply the exact reviewed masks after OCR so that
+    # text, image pixels, and graphics in those regions are removed again.
+    try:
+        output = await _run_cpu(redact_pdf_bytes, output, regions)
+    except ValueError as exc:
+        raise HTTPException(422, "تعذّر إعادة فرض مناطق الحجب بعد استعادة OCR؛ لم يُحفظ الناتج.") from exc
     if len(output) > MAX_CONVERTED_MB * 1024 * 1024:
         raise HTTPException(413, "حجم PDF الناتج يتجاوز الحد المسموح.")
     import base64
@@ -3773,6 +3780,7 @@ async def apply_pdf_workflow_redaction(
         "regions_json_bytes": len(regions.encode("utf-8")),
         "source_modified": True,
         "upstream_operation": "permanent_redaction",
+        "post_ocr_redaction_reapplied": True,
     }
     encoded_report = recovery.headers.get("X-Edit-Assist-Report", "")
     if encoded_report:
