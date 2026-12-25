@@ -217,6 +217,15 @@ def paragraph_native_editability_evidence(
     if len(paragraph.span_ids) != 1:
         base["reason"] = "تتكون الفقرة من عدة مقاطع نصية؛ لا يوجد مسار آمن موحد لها بعد."
         return base
+    # The current native writer is deliberately restricted to ASCII/LTR.
+    # Reject Arabic and mixed-script text here rather than relying on callers
+    # to remember that the experimental writer cannot shape or reflow it.
+    if not paragraph.text.isascii():
+        base["reason"] = (
+            "النص عربي أو متعدد اللغات؛ يلزم محرك تشكيل واتجاه RTL/LTR "
+            "متحقق منه قبل اقتراح تحرير أصلي آلي."
+        )
+        return base
     if (
         isinstance(page_number, bool) or not isinstance(page_number, int) or page_number < 1
         or not math.isfinite(float(page_width)) or not math.isfinite(float(page_height))
