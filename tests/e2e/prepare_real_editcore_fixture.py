@@ -33,6 +33,7 @@ for source in SOURCES:
     if not doc.page_count:
         raise RuntimeError(f'{source["name"]}: PDF has no pages')
 
+    source_page_count = doc.page_count
     candidates = []
     for page_no, page in enumerate(doc):
         text = page.get_text("text") or ""
@@ -66,7 +67,7 @@ for source in SOURCES:
     meta = {
         "name": source["name"],
         "source": source["url"],
-        "source_page_count": len(candidates) and (selected["page"] + 1),
+        "source_page_count": source_page_count,
         "selected_page_zero_based": selected["page"],
         "fixture_page_count": 1,
         "source_sha256": hashlib.sha256(response.content).hexdigest(),
