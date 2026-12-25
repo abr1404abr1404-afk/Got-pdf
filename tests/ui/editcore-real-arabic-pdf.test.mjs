@@ -68,7 +68,7 @@ for (const fixturePath of fixtures) {
       const saved = fs.readFileSync(savedPath);
       assert.equal(saved.subarray(0, 5).toString(), "%PDF-");
       const extracted = execFileSync("python", ["-c", 'import pymupdf,sys; d=pymupdf.open(sys.argv[1]); print(chr(10).join(p.get_text() for p in d))', savedPath], { encoding: "utf8" });
-      const normalizeArabic = value => value.normalize("NFKC").replace(/[\\u0640\\u200B\\u2060\\s]/gu, "").replace(/\\p{M}/gu, "");
+      const normalizeArabic = value => value.normalize("NFKC").replace(/[\u0640\u200B\u2060\s]/gu, "").replace(/\p{M}/gu, "");
       const debug = {
         fixture: fixtureName,
         targetIndex,
@@ -81,8 +81,8 @@ for (const fixturePath of fixtures) {
       };
       const artifactDir = path.join(root, "tests/e2e/artifacts");
       fs.mkdirSync(artifactDir, { recursive: true });
-      fs.copyFileSync(savedPath, path.join(artifactDir, fixtureName.replace(/\\.pdf$/u, "-editcore-saved.pdf")));
-      fs.writeFileSync(path.join(artifactDir, fixtureName.replace(/\\.pdf$/u, "-editcore-debug.json")), JSON.stringify(debug, null, 2), "utf8");
+      fs.copyFileSync(savedPath, path.join(artifactDir, fixtureName.replace(/\.pdf$/u, "-editcore-saved.pdf")));
+      fs.writeFileSync(path.join(artifactDir, fixtureName.replace(/\.pdf$/u, "-editcore-debug.json")), JSON.stringify(debug, null, 2), "utf8");
       console.log("EDITCORE_REAL_ARABIC_DIAGNOSTICS", JSON.stringify(debug));
       assert.ok(normalizeArabic(extracted).includes(normalizeArabic(editedText)), "Edited Arabic must remain searchable after save: " + JSON.stringify(debug));
       assert.ok(extracted.length > 40, "Saved PDF must retain substantial surrounding text");
