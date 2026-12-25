@@ -137,5 +137,34 @@ class ParagraphModelTests(unittest.TestCase):
         self.assertIn("لا تطابق", evidence["reason"])
 
 
+    def test_arabic_and_mixed_script_paragraphs_are_never_native_candidates(self):
+        for text in ("نص عربي", "Meeting اجتماع"):
+            with self.subTest(text=text):
+                document_id, page_id = str(uuid4()), str(uuid4())
+                ref = EngineObjectRef("pymupdf", "span:unicode", "d" * 64)
+                obj = DocumentObject(
+                    object_id=stable_object_id(document_id, page_id, ref),
+                    page_id=page_id,
+                    kind="text",
+                    bounds=Rect(20, 20, 180, 36),
+                    source_refs=(ref,),
+                    text=text,
+                    z_order=0,
+                    editable=False,
+                    metadata={"font": "NotoSansArabic", "font_size": 12,
+                              "text_direction": [1, 0]},
+                )
+                snapshot = DocumentSnapshot(
+                    document_id, 0, (DocumentPage(page_id, 0, 400, 500),), (obj,)
+                )
+                paragraph = build_text_paragraphs(snapshot)[0]
+                evidence = paragraph_native_editability_evidence(
+                    paragraph, [], page_number=1, page_width=400, page_height=500
+                )
+                self.assertFalse(evidence["candidate"])
+                self.assertEqual(evidence["route"], "manual_review")
+                self.assertIn("RTL/LTR", evidence["reason"])
+
+
 if __name__ == "__main__":
     unittest.main()

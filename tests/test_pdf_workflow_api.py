@@ -417,6 +417,74 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
         with pymupdf.open(stream=undone.content, filetype="pdf") as restored:
             self.assertIn("SECRET-CODE-9281", restored[0].get_text())
 
+    async def test_scanned_redaction_reapplies_mask_after_ocr_recovery(self):
+        from PIL import ImageDraw
+
+        # Build a scan-like page: all source text exists only in raster pixels.
+        image = Image.new("RGB", (300, 200), "white")
+        draw = ImageDraw.Draw(image)
+        draw.text((40, 60), "SECRET-CODE-9281", fill="black")
+        draw.text((40, 150), "PUBLIC TEXT", fill="black")
+        image_buffer = io.BytesIO()
+        image.save(image_buffer, format="PNG")
+
+        source_doc = pymupdf.open()
+        source_page = source_doc.new_page(width=300, height=200)
+        source_page.insert_image(source_page.rect, stream=image_buffer.getvalue())
+        source = source_doc.tobytes()
+        source_doc.close()
+
+        # Simulate a faulty/over-eager OCR recovery that emits the secret as
+        # invisible searchable text even though the source pixels were masked.
+        async def fake_ocr_recovery(request, *, file, operations, language, dpi):
+            redacted_scan = file.file.read()
+            with pymupdf.open(stream=redacted_scan, filetype="pdf") as recovered:
+                page = recovered[0]
+                page.insert_text((40, 80), "SECRET-CODE-9281", fontsize=18, render_mode=3)
+                page.insert_text((40, 150), "PUBLIC TEXT", fontsize=12, render_mode=3)
+                payload = recovered.tobytes(garbage=4, deflate=True)
+            return main.Response(content=payload, media_type="application/pdf")
+
+        opened = await self.client.post(
+            "/api/pdf/workflow/session/open",
+            files={"file": ("scanned-source.pdf", source, "application/pdf")},
+        )
+        self.assertEqual(opened.status_code, 200, opened.text[:300])
+        session_id = opened.json()["session_id"]
+
+        with patch.object(main, "pdf_edit_assist", fake_ocr_recovery):
+            response = await self.client.post(
+                f"/api/pdf/workflow/session/{session_id}/redact",
+                data={
+                    "expected_revision": "0",
+                    "regions": json.dumps({"regions": [{
+                        "page": 1, "rect": [0.10, 0.25, 0.72, 0.48],
+                    }]}),
+                },
+            )
+
+        self.assertEqual(response.status_code, 200, response.text[:300])
+        self.assertEqual(response.headers["x-workflow-revision"], "1")
+        with pymupdf.open(stream=response.content, filetype="pdf") as redacted:
+            page = redacted[0]
+            extracted = page.get_text()
+            self.assertNotIn("SECRET-CODE-9281", extracted)
+            self.assertIn("PUBLIC TEXT", extracted)
+            pix = page.get_pixmap(alpha=False)
+            # The selected scan region remains black after OCR recovery and
+            # the second redaction pass; nearby unselected scan pixels remain.
+            self.assertLess(max(pix.pixel(70, 70)[:3]), 20)
+            self.assertGreater(min(pix.pixel(260, 170)[:3]), 220)
+
+        undone = await self.client.post(
+            f"/api/pdf/workflow/session/{session_id}/undo",
+            data={"expected_revision": "1"},
+        )
+        self.assertEqual(undone.status_code, 200, undone.text[:300])
+        with pymupdf.open(stream=undone.content, filetype="pdf") as restored:
+            self.assertEqual(len(restored[0].get_images(full=True)), 1)
+            self.assertFalse(restored[0].get_text().strip())
+
     async def test_overlay_and_form_editors_commit_to_the_same_revision_journal(self):
         def make_pdf(text):
             document = pymupdf.open()
@@ -466,6 +534,32 @@ class PdfWorkflowApiTests(unittest.IsolatedAsyncioTestCase):
         with pymupdf.open(stream=undone.content, filetype="pdf") as result:
             self.assertIn("Overlay export committed", result[0].get_text())
             self.assertNotIn("Form values committed", result[0].get_text())
+
+    async def test_client_export_noop_does_not_create_revision_for_native_or_overlay(self):
+        source = make_pdf()
+        opened = await self.client.post(
+            "/api/pdf/workflow/session/open",
+            files={"file": ("source.pdf", source, "application/pdf")},
+        )
+        self.assertEqual(opened.status_code, 200, opened.text[:300])
+        session_id = opened.json()["session_id"]
+
+        for operation in ("pdfium_editcore_native_export", "browser_overlay_export"):
+            response = await self.client.post(
+                f"/api/pdf/workflow/session/{session_id}/commit-client",
+                data={"expected_revision": "0", "operation": operation},
+                files={"file": ("unchanged.pdf", source, "application/pdf")},
+            )
+            self.assertEqual(response.status_code, 200, response.text[:300])
+            payload = response.json()
+            self.assertFalse(payload["committed"])
+            self.assertEqual(payload["revision"], 0)
+            self.assertEqual(payload["history_revisions"], 1)
+
+        state = await self.client.get(f"/api/pdf/workflow/session/{session_id}")
+        self.assertEqual(state.status_code, 200)
+        self.assertEqual(state.json()["revision"], 0)
+        self.assertEqual(state.json()["history_revisions"], 1)
 
     async def test_browser_overlay_export_can_delete_pages_and_shared_undo_restores_them(self):
         source_doc = pymupdf.open()

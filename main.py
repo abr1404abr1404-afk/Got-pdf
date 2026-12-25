@@ -68,6 +68,7 @@ from document_operations import OperationTransaction, MAX_TRANSACTION_PAYLOAD_BY
 from pdf_overlay_render_plan import build_overlay_render_plan
 from pdf_workflow_session import PDFWorkflowSessionStore, WorkflowRevisionConflict
 from pdf_integrity import validate_pdf_preservation
+from pdf_workflow_transaction import WorkflowValidationError, execute_pdf_workflow_operation
 
 def _require_workflow_pdf_preservation(original: bytes, revised: bytes, *, allow: set[str] | None = None, allow_pages: dict | None = None, operation: str) -> dict:
     """Reject unexplained structural changes before a workflow revision is committed."""
@@ -3400,25 +3401,30 @@ async def apply_pdf_workflow_session_edit(
             report = json.loads(base64.urlsafe_b64decode(encoded_report.encode("ascii")))
         except (ValueError, UnicodeError, json.JSONDecodeError):
             report = {"report_decode": "failed"}
-    integrity = validate_pdf_preservation(current, result.body, allow={"fonts"})
-    report["integrity_validation"] = integrity
-    if not integrity["valid"]:
-        raise HTTPException(
-            422,
-            detail={
-                "message": "تم إيقاف التعديل لأن بنية PDF تغيّرت خارج نطاق عملية النص/المتجهات المسموح.",
-                "integrity": integrity,
-            },
-        )
     try:
-        state = session.commit(
-            result.body,
+        transaction = execute_pdf_workflow_operation(
+            session,
             expected_revision=expected_revision,
             operation="native_text_vector_and_ocr",
-            report=report,
+            writer=lambda source: {
+                "pdf_bytes": result.body,
+                "source_pdf_sha256": hashlib.sha256(source).hexdigest(),
+                "operation": "native_text_vector_and_ocr",
+                "edit_class": "guarded_native_text_vector_and_ocr_pipeline",
+                "report": report,
+            },
+            allow={"fonts"},
         )
+        state = transaction["state"]
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+    except WorkflowValidationError as exc:
+        if exc.preservation is not None:
+            raise HTTPException(422, detail={
+                "message": "تم إيقاف التعديل لأن ناتج PDF لم يحافظ على البنية المطلوبة.",
+                "integrity": exc.preservation,
+            }) from exc
+        raise HTTPException(422, f"تم رفض ناتج التعديل بعد التحقق المستقل: {exc}") from exc
     except OverflowError as exc:
         raise HTTPException(503, str(exc)) from exc
     headers = dict(result.headers)
@@ -3502,28 +3508,74 @@ async def commit_client_pdf_workflow_revision(
     except Exception as exc:
         raise HTTPException(415, "تعذّر التحقق من ملف PDF الذي أعاده المحرر.") from exc
     integrity = None
-    if operation != "browser_overlay_export":
-        allowed = {"fonts", "metadata"} if operation == "pdfium_editcore_native_export" else {"fonts", "widgets", "metadata"}
-        integrity = _require_workflow_pdf_preservation(
-            current, output, allow=allowed, operation=operation
-        )
+    report = {"engine": engine_name, "operation": operation, "page_count": page_count}
     try:
-        state = session.commit(
-            output,
-            expected_revision=expected_revision,
-            operation=operation,
-            report={"engine": engine_name, "operation": operation, "page_count": page_count,
-                    "integrity_validation": integrity},
-        )
+        if operation != "browser_overlay_export":
+            allowed = {"fonts", "metadata"} if operation == "pdfium_editcore_native_export" else {"fonts", "widgets", "metadata"}
+            integrity = _require_workflow_pdf_preservation(
+                current, output, allow=allowed, operation=operation
+            )
+            report["integrity_validation"] = integrity
+            transaction = execute_pdf_workflow_operation(
+                session,
+                expected_revision=expected_revision,
+                operation=operation,
+                writer=lambda source: {
+                    "pdf_bytes": output,
+                    "source_pdf_sha256": hashlib.sha256(source).hexdigest(),
+                    "operation": operation,
+                    "edit_class": (
+                        "browser_native_pdf_export"
+                        if operation == "pdfium_editcore_native_export"
+                        else "browser_form_fill_export"
+                    ),
+                    "report": report,
+                },
+                allow=allowed,
+            )
+            state = transaction["state"]
+            committed = transaction["committed"]
+        else:
+            # Overlay export intentionally supports page-level operations that
+            # do not have a one-to-one structural preservation mapping. Keep its
+            # explicit page-bounds validation above and do not misclassify it as
+            # a native text/object-preserving export.
+            if output == current:
+                # Overlay exports can also be no-ops. Re-check the optimistic
+                # revision after validation so an unchanged upload cannot hide
+                # a concurrent edit or add a redundant history entry.
+                session.read(expected_revision=expected_revision)
+                state = session.snapshot()
+                committed = False
+            else:
+                state = session.commit(
+                    output,
+                    expected_revision=expected_revision,
+                    operation=operation,
+                    report={**report, "edit_class": "browser_overlay_page_operation"},
+                )
+                committed = True
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+    except WorkflowValidationError as exc:
+        if exc.preservation is not None:
+            raise HTTPException(422, detail={
+                "message": "تم إيقاف حفظ نسخة المحرر بسبب تغيّر بنيوي غير مسموح في PDF.",
+                "integrity": exc.preservation,
+            }) from exc
+        raise HTTPException(422, f"تم رفض نسخة المحرر بعد التحقق المستقل: {exc}") from exc
     except OverflowError as exc:
         raise HTTPException(503, str(exc)) from exc
     return {
         **state,
         "engine": engine_name,
         "operation": operation,
-        "message": "تم اعتماد نسخة المحرر ضمن سجل الملف المشترك.",
+        "committed": committed,
+        "message": (
+            "لم تتغير بيانات PDF؛ لم تُضف مراجعة جديدة."
+            if not committed
+            else "تم اعتماد نسخة المحرر ضمن سجل الملف المشترك."
+        ),
     }
 
 
@@ -3641,21 +3693,31 @@ async def apply_pdf_workflow_image_edits(
         int(item["page"]) for item in report.get("ocr_pages", [])
         if isinstance(item, dict) and isinstance(item.get("page"), int) and item["page"] >= 1
     }
-    integrity = _require_workflow_pdf_preservation(
-        current, output, allow={"fonts", "metadata"},
-        allow_pages={"images": edited_image_pages | ocr_processed_pages},
-        operation="embedded_image_edit_then_ocr",
-    )
-    report["integrity_validation"] = integrity
     try:
-        state = session.commit(
-            output,
+        transaction = execute_pdf_workflow_operation(
+            session,
             expected_revision=expected_revision,
             operation="embedded_image_edit_then_ocr",
-            report=report,
+            writer=lambda source: {
+                "pdf_bytes": output,
+                "source_pdf_sha256": hashlib.sha256(source).hexdigest(),
+                "operation": "embedded_image_edit_then_ocr",
+                "edit_class": "embedded_image_edit_with_reviewed_ocr_recovery",
+                "report": report,
+            },
+            allow={"fonts", "metadata"},
+            allow_pages={"images": edited_image_pages | ocr_processed_pages},
         )
+        state = transaction["state"]
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+    except WorkflowValidationError as exc:
+        if exc.preservation is not None:
+            raise HTTPException(422, detail={
+                "message": "تم إيقاف تعديل الصور لأن ناتج PDF لم يحافظ على البنية المطلوبة.",
+                "integrity": exc.preservation,
+            }) from exc
+        raise HTTPException(422, f"تم رفض ناتج تعديل الصور بعد التحقق المستقل: {exc}") from exc
     except OverflowError as exc:
         raise HTTPException(503, str(exc)) from exc
     headers = dict(recovery.headers)
@@ -3704,6 +3766,13 @@ async def apply_pdf_workflow_redaction(
     if recovery.status_code >= 400:
         return recovery
     output = recovery.body
+    # OCR is a separate writer and may reintroduce recognized text over a
+    # redacted scan region. Reapply the exact reviewed masks after OCR so that
+    # text, image pixels, and graphics in those regions are removed again.
+    try:
+        output = await _run_cpu(redact_pdf_bytes, output, regions)
+    except ValueError as exc:
+        raise HTTPException(422, "تعذّر إعادة فرض مناطق الحجب بعد استعادة OCR؛ لم يُحفظ الناتج.") from exc
     if len(output) > MAX_CONVERTED_MB * 1024 * 1024:
         raise HTTPException(413, "حجم PDF الناتج يتجاوز الحد المسموح.")
     import base64
@@ -3711,6 +3780,7 @@ async def apply_pdf_workflow_redaction(
         "regions_json_bytes": len(regions.encode("utf-8")),
         "source_modified": True,
         "upstream_operation": "permanent_redaction",
+        "post_ocr_redaction_reapplied": True,
     }
     encoded_report = recovery.headers.get("X-Edit-Assist-Report", "")
     if encoded_report:
@@ -3728,21 +3798,37 @@ async def apply_pdf_workflow_redaction(
         and str(item["page"]).isdigit()
         and int(item["page"]) >= 1
     }
-    integrity = _require_workflow_pdf_preservation(
-        current, output, allow={"fonts", "metadata"},
-        allow_pages={"images": redaction_pages},
-        operation="permanent_redaction_then_ocr",
-    )
-    report["integrity_validation"] = integrity
     try:
-        state = session.commit(
-            output,
+        transaction = execute_pdf_workflow_operation(
+            session,
             expected_revision=expected_revision,
             operation="permanent_redaction_then_ocr",
-            report=report,
+            writer=lambda source: {
+                "pdf_bytes": output,
+                "source_pdf_sha256": hashlib.sha256(source).hexdigest(),
+                "operation": "permanent_redaction_then_ocr",
+                "edit_class": "permanent_redaction_with_reviewed_ocr_recovery",
+                "report": report,
+            },
+            allow={"fonts", "metadata"},
+            allow_pages={
+                "images": redaction_pages,
+                "links": redaction_pages,
+                "annotations": redaction_pages,
+                "widgets": redaction_pages,
+            },
         )
+        state = transaction["state"]
+        report["integrity_validation"] = transaction["preservation"]
     except WorkflowRevisionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+    except WorkflowValidationError as exc:
+        if exc.preservation is not None:
+            raise HTTPException(422, detail={
+                "message": "تم إيقاف الحجب لأن ناتج PDF لم يحافظ على البنية المطلوبة خارج الصفحات المحددة.",
+                "integrity": exc.preservation,
+            }) from exc
+        raise HTTPException(422, f"تم رفض ناتج الحجب بعد التحقق المستقل: {exc}") from exc
     except OverflowError as exc:
         raise HTTPException(503, str(exc)) from exc
     headers = dict(recovery.headers)
