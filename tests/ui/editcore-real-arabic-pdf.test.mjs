@@ -148,7 +148,9 @@ for (const fixturePath of fixtures) {
         "for font in p.get_fonts(full=True):",
         " xref=font[0]; obj=doc.xref_object(xref); match=re.search(r'/ToUnicode\\s+(\\d+)\\s+0\\s+R',obj)",
         " cmap=doc.xref_stream(int(match.group(1))) if match else b''",
-        " font_info.append({'xref':xref,'basefont':font[3],'encoding':font[5],'to_unicode_xref':int(match.group(1)) if match else None,'cmap_bytes':len(cmap),'bfchar_count':cmap.count(b'beginbfchar'),'bfrange_count':cmap.count(b'beginbfrange')})",
+        " blocks=re.findall(rb'(?:beginbfchar|beginbfrange).*?(?:endbfchar|endbfrange)',cmap,re.S)",
+        " mapping_preview=b'\\\\n'.join(blocks).decode('latin1','replace')[:5000]",
+        " font_info.append({'xref':xref,'basefont':font[3],'encoding':font[5],'to_unicode_xref':int(match.group(1)) if match else None,'cmap_bytes':len(cmap),'bfchar_count':cmap.count(b'beginbfchar'),'bfrange_count':cmap.count(b'beginbfrange'),'mapping_preview':mapping_preview})",
         "print(json.dumps({'searchable':out,'exact_glyph_probe':exact,'font_mappings':font_info},ensure_ascii=False))"
       ].join("\n"), savedPath], { encoding: "utf8" });
       // PyMuPDF may emit non-JSON warning lines on stdout; parse its JSON result line.
