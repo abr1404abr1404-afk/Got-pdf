@@ -96,6 +96,7 @@ for (const fixturePath of fixtures) {
       assert.match(await editor.textContent(), /[\u0600-\u06FF]/u, "Selected native editor must contain Arabic text");
       const editedText = "تم اختبار تحرير ملف عربي أصيل";
       await editor.fill(editedText);
+      const editorTextAfterFill = await editor.textContent();
       await editor.press("Tab");
       await page.waitForFunction(() => !document.querySelector("#save")?.disabled, null, { timeout: 20000 });
       const downloadPromise = page.waitForEvent("download");
@@ -111,7 +112,7 @@ for (const fixturePath of fixtures) {
         fixture: fixtureName,
         targetIndex,
         selectedParagraph: paragraphs[targetIndex],
-        editorTextAfterFill: await editor.textContent(),
+        editorTextAfterFill,
         editedText,
         extractedChars: extracted.length,
         extracted,
