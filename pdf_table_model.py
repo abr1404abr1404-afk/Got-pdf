@@ -7,7 +7,17 @@ requires review before a PDF writer may serialize it.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Any
+
+
+def _valid_rect(rect: tuple[float, float, float, float]) -> bool:
+    return (
+        len(rect) == 4
+        and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in rect)
+        and rect[0] < rect[2]
+        and rect[1] < rect[3]
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,14 +28,8 @@ class TableCell:
     def __post_init__(self) -> None:
         if not isinstance(self.text, str):
             raise ValueError("cell text must be a string.")
-        if self.bbox is not None:
-            if len(self.bbox) != 4:
-                raise ValueError("cell bbox must contain four coordinates.")
-            x0, y0, x1, y1 = self.bbox
-            if not all(isinstance(v, (int, float)) for v in self.bbox):
-                raise ValueError("cell bbox coordinates must be numeric.")
-            if not (x0 < x1 and y0 < y1):
-                raise ValueError("cell bbox must have positive width and height.")
+        if self.bbox is not None and not _valid_rect(self.bbox):
+            raise ValueError("cell bbox must be a finite rectangle with positive area.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,10 +42,12 @@ class PdfTableGrid:
     review_required: bool = True
 
     def __post_init__(self) -> None:
-        if not isinstance(self.page_number, int) or self.page_number < 0:
+        if not isinstance(self.page_number, int) or isinstance(self.page_number, bool) or self.page_number < 0:
             raise ValueError("page_number must be a non-negative integer.")
-        if len(self.bounds) != 4:
-            raise ValueError("table bounds must contain four coordinates.")
+        if not _valid_rect(self.bounds):
+            raise ValueError("table bounds must be a finite rectangle with positive area.")
+        if self.source_strategy not in {"lines", "text"}:
+            raise ValueError("source_strategy must be 'lines' or 'text'.")
         if not self.rows or not self.rows[0]:
             raise ValueError("a table must contain at least one row and column.")
         width = len(self.rows[0])
@@ -104,24 +110,23 @@ class PdfTableGrid:
         return self._edited(tuple(tuple(items) for items in rows))
 
     def insert_row(self, index: int) -> "PdfTableGrid":
-        if not isinstance(index, int) or not 0 <= index <= self.row_count:
+        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index <= self.row_count:
             raise IndexError("row insertion index is out of range.")
-        new_row = tuple(TableCell("") for _ in range(self.column_count))
         rows = list(self.rows)
-        rows.insert(index, new_row)
+        rows.insert(index, tuple(TableCell("") for _ in range(self.column_count)))
         return self._edited(tuple(rows))
 
     def delete_row(self, index: int) -> "PdfTableGrid":
         if self.row_count <= 1:
             raise ValueError("a table must retain at least one row.")
-        if not isinstance(index, int) or not 0 <= index < self.row_count:
+        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < self.row_count:
             raise IndexError("row index is out of range.")
         rows = list(self.rows)
         del rows[index]
         return self._edited(tuple(rows))
 
     def insert_column(self, index: int) -> "PdfTableGrid":
-        if not isinstance(index, int) or not 0 <= index <= self.column_count:
+        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index <= self.column_count:
             raise IndexError("column insertion index is out of range.")
         rows = []
         for row in self.rows:
@@ -133,7 +138,7 @@ class PdfTableGrid:
     def delete_column(self, index: int) -> "PdfTableGrid":
         if self.column_count <= 1:
             raise ValueError("a table must retain at least one column.")
-        if not isinstance(index, int) or not 0 <= index < self.column_count:
+        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < self.column_count:
             raise IndexError("column index is out of range.")
         rows = []
         for row in self.rows:
@@ -143,7 +148,7 @@ class PdfTableGrid:
         return self._edited(tuple(rows))
 
     def _check_cell(self, row: int, column: int) -> None:
-        if not isinstance(row, int) or not 0 <= row < self.row_count:
+        if not isinstance(row, int) or isinstance(row, bool) or not 0 <= row < self.row_count:
             raise IndexError("row index is out of range.")
-        if not isinstance(column, int) or not 0 <= column < self.column_count:
+        if not isinstance(column, int) or isinstance(column, bool) or not 0 <= column < self.column_count:
             raise IndexError("column index is out of range.")
