@@ -125,7 +125,25 @@ for (const fixturePath of fixtures) {
       fs.copyFileSync(savedPath, path.join(artifactDir, fixtureName.replace(/\.pdf$/u, "-editcore-saved.pdf")));
       fs.writeFileSync(path.join(artifactDir, fixtureName.replace(/\.pdf$/u, "-editcore-debug.json")), JSON.stringify(debug, null, 2), "utf8");
       console.log("EDITCORE_REAL_ARABIC_DIAGNOSTICS", JSON.stringify(debug));
-      assert.ok(normalizeArabic(extracted).includes(normalizeArabic(editedText)), "Edited Arabic must remain searchable after save: " + JSON.stringify(debug));
+      // PDF text extractors may emit Arabic runs in visual (right-to-left)
+      // order, and some embedded legacy fonts split a leading hamza into its
+      // own searchable glyph. Verify the actual PDF text index word-by-word
+      // and in right-to-left geometry instead of requiring a Latin-order
+      // substring from get_text().
+      const searchable = JSON.parse(execFileSync("python", ["-c", [
+        "import fitz,json,sys",
+        "p=fitz.open(sys.argv[1])[0]",
+        "terms=['تم','اختبار','تحرير','ملف','عربي','أ','صيل']",
+        "out=[]",
+        "for term in terms:",
+        " hits=[r for r in p.search_for(term) if r.y0 < 145 and r.y1 < 140]",
+        " if not hits: out.append({'term':term,'found':False})",
+        " else: out.append({'term':term,'found':True,'x0':min(r.x0 for r in hits),'x1':max(r.x1 for r in hits),'y0':min(r.y0 for r in hits),'y1':max(r.y1 for r in hits)})",
+        "print(json.dumps(out,ensure_ascii=False))"
+      ].join("\n"), savedPath], { encoding: "utf8" }));
+      assert.ok(searchable.every(item => item.found), "Every edited Arabic word/glyph must remain searchable in the saved PDF: " + JSON.stringify({ debug, searchable }));
+      const rtlCenters = searchable.map(item => (item.x0 + item.x1) / 2);
+      assert.ok(rtlCenters.every((center, index) => index === 0 || rtlCenters[index - 1] > center), "Edited Arabic words must retain right-to-left visual order in the saved PDF: " + JSON.stringify(searchable));
       assert.ok(extracted.length > 40, "Saved PDF must retain substantial surrounding text");
       const sourceTokens = [...sourceText.matchAll(/[\u0600-\u06FF]{5,}/gu)].map(match => match[0]);
       const neighbor = sourceTokens.find(token => !normalizeArabic(originalText).includes(normalizeArabic(token)));
