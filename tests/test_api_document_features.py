@@ -309,12 +309,20 @@ class ApiDocumentFeatureTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_pdf_to_docx_route_returns_docx_and_quality_headers(self):
         response = await self.client.post(
-            "/api/convert/pdf-to-docx", files=self.upload()
+            "/api/convert/pdf-to-docx",
+            files=self.upload(),
+            headers={"Origin": "https://got-pdf.example"},
         )
         self.assertEqual(response.status_code, 200, response.text[:300])
         self.assertTrue(response.content.startswith(b"PK"))
         self.assertEqual(response.headers.get("x-conversion-engine"), "pdf2docx")
         self.assertIn("x-conversion-analysis", response.headers)
+        exposed = {
+            item.strip().lower()
+            for item in response.headers.get("access-control-expose-headers", "").split(",")
+        }
+        self.assertIn("x-conversion-quality", exposed)
+        self.assertIn("x-conversion-warning", exposed)
 
     async def test_pdf_to_docx_prefers_configured_paddle_vl_engine(self):
         word = Document()
