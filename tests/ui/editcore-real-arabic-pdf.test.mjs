@@ -133,6 +133,7 @@ for (const fixturePath of fixtures) {
       const searchableOutput = execFileSync("python", ["-c", [
         "import fitz,json,sys,re",
         "doc=fitz.open(sys.argv[1]); p=doc[0]",
+        "source_doc=fitz.open(sys.argv[2]); source_fonts=[{'basefont':f[3],'encoding':f[5]} for f in source_doc[0].get_fonts(full=True)]",
         "terms=['تم','اختبار','تحرير','ملف','عربي','أ','صيل']",
         "out=[]",
         "for term in terms:",
@@ -156,8 +157,8 @@ for (const fixturePath of fixtures) {
         " blocks=re.findall(rb'(?:beginbfchar|beginbfrange).*?(?:endbfchar|endbfrange)',cmap,re.S)",
         " mapping_preview=b'\\n'.join(blocks).decode('latin1','replace')[:5000]",
         " font_info.append({'xref':xref,'basefont':font[3],'encoding':font[5],'to_unicode_xref':int(match.group(1)) if match else None,'cmap_bytes':len(cmap),'bfchar_count':cmap.count(b'beginbfchar'),'bfrange_count':cmap.count(b'beginbfrange'),'mapping_preview':mapping_preview})",
-        "print(json.dumps({'searchable':out,'exact_glyph_probe':exact,'spans':spans,'font_mappings':font_info},ensure_ascii=False))"
-      ].join("\n"), savedPath], { encoding: "utf8" });
+        "print(json.dumps({'searchable':out,'exact_glyph_probe':exact,'spans':spans,'source_fonts':source_fonts,'font_mappings':font_info},ensure_ascii=False))"
+      ].join("\n"), savedPath, fixturePath], { encoding: "utf8" });
       // PyMuPDF may emit non-JSON warning lines on stdout; parse its JSON result line.
       const searchableJson = searchableOutput.trim().split(/\r?\n/u).filter(line => line.startsWith("{")).at(-1);
       assert.ok(searchableJson, "PDF text search helper must return JSON: " + searchableOutput);
