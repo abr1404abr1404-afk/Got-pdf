@@ -55,9 +55,44 @@ for (const fixturePath of fixtures) {
       const originalText = paragraphs[targetIndex].text;
       const boxes = page.locator("#overlay .para-box:not(.block-box)");
       assert.ok(await boxes.count() > targetIndex, "Editable overlay must correspond to the selected PDFium paragraph");
-      await boxes.nth(targetIndex).click({ force: true });
+      const clickedBox = boxes.nth(targetIndex);
+      const clickProbe = [];
+      await page.evaluate(() => {
+        window.__editCoreClickProbe = [];
+        document.querySelector("#overlay")?.addEventListener("mousedown", event => {
+          window.__editCoreClickProbe.push({
+            target: event.target?.className?.baseVal || event.target?.className || event.target?.tagName,
+            x: event.clientX,
+            y: event.clientY,
+          });
+        }, true);
+      });
+      const boxRect = await clickedBox.boundingBox();
+      await clickedBox.click({ force: true });
+      await page.waitForTimeout(250);
+      const clickState = await page.evaluate(() => ({
+        title: document.title,
+        status: document.querySelector("#editor-status")?.textContent || "",
+        overlayChildren: [...(document.querySelector("#overlay")?.children || [])].map(el => ({
+          className: el.className,
+          html: el.outerHTML.slice(0, 700),
+        })),
+        mousedown: window.__editCoreClickProbe || [],
+        pageErrors: window.__editCoreClickProbeErrors || [],
+      }));
+      console.log("EDITCORE_REAL_ARABIC_CLICK_DIAGNOSTICS", JSON.stringify({
+        fixture: fixtureName,
+        targetIndex,
+        boxRect,
+        boxCount: await boxes.count(),
+        clickState,
+      }));
       const editor = page.locator("#overlay .editor [contenteditable=true]");
-      await editor.waitFor({ state: "visible", timeout: 20000 });
+      await editor.waitFor({ state: "visible", timeout: 5000 }).catch(async () => {
+        assert.fail("Clicking the selected native Arabic paragraph did not open an editor: " + JSON.stringify({
+          fixture: fixtureName, targetIndex, boxRect, clickState,
+        }));
+      });
       assert.match(await editor.textContent(), /[\u0600-\u06FF]/u, "Selected native editor must contain Arabic text");
       const editedText = "تم اختبار تحرير ملف عربي أصيل";
       await editor.fill(editedText);
