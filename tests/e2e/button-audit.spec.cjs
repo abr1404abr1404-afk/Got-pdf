@@ -131,7 +131,12 @@ const fixture = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"
     };
     await page.locator("#hybrid-tab-view").click();
     await clickAndCheck("thumbs", async () => {
-      await page.locator("#thumbsPanel").waitFor({ state: "visible" });
+      const panel = page.locator("#thumbsPanel");
+      await panel.waitFor({ state: "visible" });
+      // Wait for the drawer's CSS transform transition before clicking its child.
+      await panel.evaluate(el => Promise.all(
+        el.getAnimations().map(animation => animation.finished.catch(() => {}))
+      ));
     }, "open page thumbnails");
     await page.locator("#thumbsClose").click();
     await page.locator("#hybrid-tab-comments").click();

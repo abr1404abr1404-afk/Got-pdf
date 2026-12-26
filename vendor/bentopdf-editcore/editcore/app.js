@@ -13,7 +13,7 @@ window.addEventListener('unhandledrejection', (e) => {
     'UNHANDLED: ' +
     ((e.reason && (e.reason.stack || e.reason.message)) || e.reason);
 });
-import { PdfEngine, OBJ } from './core.js';
+import { PdfEngine, OBJ, sfntCovers } from './core.js';
 import { applyTagSurgery } from './tagsurgery.js';
 import { pageHasPatternFill, protectPatternArtwork } from './shadingsurgery.js';
 import {
@@ -7089,6 +7089,32 @@ function stagePointHandlers() {
   const ov = $('overlay');
   let drag = null;
 
+  // Keep paragraph drags inside the physical PDF page, using page-space
+  // envelopes so rotated Arabic text and zoomed/mobile layouts share one rule.
+  const clampPageDelta = (bounds, dx, dy) => {
+    if (!bounds) return { dx, dy };
+    const pageWidth = Number(P()?.pageWidth) || 0;
+    const pageHeight = Number(P()?.pageHeight) || 0;
+    const clampAxis = (delta, start, size, limit) => {
+      if (!(limit > 0) || !(size > 0)) return delta;
+      if (size >= limit) return 0;
+      return Math.min(limit - start - size, Math.max(-start, delta));
+    };
+    return {
+      dx: clampAxis(dx, bounds.x, bounds.w, pageWidth),
+      dy: clampAxis(dy, bounds.y, bounds.h, pageHeight),
+    };
+  };
+  const paragraphGroupEnvelope = (paragraphs) => {
+    const rects = paragraphs.filter((p) => p?.box).map(paraEnvelope);
+    if (!rects.length) return null;
+    const x = Math.min(...rects.map((r) => r.x));
+    const y = Math.min(...rects.map((r) => r.y));
+    const right = Math.max(...rects.map((r) => r.x + r.w));
+    const top = Math.max(...rects.map((r) => r.y + r.h));
+    return { x, y, w: right - x, h: top - y };
+  };
+
   window.addEventListener(
     'mousedown',
     (e) => {
@@ -7540,6 +7566,15 @@ function stagePointHandlers() {
         drag.lastDy = s2.dy;
         showSmartGuides(s2.gv, s2.gh);
       }
+      {
+        const bounded = clampPageDelta(
+          paraEnvelope(drag.para),
+          drag.lastDx,
+          drag.lastDy
+        );
+        drag.lastDx = bounded.dx;
+        drag.lastDy = bounded.dy;
+      }
       const dT = pageToText(drag.para, drag.lastDx, drag.lastDy);
       const tmp = {
         ...drag.para,
@@ -7603,6 +7638,18 @@ function stagePointHandlers() {
           drag.lastDy = s2.dy;
           showSmartGuides(s2.gv, s2.gh);
         }
+      }
+      {
+        const moving = drag.blockId
+          ? state.paragraphs.filter((q) => q.blockId === drag.blockId)
+          : [para];
+        const bounded = clampPageDelta(
+          paragraphGroupEnvelope(moving),
+          drag.lastDx,
+          drag.lastDy
+        );
+        drag.lastDx = bounded.dx;
+        drag.lastDy = bounded.dy;
       }
       const wrap = state.editing?.el;
       if (wrap) {
@@ -9395,6 +9442,38 @@ async function openFile(file, sourceUrl = null, knownBytes) {
         fontFamilies: [...new Set((p.runs || []).map((r) => r.family))],
       })),
     });
+    window.__editCoreFontDiagnostics = () => {
+      const para = state.editing?.para || state.selection?.para;
+      if (!para) return null;
+      return para.runs.map((run, index) => {
+        let synth = null;
+        let embedded = null;
+        const wanted = [...'تم اختبار تحرير ملف عربي أصيل'].map(char => char.codePointAt(0));
+        try {
+          const bytes = P().synthRunFont(para.id, index);
+          synth = bytes === 'dishonest'
+            ? 'dishonest'
+            : bytes ? { bytes: bytes.length, coversTarget: sfntCovers(bytes, wanted) } : 'none';
+        } catch (error) {
+          synth = 'error: ' + error.message;
+        }
+        try {
+          const bytes = P().runFontData(para.id, index);
+          embedded = bytes
+            ? { bytes: bytes.length, sfnt: isLoadableSfnt(bytes), coversTarget: isLoadableSfnt(bytes) && sfntCovers(bytes, wanted) }
+            : 'none';
+        } catch (error) {
+          embedded = 'error: ' + error.message;
+        }
+        return {
+          family: run.family,
+          text: (run.text || '').slice(0, 40),
+          synth,
+          embedded,
+          loadedDocFont: docFontsReady.get(docFontKey(run)) || null,
+        };
+      });
+    };
   }
 }
 

@@ -2693,6 +2693,15 @@ async function render(){
 }
 const thumbsPanel=$("thumbsPanel"),thumbsList=$("thumbsList"),thumbsBtn=$("thumbs");
 let thumbsObserver=null,thumbsGeneration=0;
+function positionThumbsPanel(){
+  const header=document.querySelector("body > header");
+  if(!header)return;
+  const rect=header.getBoundingClientRect();
+  thumbsPanel.style.top=Math.max(112,Math.ceil(rect.bottom+8))+"px";
+}
+window.addEventListener("resize",()=>{
+  if(thumbsPanel.classList.contains("on"))positionThumbsPanel();
+},{passive:true});
 function closeThumbs(){
   thumbsPanel.classList.remove("on");thumbsPanel.setAttribute("aria-hidden","true");
   thumbsBtn.classList.remove("on");thumbsBtn.setAttribute("aria-expanded","false");
@@ -2791,6 +2800,7 @@ function buildThumbs(){
 thumbsBtn.onclick=()=>{
   if(!pages.length)return toast("افتح ملف PDF أولًا لعرض مصغرات الصفحات.");
   if(thumbsPanel.classList.contains("on")){closeThumbs();return}
+  positionThumbsPanel();
   thumbsPanel.classList.add("on");thumbsPanel.setAttribute("aria-hidden","false");
   thumbsBtn.classList.add("on");thumbsBtn.setAttribute("aria-expanded","true");buildThumbs();
 };
