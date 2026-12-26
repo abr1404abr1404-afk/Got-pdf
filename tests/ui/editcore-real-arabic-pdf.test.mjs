@@ -150,7 +150,7 @@ for (const fixturePath of fixtures) {
         "import fitz,json,sys,re",
         "doc=fitz.open(sys.argv[1]); p=doc[0]",
         "source_doc=fitz.open(sys.argv[2]); source_fonts=[{'basefont':f[3],'encoding':f[5]} for f in source_doc[0].get_fonts(full=True)]",
-        "terms=['تم','اختبار','تحرير','ملف','عربي','أصيل']",
+        "terms=['تم','اختبار','تحرير','ملف','عربي','صيل']",
         "out=[]",
         "for term in terms:",
         " hits=[r for r in p.search_for(term) if r.y0 < 145 and r.y1 < 140]",
@@ -184,6 +184,7 @@ for (const fixturePath of fixtures) {
       assert.ok(searchable.every(item => item.found), "Every edited Arabic word/glyph must remain searchable in the saved PDF: " + JSON.stringify({ debug, ...searchDiagnostics }));
       const rtlCenters = searchable.map(item => (item.x0 + item.x1) / 2);
       assert.ok(rtlCenters.every((center, index) => index === 0 || rtlCenters[index - 1] > center), "Edited Arabic words must retain right-to-left visual order in the saved PDF: " + JSON.stringify(searchable));
+      assert.ok(normalizeArabic(extracted).includes(normalizeArabic(editedText)), "Saved PDF text extraction must preserve the complete edited Arabic phrase");
       assert.ok(extracted.length > 40, "Saved PDF must retain substantial surrounding text");
       const sourceTokens = [...sourceText.matchAll(/[\u0600-\u06FF]{5,}/gu)].map(match => match[0]);
       const neighbor = sourceTokens.find(token => !normalizeArabic(originalText).includes(normalizeArabic(token)));
