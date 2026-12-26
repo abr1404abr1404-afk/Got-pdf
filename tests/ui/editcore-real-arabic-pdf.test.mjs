@@ -93,6 +93,7 @@ for (const fixturePath of fixtures) {
           fixture: fixtureName, targetIndex, boxRect, clickState,
         }));
       });
+      const fontDiagnostics = await page.evaluate(() => window.__editCoreFontDiagnostics?.() || null);
       assert.match(await editor.textContent(), /[\u0600-\u06FF]/u, "Selected native editor must contain Arabic text");
       const editedText = "تم اختبار تحرير ملف عربي أصيل";
       await editor.fill(editedText);
@@ -115,6 +116,7 @@ for (const fixturePath of fixtures) {
         selectedParagraph: paragraphs[targetIndex],
         editorTextAfterFill,
         editedText,
+        fontDiagnostics,
         extractedChars: extracted.length,
         extracted,
         sourceChars: sourceText.length,
