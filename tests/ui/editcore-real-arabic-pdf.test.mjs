@@ -155,6 +155,7 @@ for (const fixturePath of fixtures) {
       const searchableJson = searchableOutput.trim().split(/\r?\n/u).filter(line => line.startsWith("{")).at(-1);
       assert.ok(searchableJson, "PDF text search helper must return JSON: " + searchableOutput);
       const searchDiagnostics = JSON.parse(searchableJson);
+      console.log("EDITCORE_REAL_ARABIC_SEARCH_DIAGNOSTICS", JSON.stringify(searchDiagnostics));
       const searchable = searchDiagnostics.searchable;
       assert.ok(searchable.every(item => item.found), "Every edited Arabic word/glyph must remain searchable in the saved PDF: " + JSON.stringify({ debug, ...searchDiagnostics }));
       const rtlCenters = searchable.map(item => (item.x0 + item.x1) / 2);
