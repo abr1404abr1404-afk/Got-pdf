@@ -99,6 +99,14 @@ for (const fixturePath of fixtures) {
       const fontDiagnostics = await page.evaluate(() => window.__editCoreFontDiagnostics?.() || null);
       let fontFallbackChoice = null;
       assert.match(await editor.textContent(), /[\u0600-\u06FF]/u, "Selected native editor must contain Arabic text");
+      if (fixtureName === "real-editcore-arabic-source.pdf") {
+        assert.ok(fontDiagnostics?.length, "Capture embedded font coverage before editing");
+        assert.ok(fontDiagnostics.every(run => run.synth?.coversTarget === false && run.embedded?.coversTarget === false),
+          "The Bahij subset must be proven unable to encode the replacement text; never imply original-font preservation: " + JSON.stringify(fontDiagnostics));
+      } else {
+        assert.ok(fontDiagnostics?.some(run => run.synth?.coversTarget === true),
+          "The ministry PDF must demonstrate a usable synthesized-font path without manual substitution: " + JSON.stringify(fontDiagnostics));
+      }
       const editedText = "تم اختبار تحرير ملف عربي أصيل";
       await editor.fill(editedText);
       const editorTextAfterFill = await editor.textContent();
