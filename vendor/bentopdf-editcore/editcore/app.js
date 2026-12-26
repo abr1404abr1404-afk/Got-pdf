@@ -9442,6 +9442,37 @@ async function openFile(file, sourceUrl = null, knownBytes) {
         fontFamilies: [...new Set((p.runs || []).map((r) => r.family))],
       })),
     });
+    window.__editCoreFontDiagnostics = () => {
+      const para = state.editing?.para || state.selection?.para;
+      if (!para) return null;
+      return para.runs.map((run, index) => {
+        let synth = null;
+        let embedded = null;
+        try {
+          const bytes = P().synthRunFont(para.id, index);
+          synth = bytes === 'dishonest'
+            ? 'dishonest'
+            : bytes ? { bytes: bytes.length } : 'none';
+        } catch (error) {
+          synth = 'error: ' + error.message;
+        }
+        try {
+          const bytes = P().runFontData(para.id, index);
+          embedded = bytes
+            ? { bytes: bytes.length, sfnt: isLoadableSfnt(bytes) }
+            : 'none';
+        } catch (error) {
+          embedded = 'error: ' + error.message;
+        }
+        return {
+          family: run.family,
+          text: (run.text || '').slice(0, 40),
+          synth,
+          embedded,
+          loadedDocFont: docFontsReady.get(docFontKey(run)) || null,
+        };
+      });
+    };
   }
 }
 
