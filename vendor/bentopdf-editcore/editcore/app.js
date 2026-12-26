@@ -13,7 +13,7 @@ window.addEventListener('unhandledrejection', (e) => {
     'UNHANDLED: ' +
     ((e.reason && (e.reason.stack || e.reason.message)) || e.reason);
 });
-import { PdfEngine, OBJ } from './core.js';
+import { PdfEngine, OBJ, sfntCovers } from './core.js';
 import { applyTagSurgery } from './tagsurgery.js';
 import { pageHasPatternFill, protectPatternArtwork } from './shadingsurgery.js';
 import {
@@ -9448,18 +9448,19 @@ async function openFile(file, sourceUrl = null, knownBytes) {
       return para.runs.map((run, index) => {
         let synth = null;
         let embedded = null;
+        const wanted = [...'تم اختبار تحرير ملف عربي أصيل'].map(char => char.codePointAt(0));
         try {
           const bytes = P().synthRunFont(para.id, index);
           synth = bytes === 'dishonest'
             ? 'dishonest'
-            : bytes ? { bytes: bytes.length } : 'none';
+            : bytes ? { bytes: bytes.length, coversTarget: sfntCovers(bytes, wanted) } : 'none';
         } catch (error) {
           synth = 'error: ' + error.message;
         }
         try {
           const bytes = P().runFontData(para.id, index);
           embedded = bytes
-            ? { bytes: bytes.length, sfnt: isLoadableSfnt(bytes) }
+            ? { bytes: bytes.length, sfnt: isLoadableSfnt(bytes), coversTarget: isLoadableSfnt(bytes) && sfntCovers(bytes, wanted) }
             : 'none';
         } catch (error) {
           embedded = 'error: ' + error.message;
