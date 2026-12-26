@@ -9838,7 +9838,12 @@ function wireUI() {
       return null;
     };
     const selectedBytes = bytesFor(fam);
-    if (hasArabic && selectedBytes && !sfntCovers(selectedBytes, wanted)) {
+    if (hasArabic && !selectedBytes) {
+      toast('Could not verify this font’s Arabic character coverage. The font was not changed.');
+      updateChrome();
+      return;
+    }
+    if (hasArabic && !sfntCovers(selectedBytes, wanted)) {
       const preferred = [
         'Amiri', 'Noto Naskh Arabic', 'Scheherazade New',
         'Noto Sans Arabic', 'Cairo', 'Tajawal'
