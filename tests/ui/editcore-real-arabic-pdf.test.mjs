@@ -99,9 +99,11 @@ for (const fixturePath of fixtures) {
       const fontDiagnostics = await page.evaluate(() => window.__editCoreFontDiagnostics?.() || null);
       let fontFallbackChoice = null;
       assert.match(await editor.textContent(), /[\u0600-\u06FF]/u, "Selected native editor must contain Arabic text");
+      const editedText = "تم اختبار تحرير ملف عربي أصيل";
+      await editor.fill(editedText);
+      const editorTextAfterFill = await editor.textContent();
       if (fixtureName === "real-editcore-arabic-source.pdf") {
         await page.locator('#fFamily option[value="Amiri"]').waitFor({ state: "attached", timeout: 30000 });
-        await editor.press("Control+A");
         await page.locator("#fFamily").selectOption("Amiri");
         await page.waitForFunction(() => {
           const spans = [...document.querySelectorAll("#overlay .editor span[data-src]")];
@@ -109,9 +111,6 @@ for (const fixturePath of fixtures) {
         }, null, { timeout: 30000 });
         fontFallbackChoice = "Amiri";
       }
-      const editedText = "تم اختبار تحرير ملف عربي أصيل";
-      await editor.fill(editedText);
-      const editorTextAfterFill = await editor.textContent();
       await editor.press("Tab");
       await page.waitForFunction(() => !document.querySelector("#save")?.disabled, null, { timeout: 20000 });
       const downloadPromise = page.waitForEvent("download");
