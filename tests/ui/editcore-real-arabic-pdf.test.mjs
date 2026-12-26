@@ -94,6 +94,17 @@ for (const fixturePath of fixtures) {
         }));
       });
       const fontDiagnostics = await page.evaluate(() => window.__editCoreFontDiagnostics?.() || null);
+      let fontFallbackChoice = null;
+      if (fixtureName === "real-editcore-arabic-source.pdf") {
+        await page.locator('#fFamily option[value="IBM Plex Sans Arabic"]').waitFor({ state: "attached", timeout: 30000 });
+        await page.locator("#fFamily").selectOption("IBM Plex Sans Arabic");
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll("#overlay .editor span")].some(span => span.dataset.family === "IBM Plex Sans Arabic"),
+          null,
+          { timeout: 30000 }
+        );
+        fontFallbackChoice = "IBM Plex Sans Arabic";
+      }
       assert.match(await editor.textContent(), /[\u0600-\u06FF]/u, "Selected native editor must contain Arabic text");
       const editedText = "تم اختبار تحرير ملف عربي أصيل";
       await editor.fill(editedText);
@@ -117,6 +128,7 @@ for (const fixturePath of fixtures) {
         editorTextAfterFill,
         editedText,
         fontDiagnostics,
+        fontFallbackChoice,
         extractedChars: extracted.length,
         extracted,
         sourceChars: sourceText.length,
