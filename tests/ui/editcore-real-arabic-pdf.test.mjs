@@ -150,7 +150,7 @@ for (const fixturePath of fixtures) {
         "import fitz,json,sys,re",
         "doc=fitz.open(sys.argv[1]); p=doc[0]",
         "source_doc=fitz.open(sys.argv[2]); source_fonts=[{'basefont':f[3],'encoding':f[5]} for f in source_doc[0].get_fonts(full=True)]",
-        "terms=['تم','اختبار','تحرير','ملف','عربي','أ','صيل']",
+        "terms=['تم','اختبار','تحرير','ملف','عربي','أصيل']",
         "out=[]",
         "for term in terms:",
         " hits=[r for r in p.search_for(term) if r.y0 < 145 and r.y1 < 140]",
