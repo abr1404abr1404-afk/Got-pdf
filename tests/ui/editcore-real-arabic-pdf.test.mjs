@@ -34,7 +34,7 @@ after(async () => { await browser?.close(); await new Promise(resolve => server?
 for (const fixturePath of fixtures) {
   const fixtureName = path.basename(fixturePath);
   const scenario = fixtureName === "real-editcore-arabic-source.pdf"
-    ? " with explicit IBM Plex Sans Arabic fallback"
+    ? " with explicit Amiri fallback"
     : "";
   test("EditCore edits and preserves Arabic text in " + fixtureName + scenario, { timeout: 240000 }, async () => {
     const sourceText = execFileSync("python", ["-c", 'import pymupdf,sys; d=pymupdf.open(sys.argv[1]); print(d[0].get_text("text"))', fixturePath], { encoding: "utf8" });
@@ -100,14 +100,14 @@ for (const fixturePath of fixtures) {
       let fontFallbackChoice = null;
       assert.match(await editor.textContent(), /[\u0600-\u06FF]/u, "Selected native editor must contain Arabic text");
       if (fixtureName === "real-editcore-arabic-source.pdf") {
-        await page.locator('#fFamily option[value="IBM Plex Sans Arabic"]').waitFor({ state: "attached", timeout: 30000 });
+        await page.locator('#fFamily option[value="Amiri"]').waitFor({ state: "attached", timeout: 30000 });
         await editor.press("Control+A");
-        await page.locator("#fFamily").selectOption("IBM Plex Sans Arabic");
+        await page.locator("#fFamily").selectOption("Amiri");
         await page.waitForFunction(() => {
           const spans = [...document.querySelectorAll("#overlay .editor span[data-src]")];
-          return spans.length > 0 && spans.every(span => span.dataset.family === "IBM Plex Sans Arabic");
+          return spans.length > 0 && spans.every(span => span.dataset.family === "Amiri");
         }, null, { timeout: 30000 });
-        fontFallbackChoice = "IBM Plex Sans Arabic";
+        fontFallbackChoice = "Amiri";
       }
       const editedText = "تم اختبار تحرير ملف عربي أصيل";
       await editor.fill(editedText);
