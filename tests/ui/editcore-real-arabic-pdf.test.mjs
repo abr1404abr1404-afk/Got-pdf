@@ -33,7 +33,10 @@ after(async () => { await browser?.close(); await new Promise(resolve => server?
 
 for (const fixturePath of fixtures) {
   const fixtureName = path.basename(fixturePath);
-  test("EditCore edits and preserves Arabic text in " + fixtureName, { timeout: 240000 }, async () => {
+  const scenario = fixtureName === "real-editcore-arabic-source.pdf"
+    ? " with explicit IBM Plex Sans Arabic fallback"
+    : "";
+  test("EditCore edits and preserves Arabic text in " + fixtureName + scenario, { timeout: 240000 }, async () => {
     const sourceText = execFileSync("python", ["-c", 'import pymupdf,sys; d=pymupdf.open(sys.argv[1]); print(d[0].get_text("text"))', fixturePath], { encoding: "utf8" });
     const page = await browser.newPage({ acceptDownloads: true });
     const pageErrors = [];
