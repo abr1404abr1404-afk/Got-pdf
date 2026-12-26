@@ -7089,6 +7089,32 @@ function stagePointHandlers() {
   const ov = $('overlay');
   let drag = null;
 
+  // Keep paragraph drags inside the physical PDF page, using page-space
+  // envelopes so rotated Arabic text and zoomed/mobile layouts share one rule.
+  const clampPageDelta = (bounds, dx, dy) => {
+    if (!bounds) return { dx, dy };
+    const pageWidth = Number(P()?.pageWidth) || 0;
+    const pageHeight = Number(P()?.pageHeight) || 0;
+    const clampAxis = (delta, start, size, limit) => {
+      if (!(limit > 0) || !(size > 0)) return delta;
+      if (size >= limit) return 0;
+      return Math.min(limit - start - size, Math.max(-start, delta));
+    };
+    return {
+      dx: clampAxis(dx, bounds.x, bounds.w, pageWidth),
+      dy: clampAxis(dy, bounds.y, bounds.h, pageHeight),
+    };
+  };
+  const paragraphGroupEnvelope = (paragraphs) => {
+    const rects = paragraphs.filter((p) => p?.box).map(paraEnvelope);
+    if (!rects.length) return null;
+    const x = Math.min(...rects.map((r) => r.x));
+    const y = Math.min(...rects.map((r) => r.y));
+    const right = Math.max(...rects.map((r) => r.x + r.w));
+    const top = Math.max(...rects.map((r) => r.y + r.h));
+    return { x, y, w: right - x, h: top - y };
+  };
+
   window.addEventListener(
     'mousedown',
     (e) => {
@@ -7540,6 +7566,15 @@ function stagePointHandlers() {
         drag.lastDy = s2.dy;
         showSmartGuides(s2.gv, s2.gh);
       }
+      {
+        const bounded = clampPageDelta(
+          paraEnvelope(drag.para),
+          drag.lastDx,
+          drag.lastDy
+        );
+        drag.lastDx = bounded.dx;
+        drag.lastDy = bounded.dy;
+      }
       const dT = pageToText(drag.para, drag.lastDx, drag.lastDy);
       const tmp = {
         ...drag.para,
@@ -7603,6 +7638,18 @@ function stagePointHandlers() {
           drag.lastDy = s2.dy;
           showSmartGuides(s2.gv, s2.gh);
         }
+      }
+      {
+        const moving = drag.blockId
+          ? state.paragraphs.filter((q) => q.blockId === drag.blockId)
+          : [para];
+        const bounded = clampPageDelta(
+          paragraphGroupEnvelope(moving),
+          drag.lastDx,
+          drag.lastDy
+        );
+        drag.lastDx = bounded.dx;
+        drag.lastDy = bounded.dy;
       }
       const wrap = state.editing?.el;
       if (wrap) {
