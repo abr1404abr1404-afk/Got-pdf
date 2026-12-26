@@ -46,8 +46,11 @@ for (const fixturePath of fixtures) {
       assert.equal(await page.locator("#docName").textContent(), fixtureName, "EditCore must open this authentic Arabic PDF");
       await page.waitForFunction(() => document.querySelector("#page")?.width > 0 && typeof window.__editCoreDiagnostics === "function", null, { timeout: 30000 });
       const diagnostics = await page.evaluate(() => window.__editCoreDiagnostics());
-      const paragraphs = diagnostics.paragraphs || [];
-      const targetIndex = paragraphs.findIndex(p => /[\u0600-\u06FF]/u.test(p.text || "") && (p.text || "").trim().length >= 8);
+      // The overlay renders only editable, visible paragraphs. Keep the same
+      // filtered order when mapping a PDFium paragraph to its DOM hit target;
+      // indexing the unfiltered diagnostics list can click an unrelated box.
+      const paragraphs = (diagnostics.paragraphs || []).filter(p => p.editable && !p.invisible);
+      const targetIndex = paragraphs.findIndex(p => /[\\u0600-\\u06FF]/u.test(p.text || "") && (p.text || "").trim().length >= 8);
       assert.ok(targetIndex >= 0, "PDFium must expose native Arabic editable text: " + JSON.stringify(diagnostics));
       const originalText = paragraphs[targetIndex].text;
       const boxes = page.locator("#overlay .para-box:not(.block-box)");
