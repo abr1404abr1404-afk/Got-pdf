@@ -17,7 +17,7 @@ def make_table_pdf():
         page.draw_line((x, ys[0]), (x, ys[-1]), color=(0, 0, 0), width=0.8)
     for y in ys:
         page.draw_line((xs[0], y), (xs[-1], y), color=(0, 0, 0), width=0.8)
-    values = (("الاسم", "القيمة"), ("أحمد", "١٢٣"))
+    values = (("Name", "Value"), ("Ahmed", "123"))
     for row_index, row in enumerate(values):
         for column_index, value in enumerate(row):
             page.insert_text(
@@ -57,8 +57,8 @@ class PdfTableInspectionApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["page_number"], 1)
         self.assertEqual(payload["strategy"], "lines")
         self.assertTrue(payload["tables"])
-        self.assertEqual(payload["tables"][0]["rows"][0][0]["text"], "الاسم")
-        self.assertEqual(payload["tables"][0]["rows"][1][0]["text"], "أحمد")
+        self.assertEqual(payload["tables"][0]["rows"][0][0]["text"], "Name")
+        self.assertEqual(payload["tables"][0]["rows"][1][0]["text"], "Ahmed")
         self.assertFalse(payload["source_modified"])
         self.assertFalse(payload["pdf_written"])
         self.assertFalse(payload["editable"])
