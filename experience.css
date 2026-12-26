@@ -210,6 +210,8 @@ main { min-height: calc(100vh - 105px); }
 .thumbs-head b { display: block; font-size: .92rem; }
 .thumbs-head small { display: block; color: var(--mut); font-size: .78rem; margin-top: 2px; }
 #thumbsClose {
+  /* Keep Playwright and touch clicks stable: the global button rule animates transforms. */
+  transition: none;
   width: 34px;
   height: 34px;
   padding: 0;
