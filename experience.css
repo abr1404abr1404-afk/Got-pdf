@@ -270,7 +270,8 @@ main { min-height: calc(100vh - 105px); }
 }
 @media (max-width: 640px) {
   #thumbsPanel {
-    top: calc(env(safe-area-inset-top, 0px) + 104px);
+    /* Keep the drawer below both compact mobile header rows. */
+    top: calc(env(safe-area-inset-top, 0px) + 120px);
     right: 8px;
     bottom: calc(8px + env(safe-area-inset-bottom, 0px));
     width: min(176px, calc(100vw - 16px));
