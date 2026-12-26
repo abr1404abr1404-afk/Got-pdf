@@ -19,6 +19,7 @@ EXPECTED_ROUTES = {
     ("POST", "/api/pdf/unlock"),
     ("POST", "/api/convert/pdf-to-docx"),
     ("POST", "/api/pdf/objects/inspect"),
+    ("POST", "/api/pdf/text-order/diagnose"),
     ("POST", "/api/pdf/objects/edit"),
     ("POST", "/api/pdf/images/list"),
     ("POST", "/api/pdf/images/edit"),
@@ -57,7 +58,7 @@ class ApiSmokeTests(unittest.IsolatedAsyncioTestCase):
         capabilities = payload.get("capabilities", {})
         for feature in (
             "ocr.image", "ocr.pdf", "pdf.searchable", "pdf.unlock",
-            "pdf.to_docx", "pdf.inspect", "pdf.objects.edit",
+            "pdf.to_docx", "pdf.inspect", "pdf.text_order_diagnostic", "pdf.objects.edit",
             "pdf.images.list", "pdf.images.edit", "pdf.redact",
             "pdf.compress", "pdf.compare", "export.docx", "export.xlsx",
             "convert.office_to_pdf", "assistant.chat", "assistant.extract",
@@ -93,6 +94,23 @@ class ApiSmokeTests(unittest.IsolatedAsyncioTestCase):
                     f"{path} should reject a request missing required inputs; "
                     f"received {response.status_code}: {response.text[:300]}",
                 )
+
+    async def test_text_order_diagnostic_endpoint_is_read_only(self):
+        document = main.pymupdf.open()
+        page = document.new_page()
+        page.insert_text((72, 72), "API diagnostic", fontname="helv", fontsize=12)
+        source = document.tobytes()
+        document.close()
+        response = await self.client.post(
+            "/api/pdf/text-order/diagnose",
+            files={"file": ("diagnostic.pdf", source, "application/pdf")},
+        )
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        payload = response.json()
+        self.assertEqual(payload["mode"], "read_only_text_order_diagnostic")
+        self.assertFalse(payload["pdf_modified"])
+        self.assertEqual(payload["page_count"], 1)
+        self.assertIn("API diagnostic", payload["pages"][0]["pymupdf"]["text"])
 
     async def test_unknown_api_route_returns_not_found(self):
         response = await self.client.get("/api/__smoke_test_unknown_route__")

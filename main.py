@@ -63,6 +63,7 @@ from ocr_document_adapter import ocr_pages_to_snapshot
 from document_reconciliation import reconcile_document_snapshots
 from pdf_paragraph_model import build_text_paragraphs, paragraph_native_editability_evidence
 from document_snapshot_codec import snapshot_from_browser_dict, MAX_BROWSER_SNAPSHOT_BYTES
+from pdf_text_order_diagnostic import diagnose_pdf_text_order
 from pdf_editor_session import PDFEditorSession
 from document_operations import OperationTransaction, MAX_TRANSACTION_PAYLOAD_BYTES
 from pdf_overlay_render_plan import build_overlay_render_plan
@@ -2532,6 +2533,26 @@ async def inspect_pdf_document(request: Request, file: UploadFile = File(...)):
     return snapshot.to_dict()
 
 
+@app.post("/api/pdf/text-order/diagnose")
+async def diagnose_pdf_text_order_endpoint(request: Request, file: UploadFile = File(...)):
+    """Compare PyMuPDF/PDFium extraction order without persisting or editing the PDF."""
+    _guard_expensive_request(request, "pdf-text-order-diagnose", client_limit=3, global_limit=8)
+    limit_bytes = MAX_UPLOAD_MB * 1024 * 1024
+    raw = await file.read(limit_bytes + 1)
+    await file.close()
+    if len(raw) > limit_bytes:
+        raise HTTPException(413, f"PDF exceeds the {MAX_UPLOAD_MB} MB upload limit.")
+    if not raw.startswith(b"%PDF-"):
+        raise HTTPException(400, "The uploaded file does not have a PDF header.")
+    try:
+        result = await run_in_threadpool(
+            diagnose_pdf_text_order, raw, max_pages=MAX_PDF_PAGES
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return result
+
+
 @app.post("/api/pdf/document/reconcile")
 async def reconcile_pdf_document(request: Request):
     """Validate and reconcile a PDF.js snapshot against a fresh PyMuPDF inspection.
@@ -2811,6 +2832,14 @@ async def health():
                 "pdf.unlock": {"available": True, "engine": "PyMuPDF"},
                 "pdf.to_docx": {"available": pdf2docx_installed, "engine": "pdf2docx"},
                 "pdf.inspect": {"available": True, "engine": "PyMuPDF"},
+                "pdf.text_order_diagnostic": {
+                    "available": True,
+                    "mode": "read_only",
+                    "engines": {
+                        "pymupdf": True,
+                        "pdfium": importlib.util.find_spec("pypdfium2") is not None,
+                    },
+                },
                 "pdf.objects.edit": {"available": True, "engine": "PyMuPDF"},
                 "pdf.images.list": {"available": True, "engine": "PyMuPDF"},
                 "pdf.images.edit": {"available": True, "engine": "PyMuPDF"},

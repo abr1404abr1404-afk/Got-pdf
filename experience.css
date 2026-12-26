@@ -820,3 +820,134 @@ header .hr2,
   .hybrid-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}
   .hybrid-tab{font-size:.7rem!important}
 }
+
+
+/* Focused product-polish pass: clearer hierarchy, calmer surfaces, and a more
+   deliberate command center without changing document or editor behavior. */
+:root {
+  --ui-radius-sm: 10px;
+  --ui-radius-md: 14px;
+  --ui-radius-lg: 20px;
+  --ui-ease: cubic-bezier(.2,.7,.25,1);
+}
+
+/* Give the editor a stable, low-distraction workbench behind each paper page. */
+#main {
+  padding: clamp(16px, 2.4vw, 32px) clamp(10px, 2vw, 24px) 84px;
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--acc) 5%, transparent), transparent 58%),
+    radial-gradient(color-mix(in srgb, var(--mut) 13%, transparent) .65px, transparent .65px);
+  background-size: auto, 20px 20px;
+}
+
+/* Tab bar reads as a product navigation system, with a distinct selected state. */
+header .hr2 { border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent); }
+.hybrid-tabs {
+  background: color-mix(in srgb, var(--surface) 90%, var(--panel));
+  border-bottom-color: color-mix(in srgb, var(--line) 78%, transparent);
+}
+.hybrid-tab {
+  position: relative;
+  border-radius: 10px 10px 0 0;
+  color: var(--mut);
+  transition: color .18s var(--ui-ease), background .18s var(--ui-ease), box-shadow .18s var(--ui-ease);
+}
+.hybrid-tab:hover:not([aria-selected="true"]) { color: var(--ink); background: color-mix(in srgb, var(--panel) 60%, transparent); }
+.hybrid-tab[aria-selected="true"] {
+  color: var(--acc);
+  background: var(--panel);
+  box-shadow: inset 0 -2px 0 var(--acc), 0 1px 0 var(--panel);
+}
+.hybrid-tab .ic { flex: 0 0 auto; }
+.hybrid-panel {
+  gap: 8px;
+  padding-inline: clamp(10px, 1.6vw, 20px);
+  background: color-mix(in srgb, var(--panel) 96%, var(--surface));
+}
+.hybrid-panel > .hb, .hybrid-panel > label.btn {
+  min-height: 40px;
+  border-radius: 10px;
+  padding-inline: 11px;
+  font-weight: 600;
+}
+.hybrid-panel > .hb .ic, .hybrid-panel > label.btn .ic { flex: 0 0 auto; }
+.hybrid-panel > .hb:hover:not(:disabled), .hybrid-panel > label.btn:hover {
+  border-color: color-mix(in srgb, var(--acc) 28%, var(--line));
+  background: color-mix(in srgb, var(--acc) 6%, var(--panel));
+  box-shadow: 0 4px 12px rgba(18, 38, 62, .07);
+}
+.hybrid-panel > .hb.on {
+  border-color: color-mix(in srgb, var(--acc) 34%, transparent);
+  background: color-mix(in srgb, var(--acc) 12%, var(--panel));
+  color: var(--acc);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 12%, transparent);
+}
+.hybrid-panel #info { max-width: min(34vw, 380px); color: var(--mut); font-size: .82rem; }
+#zv {
+  min-width: 58px;
+  text-align: center;
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--line);
+  border-radius: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keep paper pages visually crisp and distinguish them from the workbench. */
+.wrap {
+  border: 1px solid rgba(18, 34, 55, .12);
+  border-radius: 5px;
+  box-shadow: 0 18px 42px rgba(9, 20, 36, .19), 0 3px 9px rgba(9, 20, 36, .10);
+}
+.wrap.sel { outline-width: 2px; outline-offset: 4px; }
+.card { margin-bottom: clamp(20px, 3vw, 34px); }
+.bar {
+  border-radius: var(--ui-radius-md);
+  padding: 7px 10px;
+  background: color-mix(in srgb, var(--panel) 96%, transparent);
+}
+
+/* The first-use screen gets a stronger upload affordance and calmer feature chips. */
+#empty {
+  border-radius: var(--ui-radius-lg);
+  border-color: color-mix(in srgb, var(--line) 82%, var(--acc));
+  box-shadow: 0 24px 70px rgba(12, 28, 48, .12), inset 0 1px 0 rgba(255,255,255,.32);
+}
+#empty .cta { min-height: 46px; border-radius: 12px; font-weight: 700; }
+#empty .chips { gap: 8px; }
+#empty .chips span { border-radius: 999px; font-size: .82rem; line-height: 1.35; }
+
+/* Unified form and dialog treatment improves consistency across the many tools. */
+button, label.btn, select, input:not([type="checkbox"]):not([type="radio"]), textarea {
+  border-radius: var(--ui-radius-sm);
+}
+button:focus-visible, label.btn:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--acc) 58%, transparent);
+  outline-offset: 2px;
+}
+button.p, .cta { font-weight: 700; letter-spacing: .005em; }
+#spm .bx, #mgm .bx, #tlm .bx, #bcm .bx, #hlp .bx, #ocm .bx, #mnm .bx, #rdm .bx, #sg .bx {
+  border-radius: var(--ui-radius-lg);
+}
+
+@media (min-width: 1000px) {
+  header { position: sticky; top: 0; z-index: 30; }
+  .hybrid-tabs { padding-inline: clamp(14px, 2vw, 28px); }
+  .hybrid-panel { min-height: 60px; }
+}
+@media (max-width: 640px) {
+  #main { padding: 12px 8px 72px; background-size: auto, 22px 22px; }
+  .hybrid-tab[aria-selected="true"] { border-color: color-mix(in srgb, var(--acc) 28%, var(--line)) !important; }
+  .hybrid-panel > .hb, .hybrid-panel > label.btn {
+    border-color: color-mix(in srgb, var(--line) 88%, transparent);
+    background: color-mix(in srgb, var(--panel) 92%, var(--surface));
+    box-shadow: 0 1px 2px rgba(10, 24, 40, .04);
+  }
+  #empty { padding: 30px 18px; }
+  #empty .chips span { padding: 6px 11px; font-size: .78rem; }
+  .wrap { box-shadow: 0 9px 24px rgba(9, 20, 36, .18); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hybrid-tab, .hybrid-panel > .hb, .hybrid-panel > label.btn { transition: none; }
+}
