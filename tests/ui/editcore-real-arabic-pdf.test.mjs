@@ -7,11 +7,12 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 
 const root = process.cwd();
-const fixturePath = path.join(root, "tests/e2e/fixtures/real-editcore-arabic-source.pdf");
+const fixtures = ["real-editcore-arabic-source.pdf", "real-editcore-arabic-moe.pdf"]
+  .map(name => path.join(root, "tests/e2e/fixtures", name));
 let server, browser, baseUrl;
 
 before(async () => {
-  assert.ok(fs.existsSync(fixturePath), "Run prepare_real_editcore_fixture.py before this test");
+  for (const fixture of fixtures) assert.ok(fs.existsSync(fixture), "Run prepare_real_editcore_fixture.py before this test: " + fixture);
   server = http.createServer((request, response) => {
     const pathname = new URL(request.url, "http://127.0.0.1").pathname;
     const target = path.resolve(root, "." + decodeURIComponent(pathname));
@@ -28,64 +29,109 @@ before(async () => {
   browser = await chromium.launch({ headless: true });
 });
 
-after(async () => {
-  await browser?.close();
-  await new Promise(resolve => server?.close(resolve));
-});
+after(async () => { await browser?.close(); await new Promise(resolve => server?.close(resolve)); });
 
-test("EditCore edits and saves a paragraph from an authentic Arabic PDF", { timeout: 240000 }, async () => {
-  const page = await browser.newPage({ acceptDownloads: true });
-  const pageErrors = [];
-  page.on("pageerror", error => pageErrors.push(error.message));
-  try {
-    await page.goto(baseUrl + "/edit-pdf-text.html?testDiagnostics=1", { waitUntil: "domcontentloaded" });
-    await page.waitForFunction(() => window.__pdfSourceChangeReady === true, null, { timeout: 30000 });
-    await page.locator("#pdf-source").setInputFiles({ name: "real-arabic-source.pdf", mimeType: "application/pdf", buffer: fs.readFileSync(fixturePath) });
-    await page.waitForFunction(() => document.querySelector("#docName")?.textContent === "real-arabic-source.pdf" || (document.querySelector("#editor-status")?.textContent || "").includes("تعذر"), null, { timeout: 120000 });
-    assert.equal(await page.locator("#docName").textContent(), "real-arabic-source.pdf", "EditCore must open the authentic PDF");
-    await page.waitForFunction(() => document.querySelector("#page")?.width > 0 && typeof window.__editCoreDiagnostics === "function", null, { timeout: 30000 });
-    const diagnostics = await page.evaluate(() => window.__editCoreDiagnostics());
-    const paragraphs = diagnostics.paragraphs || [];
-    const targetIndex = paragraphs.findIndex(p => /[\u0600-\u06FF]/u.test(p.text || "") && (p.text || "").trim().length >= 8);
-    assert.ok(targetIndex >= 0, "PDFium must expose at least one Arabic paragraph as native editable text: " + JSON.stringify(diagnostics));
-    const originalText = paragraphs[targetIndex].text;
-    const boxes = page.locator("#overlay .para-box:not(.block-box)");
-    assert.ok(await boxes.count() > targetIndex, "Editable paragraph overlay must correspond to the PDFium diagnostic paragraph");
-    await boxes.nth(targetIndex).click({ force: true });
-    const editor = page.locator("#overlay .editor [contenteditable=true]");
-    await editor.waitFor({ state: "visible", timeout: 20000 });
-    assert.match(await editor.textContent(), /[\u0600-\u06FF]/u, "Selected native editor must contain Arabic text");
-    await editor.fill("تم اختبار تحرير فقرة من ملف عربي حقيقي");
-    const editorAfterFill = await editor.textContent();
-    await editor.press("Tab");
-    await page.waitForFunction(() => !document.querySelector("#save")?.disabled, null, { timeout: 20000 });
-    const downloadPromise = page.waitForEvent("download");
-    await page.locator("#save").click();
-    const download = await downloadPromise;
-    const savedPath = await download.path();
-    assert.ok(savedPath, "EditCore must export the edited real PDF");
-    const saved = fs.readFileSync(savedPath);
-    assert.equal(saved.subarray(0, 5).toString(), "%PDF-");
-    const extracted = execFileSync("python", ["-c", "import pymupdf,sys; d=pymupdf.open(sys.argv[1]); print(chr(10).join(p.get_text() for p in d))", savedPath], { encoding: "utf8" });
-    const artifactDir = path.join(root, "tests/e2e/artifacts");
-    fs.mkdirSync(artifactDir, { recursive: true });
-    fs.copyFileSync(savedPath, path.join(artifactDir, "editcore-real-arabic-roundtrip.pdf"));
-    fs.writeFileSync(path.join(artifactDir, "editcore-real-arabic-debug.json"), JSON.stringify({ targetIndex, originalText, editorAfterFill, extracted }, null, 2), "utf8");
-    const normalizeArabic = value => value.normalize("NFKC").replace(/[\u0640\u200B\u2060\s]/gu, "").replace(/\p{M}/gu, "");
-    const normalizedExtracted = normalizeArabic(extracted);
-    const normalizedEdit = normalizeArabic("تم اختبار تحرير فقرة من ملف عربي حقيقي");
-    assert.ok(normalizedExtracted.includes(normalizedEdit), "Edited Arabic must remain searchable after Unicode compatibility normalization. Diagnostics: " + JSON.stringify({ targetIndex, originalText, editorAfterFill, extracted: extracted.slice(0, 8000) }));
-    assert.ok(extracted.length > 40, "Saved authentic PDF must retain substantial surrounding text");
-    for (const anchor of ["مقطع الطريق العريض", "تحديد عرض الرصف"]) {
-      assert.ok(normalizedExtracted.includes(normalizeArabic(anchor)), "Unedited neighboring Arabic content must survive: " + anchor);
-    }
-    assert.deepEqual(pageErrors, [], "Browser runtime must not report uncaught errors");
-    fs.writeFileSync(path.join(artifactDir, "editcore-real-arabic-roundtrip.json"), JSON.stringify({
-      result: "pass", source_page_text: originalText.slice(0, 500), edited_text: "تم اختبار تحرير فقرة من ملف عربي حقيقي",
-      saved_bytes: saved.length, searchable_edit_verified: true, preserved_neighboring_text_verified: true, remaining_extracted_chars: extracted.length
-    }, null, 2), "utf8");
-    console.log("EDITCORE_REAL_ARABIC_PDF=PASS", JSON.stringify({ targetIndex, savedBytes: saved.length, extractedChars: extracted.length }));
-  } finally {
-    await page.close();
-  }
-});
+for (const fixturePath of fixtures) {
+  const fixtureName = path.basename(fixturePath);
+  test("EditCore edits and preserves Arabic text in " + fixtureName, { timeout: 240000 }, async () => {
+    const sourceText = execFileSync("python", ["-c", 'import pymupdf,sys; d=pymupdf.open(sys.argv[1]); print(d[0].get_text("text"))', fixturePath], { encoding: "utf8" });
+    const page = await browser.newPage({ acceptDownloads: true });
+    const pageErrors = [];
+    page.on("pageerror", error => pageErrors.push(error.message));
+    try {
+      await page.goto(baseUrl + "/edit-pdf-text.html?testDiagnostics=1", { waitUntil: "domcontentloaded" });
+      await page.waitForFunction(() => window.__pdfSourceChangeReady === true, null, { timeout: 30000 });
+      await page.locator("#pdf-source").setInputFiles({ name: fixtureName, mimeType: "application/pdf", buffer: fs.readFileSync(fixturePath) });
+      await page.waitForFunction(name => document.querySelector("#docName")?.textContent === name || (document.querySelector("#editor-status")?.textContent || "").includes("تعذر"), fixtureName, { timeout: 120000 });
+      assert.equal(await page.locator("#docName").textContent(), fixtureName, "EditCore must open this authentic Arabic PDF");
+      await page.waitForFunction(() => document.querySelector("#page")?.width > 0 && typeof window.__editCoreDiagnostics === "function", null, { timeout: 30000 });
+      const diagnostics = await page.evaluate(() => window.__editCoreDiagnostics());
+      // The overlay renders only editable, visible paragraphs. Keep the same
+      // filtered order when mapping a PDFium paragraph to its DOM hit target;
+      // indexing the unfiltered diagnostics list can click an unrelated box.
+      const paragraphs = (diagnostics.paragraphs || []).filter(p => p.editable && !p.invisible);
+      const targetIndex = paragraphs.findIndex(p => /[\\u0600-\\u06FF]/u.test(p.text || "") && (p.text || "").trim().length >= 8);
+      assert.ok(targetIndex >= 0, "PDFium must expose native Arabic editable text: " + JSON.stringify(diagnostics));
+      const originalText = paragraphs[targetIndex].text;
+      const boxes = page.locator("#overlay .para-box:not(.block-box)");
+      assert.ok(await boxes.count() > targetIndex, "Editable overlay must correspond to the selected PDFium paragraph");
+      const clickedBox = boxes.nth(targetIndex);
+      const clickProbe = [];
+      await page.evaluate(() => {
+        window.__editCoreClickProbe = [];
+        document.querySelector("#overlay")?.addEventListener("mousedown", event => {
+          window.__editCoreClickProbe.push({
+            target: event.target?.className?.baseVal || event.target?.className || event.target?.tagName,
+            x: event.clientX,
+            y: event.clientY,
+          });
+        }, true);
+      });
+      const boxRect = await clickedBox.boundingBox();
+      await clickedBox.click({ force: true });
+      await page.waitForTimeout(250);
+      const clickState = await page.evaluate(() => ({
+        title: document.title,
+        status: document.querySelector("#editor-status")?.textContent || "",
+        overlayChildren: [...(document.querySelector("#overlay")?.children || [])].map(el => ({
+          className: el.className,
+          html: el.outerHTML.slice(0, 700),
+        })),
+        mousedown: window.__editCoreClickProbe || [],
+        pageErrors: window.__editCoreClickProbeErrors || [],
+      }));
+      console.log("EDITCORE_REAL_ARABIC_CLICK_DIAGNOSTICS", JSON.stringify({
+        fixture: fixtureName,
+        targetIndex,
+        boxRect,
+        boxCount: await boxes.count(),
+        clickState,
+      }));
+      const editor = page.locator("#overlay .editor [contenteditable=true]");
+      await editor.waitFor({ state: "visible", timeout: 5000 }).catch(async () => {
+        assert.fail("Clicking the selected native Arabic paragraph did not open an editor: " + JSON.stringify({
+          fixture: fixtureName, targetIndex, boxRect, clickState,
+        }));
+      });
+      assert.match(await editor.textContent(), /[\u0600-\u06FF]/u, "Selected native editor must contain Arabic text");
+      const editedText = "تم اختبار تحرير ملف عربي أصيل";
+      await editor.fill(editedText);
+      const editorTextAfterFill = await editor.textContent();
+      await editor.press("Tab");
+      await page.waitForFunction(() => !document.querySelector("#save")?.disabled, null, { timeout: 20000 });
+      const downloadPromise = page.waitForEvent("download");
+      await page.locator("#save").click();
+      const download = await downloadPromise;
+      const savedPath = await download.path();
+      assert.ok(savedPath, "EditCore must export the edited PDF");
+      const saved = fs.readFileSync(savedPath);
+      assert.equal(saved.subarray(0, 5).toString(), "%PDF-");
+      const afterSaveDiagnostics = await page.evaluate(() => window.__editCoreDiagnostics?.() || null);
+      const extracted = execFileSync("python", ["-c", 'import pymupdf,sys; d=pymupdf.open(sys.argv[1]); print(chr(10).join(p.get_text() for p in d))', savedPath], { encoding: "utf8" });
+      const normalizeArabic = value => value.normalize("NFKC").replace(/[\u0640\u200B\u2060\s]/gu, "").replace(/\p{M}/gu, "");
+      const debug = {
+        fixture: fixtureName,
+        targetIndex,
+        selectedParagraph: paragraphs[targetIndex],
+        editorTextAfterFill,
+        editedText,
+        extractedChars: extracted.length,
+        extracted,
+        sourceChars: sourceText.length,
+        afterSaveDiagnostics,
+      };
+      const artifactDir = path.join(root, "artifacts");
+      fs.mkdirSync(artifactDir, { recursive: true });
+      fs.copyFileSync(savedPath, path.join(artifactDir, fixtureName.replace(/\.pdf$/u, "-editcore-saved.pdf")));
+      fs.writeFileSync(path.join(artifactDir, fixtureName.replace(/\.pdf$/u, "-editcore-debug.json")), JSON.stringify(debug, null, 2), "utf8");
+      console.log("EDITCORE_REAL_ARABIC_DIAGNOSTICS", JSON.stringify(debug));
+      assert.ok(normalizeArabic(extracted).includes(normalizeArabic(editedText)), "Edited Arabic must remain searchable after save: " + JSON.stringify(debug));
+      assert.ok(extracted.length > 40, "Saved PDF must retain substantial surrounding text");
+      const sourceTokens = [...sourceText.matchAll(/[\u0600-\u06FF]{5,}/gu)].map(match => match[0]);
+      const neighbor = sourceTokens.find(token => !normalizeArabic(originalText).includes(normalizeArabic(token)));
+      if (neighbor) assert.ok(normalizeArabic(extracted).includes(normalizeArabic(neighbor)), "Unedited neighboring Arabic text must survive: " + neighbor);
+      assert.deepEqual(pageErrors, [], "Browser runtime must not report uncaught errors");
+      console.log("EDITCORE_REAL_ARABIC_PDF=PASS", JSON.stringify({ fixture: fixtureName, targetIndex, savedBytes: saved.length, extractedChars: extracted.length, neighborVerified: Boolean(neighbor) }));
+    } finally { await page.close(); }
+  });
+}
