@@ -131,21 +131,32 @@ for (const fixturePath of fixtures) {
       // and in right-to-left geometry instead of requiring a Latin-order
       // substring from get_text().
       const searchableOutput = execFileSync("python", ["-c", [
-        "import fitz,json,sys",
-        "p=fitz.open(sys.argv[1])[0]",
+        "import fitz,json,sys,re",
+        "doc=fitz.open(sys.argv[1]); p=doc[0]",
         "terms=['تم','اختبار','تحرير','ملف','عربي','أ','صيل']",
         "out=[]",
         "for term in terms:",
         " hits=[r for r in p.search_for(term) if r.y0 < 145 and r.y1 < 140]",
         " if not hits: out.append({'term':term,'found':False})",
         " else: out.append({'term':term,'found':True,'x0':min(r.x0 for r in hits),'x1':max(r.x1 for r in hits),'y0':min(r.y0 for r in hits),'y1':max(r.y1 for r in hits)})",
-        "print(json.dumps(out,ensure_ascii=False))"
+        "line=next((x for x in p.get_text().splitlines() if 'ﺗﻢ' in x), '')",
+        "exact=[]",
+        "for term in line.split():",
+        " hits=[r for r in p.search_for(term) if r.y0 < 145 and r.y1 < 140]",
+        " exact.append({'term':term,'found':bool(hits),'hits':len(hits)})",
+        "font_info=[]",
+        "for font in p.get_fonts(full=True):",
+        " xref=font[0]; obj=doc.xref_object(xref); match=re.search(r'/ToUnicode\\s+(\\d+)\\s+0\\s+R',obj)",
+        " cmap=doc.xref_stream(int(match.group(1))) if match else b''",
+        " font_info.append({'xref':xref,'basefont':font[3],'encoding':font[5],'to_unicode_xref':int(match.group(1)) if match else None,'cmap_bytes':len(cmap),'bfchar_count':cmap.count(b'beginbfchar'),'bfrange_count':cmap.count(b'beginbfrange')})",
+        "print(json.dumps({'searchable':out,'exact_glyph_probe':exact,'font_mappings':font_info},ensure_ascii=False))"
       ].join("\n"), savedPath], { encoding: "utf8" });
       // PyMuPDF may emit non-JSON warning lines on stdout; parse its JSON result line.
-      const searchableJson = searchableOutput.trim().split(/\r?\n/u).filter(line => line.startsWith("[" )).at(-1);
+      const searchableJson = searchableOutput.trim().split(/\r?\n/u).filter(line => line.startsWith("{")).at(-1);
       assert.ok(searchableJson, "PDF text search helper must return JSON: " + searchableOutput);
-      const searchable = JSON.parse(searchableJson);
-      assert.ok(searchable.every(item => item.found), "Every edited Arabic word/glyph must remain searchable in the saved PDF: " + JSON.stringify({ debug, searchable }));
+      const searchDiagnostics = JSON.parse(searchableJson);
+      const searchable = searchDiagnostics.searchable;
+      assert.ok(searchable.every(item => item.found), "Every edited Arabic word/glyph must remain searchable in the saved PDF: " + JSON.stringify({ debug, ...searchDiagnostics }));
       const rtlCenters = searchable.map(item => (item.x0 + item.x1) / 2);
       assert.ok(rtlCenters.every((center, index) => index === 0 || rtlCenters[index - 1] > center), "Edited Arabic words must retain right-to-left visual order in the saved PDF: " + JSON.stringify(searchable));
       assert.ok(extracted.length > 40, "Saved PDF must retain substantial surrounding text");
