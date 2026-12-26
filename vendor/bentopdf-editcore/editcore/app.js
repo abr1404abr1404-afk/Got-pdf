@@ -9838,7 +9838,7 @@ function wireUI() {
       return null;
     };
     const selectedBytes = bytesFor(fam);
-    if (hasArabic && (!selectedBytes || !sfntCovers(selectedBytes, wanted))) {
+    if (hasArabic && selectedBytes && !sfntCovers(selectedBytes, wanted)) {
       const preferred = [
         'Amiri', 'Noto Naskh Arabic', 'Scheherazade New',
         'Noto Sans Arabic', 'Cairo', 'Tajawal'
