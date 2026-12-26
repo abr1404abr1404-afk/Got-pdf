@@ -106,6 +106,7 @@ for (const fixturePath of fixtures) {
       assert.ok(savedPath, "EditCore must export the edited PDF");
       const saved = fs.readFileSync(savedPath);
       assert.equal(saved.subarray(0, 5).toString(), "%PDF-");
+      const afterSaveDiagnostics = await page.evaluate(() => window.__editCoreDiagnostics?.() || null);
       const extracted = execFileSync("python", ["-c", 'import pymupdf,sys; d=pymupdf.open(sys.argv[1]); print(chr(10).join(p.get_text() for p in d))', savedPath], { encoding: "utf8" });
       const normalizeArabic = value => value.normalize("NFKC").replace(/[\u0640\u200B\u2060\s]/gu, "").replace(/\p{M}/gu, "");
       const debug = {
@@ -117,8 +118,9 @@ for (const fixturePath of fixtures) {
         extractedChars: extracted.length,
         extracted,
         sourceChars: sourceText.length,
+        afterSaveDiagnostics,
       };
-      const artifactDir = path.join(root, "tests/e2e/artifacts");
+      const artifactDir = path.join(root, "artifacts");
       fs.mkdirSync(artifactDir, { recursive: true });
       fs.copyFileSync(savedPath, path.join(artifactDir, fixtureName.replace(/\.pdf$/u, "-editcore-saved.pdf")));
       fs.writeFileSync(path.join(artifactDir, fixtureName.replace(/\.pdf$/u, "-editcore-debug.json")), JSON.stringify(debug, null, 2), "utf8");
