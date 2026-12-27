@@ -166,6 +166,8 @@ def replace_existing_table_cell_text(
 
         font_name = "TableCellLocalFont"
         font_file = os.path.basename(font_path)
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,180}", font_file):
+            raise TableCellWriteError("The selected font filename is not supported.")
         archive = fitz.Archive(os.path.dirname(os.path.abspath(font_path)))
         css = (
             f"@font-face {{ font-family: {font_name}; src: url('{font_file}'); }}"
