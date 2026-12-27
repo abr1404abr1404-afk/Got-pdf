@@ -6207,7 +6207,7 @@ render();
         form.append("row_index",String(row));
         form.append("column_index",String(column));
         form.append("replacement_text",replacement);
-        const isArabic=/[\\u0600-\\u06ff\\u0750-\\u077f\\u08a0-\\u08ff]/.test(replacement);
+        const isArabic=/[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]/.test(replacement);
         form.append("font_id",isArabic?"noto-naskh-arabic":"dejavu-sans");
         form.append("confirm_layout","true");
         const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),90000);
