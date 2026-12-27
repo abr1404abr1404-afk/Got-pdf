@@ -36,6 +36,22 @@ class PdfTableCellWriteApiTests(unittest.IsolatedAsyncioTestCase):
         await self.client.aclose()
         self.guard.stop()
 
+    async def test_cors_exposes_table_write_verification_headers(self):
+        response = await self.client.options(
+            "/api/pdf/tables/write-cell",
+            headers={
+                "Origin": "https://example.test",
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        exposed = {
+            value.strip().lower()
+            for value in response.headers.get("access-control-expose-headers", "").split(",")
+        }
+        self.assertIn("x-source-modified", exposed)
+        self.assertIn("x-manual-review-required", exposed)
+
     async def test_requires_explicit_layout_confirmation(self):
         response = await self.client.post(
             "/api/pdf/tables/write-cell",
