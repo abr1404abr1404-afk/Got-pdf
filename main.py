@@ -2634,8 +2634,8 @@ async def write_pdf_table_cell(
 
     try:
         output = await run_in_threadpool(write_cell)
-    except (ValueError, TableCellWriteError) as exc:
-        raise HTTPException(422, str(exc)) from exc
+    except (ValueError, TableCellWriteError, pymupdf.FileDataError, pymupdf.EmptyFileError) as exc:
+        raise HTTPException(422, "The PDF table cell could not be safely written: " + str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(422, str(exc)) from exc
     return Response(
