@@ -5,7 +5,11 @@ import unittest
 
 import fitz
 
-from pdf_table_writer import (\n    TableCellWriteError,\n    _verify_pixels_outside_cell,\n    replace_existing_table_cell_text,\n)
+from pdf_table_writer import (
+    TableCellWriteError,
+    _verify_pixels_outside_cell,
+    replace_existing_table_cell_text,
+)
 
 
 def arabic_font_path():
