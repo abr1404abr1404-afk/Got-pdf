@@ -16,6 +16,7 @@ def sample_pdf():
     for y in (20, 80, 140):
         page.draw_line((20, y), (280, y), color=(0, 0, 0), width=1)
     page.insert_text((30, 55), "Old", fontsize=11)
+    page.insert_text((30, 165), "Outside", fontsize=10)
     payload = doc.tobytes()
     doc.close()
     return payload
@@ -146,7 +147,8 @@ class PdfTableCellWriteApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(output.page_count, 1)
             page_text = output[0].get_text()
             self.assertIn("Outside", page_text)
-            self.assertTrue(page_text.strip())
+            self.assertNotIn("Old", page_text)
+            self.assertTrue(any("\\u0600" <= char <= "\\u08ff" for char in page_text))
         finally:
             output.close()
 
