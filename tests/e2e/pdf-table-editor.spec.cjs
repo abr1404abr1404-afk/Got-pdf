@@ -34,10 +34,10 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     });
     let writeRequests = 0;
     await page.route("**/api/pdf/tables/write-cell", async route => {
-      const body = route.request().postDataBuffer()?.toString("latin1") || "";
+      const body = route.request().postDataBuffer() || Buffer.alloc(0);
       for (const field of ["page_number", "table_index", "row_index", "column_index", "replacement_text", "font_id", "confirm_layout"])
         if (!body.includes(field)) throw new Error("Cell-write request is missing " + field);
-      if (!body.includes("الاسم المعدّل") || !body.includes("confirm_layout"))
+      if (!body.includes(Buffer.from("الاسم المعدّل", "utf8")) || !body.includes(Buffer.from("confirm_layout")))
         throw new Error("Cell-write request did not include the edited value and confirmation");
       writeRequests++;
       await route.fulfill({
