@@ -170,7 +170,7 @@ def replace_existing_table_cell_text(
             raise TableCellWriteError("The selected font filename is not supported.")
         archive = fitz.Archive(os.path.dirname(os.path.abspath(font_path)))
         css = (
-            f"@font-face {{ font-family: {font_name}; src: url('{font_file}'); }}"
+            f"@font-face {{ font-family: {font_name}; src: url('{font_file}'); }}\n"
             f"p {{ font-family: {font_name}; font-size: {font_size:.2f}pt; "
             "line-height: 1.15; margin: 0; padding: 0; }}"
         )
