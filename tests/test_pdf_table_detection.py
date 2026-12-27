@@ -82,5 +82,25 @@ class PdfTableDetectionTests(unittest.TestCase):
         self.assertEqual(extract_page_tables(page), [])
 
 
+    def test_text_strategy_uses_alignment_inference_and_marks_review(self):
+        table = SimpleNamespace(
+            row_count=2,
+            col_count=2,
+            bbox=(10, 20, 210, 120),
+            cells=[(10, 20, 110, 70), (110, 20, 210, 70),
+                   (10, 70, 110, 120), (110, 70, 210, 120)],
+            extract=lambda: [["العنصر", "القيمة"], ["أ", "١٢٣"]],
+        )
+        page = SimpleNamespace(find_tables=Mock(return_value=SimpleNamespace(tables=[table])))
+
+        result = extract_page_tables(page, strategy="text")
+
+        page.find_tables.assert_called_once_with(strategy="text")
+        self.assertEqual(result[0]["strategy"], "text")
+        self.assertEqual(result[0]["rows"][1][1]["text"], "١٢٣")
+        self.assertTrue(result[0]["review_required"])
+        self.assertFalse(result[0]["editable"])
+
+
 if __name__ == "__main__":
     unittest.main()
