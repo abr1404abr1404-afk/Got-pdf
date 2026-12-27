@@ -106,6 +106,20 @@ class PdfTableCellWriteApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("non-empty", response.text)
 
 
+    async def test_malformed_pdf_returns_validation_error_not_server_error(self):
+        response = await self.client.post(
+            "/api/pdf/tables/write-cell",
+            files={"file": ("broken.pdf", b"%PDF-1.7\nnot-a-valid-pdf", "application/pdf")},
+            data={
+                "page_number": "1", "table_index": "0", "row_index": "0",
+                "column_index": "0", "replacement_text": "New",
+                "confirm_layout": "true",
+            },
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("PDF", response.text)
+
+
     async def test_real_api_writer_round_trip_on_synthetic_bordered_pdf(self):
         # Exercise table detection, local font resolution, and the real writer
         # together. This is intentionally a synthetic fixture, not a user PDF.
