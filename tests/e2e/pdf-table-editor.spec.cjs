@@ -58,13 +58,18 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await dialog.waitFor({ state: "visible" });
     const firstCell = dialog.getByLabel("الصف 1 العمود 1");
     await firstCell.fill("الاسم المعدّل");
-    const pdfDownloadPromise = page.waitForEvent("download");
+    const pdfDownloadPromise = page.waitForEvent("download").then(download => ({ download })).catch(error => ({ error }));
     await page.getByRole("button", { name: "كتابة الخلية المحددة في PDF" }).click();
     if (writeRequests !== 1) {
       const statusText = await dialog.locator('[role="status"]').innerText().catch(() => "no status");
       throw new Error("Expected one cell-write request; got " + writeRequests + ". UI status: " + statusText);
     }
-    const pdfDownload = await pdfDownloadPromise;
+    const downloadResult = await pdfDownloadPromise;
+    if (downloadResult.error) {
+      const statusText = await dialog.locator('[role="status"]').innerText().catch(() => "no status");
+      throw new Error("Cell-write request reached the mock, but no PDF download event occurred. UI status: " + statusText + ". Browser event: " + downloadResult.error.message);
+    }
+    const pdfDownload = downloadResult.download;
     if (pdfDownload.suggestedFilename() !== "edited-table-copy.pdf")
       throw new Error("Unexpected PDF filename: " + pdfDownload.suggestedFilename());
     if (writeRequests !== 1) throw new Error("The confirmed cell-write API was not called exactly once");
