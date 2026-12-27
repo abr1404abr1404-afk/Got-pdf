@@ -5,7 +5,7 @@ import unittest
 
 import fitz
 
-from pdf_table_writer import TableCellWriteError, replace_existing_table_cell_text
+from pdf_table_writer import (\n    TableCellWriteError,\n    _verify_pixels_outside_cell,\n    replace_existing_table_cell_text,\n)
 
 
 def arabic_font_path():
@@ -146,6 +146,25 @@ class PdfTableWriterTests(unittest.TestCase):
             self.assertTrue(any(span["text"].strip() for span in target_spans))
         finally:
             after.close()
+
+    def test_pixel_verification_checks_untouched_pages_too(self):
+        source_doc = fitz.open()
+        first = source_doc.new_page(width=400, height=240)
+        first.insert_text((40, 80), "Target page", fontsize=12)
+        second = source_doc.new_page(width=400, height=240)
+        second.insert_text((40, 80), "Must remain unchanged", fontsize=12)
+        source = source_doc.tobytes()
+        source_doc.close()
+
+        changed_doc = fitz.open(stream=source, filetype="pdf")
+        changed_doc[1].insert_text((40, 120), "Unexpected change", fontsize=12)
+        changed = changed_doc.tobytes()
+        changed_doc.close()
+
+        with self.assertRaisesRegex(TableCellWriteError, "outside the selected cell"):
+            _verify_pixels_outside_cell(
+                source, changed, 0, fitz.Rect(20, 20, 180, 100)
+            )
 
     def test_rejects_cell_with_painted_background(self):
         with self.assertRaisesRegex(TableCellWriteError, "Vector artwork"):
