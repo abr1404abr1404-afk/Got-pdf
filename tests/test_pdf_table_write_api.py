@@ -148,7 +148,7 @@ class PdfTableCellWriteApiTests(unittest.IsolatedAsyncioTestCase):
             page_text = output[0].get_text()
             self.assertIn("Outside", page_text)
             self.assertNotIn("Old", page_text)
-            self.assertTrue(any("\\u0600" <= char <= "\\u08ff" for char in page_text))
+            self.assertTrue(any(0x0600 <= ord(char) <= 0x08FF for char in page_text))
         finally:
             output.close()
 
