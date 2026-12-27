@@ -64,6 +64,37 @@ class PdfTableInspectionApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(payload["editable"])
         self.assertTrue(payload["review_required"])
 
+    async def test_text_strategy_api_returns_review_only_candidates(self):
+        candidate = {
+            "table_index": 0,
+            "bbox": [20, 30, 300, 140],
+            "row_count": 2,
+            "column_count": 2,
+            "strategy": "text",
+            "rows": [
+                [{"text": "الاسم", "bbox": [20, 30, 160, 80]}, {"text": "القيمة", "bbox": [160, 30, 300, 80]}],
+                [{"text": "أحمد", "bbox": [20, 80, 160, 140]}, {"text": "١٢٣", "bbox": [160, 80, 300, 140]}],
+            ],
+            "editable": False,
+            "review_required": True,
+        }
+        with patch.object(main, "extract_page_tables", return_value=[candidate]) as detector:
+            response = await self.client.post(
+                "/api/pdf/tables/inspect",
+                files={"file": ("table.pdf", make_table_pdf(), "application/pdf")},
+                data={"page_number": "1", "strategy": "text"},
+            )
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        detector.assert_called_once()
+        self.assertEqual(detector.call_args.kwargs["strategy"], "text")
+        payload = response.json()
+        self.assertEqual(payload["strategy"], "text")
+        self.assertEqual(payload["tables"][0]["rows"][1][0]["text"], "أحمد")
+        self.assertTrue(payload["review_required"])
+        self.assertFalse(payload["pdf_written"])
+        self.assertFalse(payload["editable"])
+
+
     async def test_rejects_page_number_outside_document(self):
         response = await self.client.post(
             "/api/pdf/tables/inspect",
