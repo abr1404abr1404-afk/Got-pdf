@@ -86,10 +86,11 @@ def _verify_font(font_path: str, text: str) -> None:
 def _verify_pixels_outside_cell(
     source_pdf: bytes, output_pdf: bytes, page_number: int, cell: fitz.Rect,
 ) -> None:
-    """Reject any rendered change outside the selected cell.
+    """Reject any rendered change outside the selected cell on every page.
 
-    Rendering is intentionally capped: unusually large pages are sent to
-    manual review rather than consuming unbounded memory during validation.
+    Rendering is intentionally capped per page: unusually large pages are
+    sent to manual review rather than consuming unbounded memory. Pages are
+    compared sequentially so memory use does not grow with document length.
     """
     try:
         before_doc = fitz.open(stream=source_pdf, filetype="pdf")
@@ -97,41 +98,49 @@ def _verify_pixels_outside_cell(
         try:
             if before_doc.page_count != after_doc.page_count:
                 raise TableCellWriteError("Round-trip validation detected a page-count change.")
-            before_page = before_doc[page_number]
-            after_page = after_doc[page_number]
-            before_pix = before_page.get_pixmap(matrix=fitz.Matrix(1, 1), alpha=False)
-            after_pix = after_page.get_pixmap(matrix=fitz.Matrix(1, 1), alpha=False)
-            if (before_pix.width, before_pix.height, before_pix.n) != (
-                after_pix.width, after_pix.height, after_pix.n
-            ):
-                raise TableCellWriteError("Rendered page dimensions changed; manual review is required.")
-            if before_pix.width * before_pix.height > 20_000_000:
-                raise TableCellWriteError("Page is too large for bounded pixel verification; manual review is required.")
-            channels = before_pix.n
-            row_bytes = before_pix.width * channels
-            x0 = max(0, int(cell.x0 - before_page.rect.x0))
-            y0 = max(0, int(cell.y0 - before_page.rect.y0))
-            x1 = min(before_pix.width, int(cell.x1 - before_page.rect.x0 + 0.999999))
-            y1 = min(before_pix.height, int(cell.y1 - before_page.rect.y0 + 0.999999))
-            before_samples = memoryview(before_pix.samples)
-            after_samples = memoryview(after_pix.samples)
-            for y in range(before_pix.height):
-                start = y * row_bytes
-                if y < y0 or y >= y1:
-                    if before_samples[start:start + row_bytes] != after_samples[start:start + row_bytes]:
+            if not isinstance(page_number, int) or not 0 <= page_number < before_doc.page_count:
+                raise TableCellWriteError("Pixel validation page number is outside the document.")
+            for index in range(before_doc.page_count):
+                before_page = before_doc[index]
+                after_page = after_doc[index]
+                before_pix = before_page.get_pixmap(matrix=fitz.Matrix(1, 1), alpha=False)
+                after_pix = after_page.get_pixmap(matrix=fitz.Matrix(1, 1), alpha=False)
+                if (before_pix.width, before_pix.height, before_pix.n) != (
+                    after_pix.width, after_pix.height, after_pix.n
+                ):
+                    raise TableCellWriteError("Rendered page dimensions changed; manual review is required.")
+                if before_pix.width * before_pix.height > 20_000_000:
+                    raise TableCellWriteError(
+                        "Page is too large for bounded pixel verification; manual review is required."
+                    )
+                channels = before_pix.n
+                row_bytes = before_pix.width * channels
+                if index == page_number:
+                    x0 = max(0, int(cell.x0 - before_page.rect.x0))
+                    y0 = max(0, int(cell.y0 - before_page.rect.y0))
+                    x1 = min(before_pix.width, int(cell.x1 - before_page.rect.x0 + 0.999999))
+                    y1 = min(before_pix.height, int(cell.y1 - before_page.rect.y0 + 0.999999))
+                else:
+                    x0, y0, x1, y1 = 0, 0, 0, 0
+                before_samples = memoryview(before_pix.samples)
+                after_samples = memoryview(after_pix.samples)
+                for y in range(before_pix.height):
+                    row_start = y * row_bytes
+                    if y < y0 or y >= y1:
+                        if before_samples[row_start:row_start + row_bytes] != after_samples[row_start:row_start + row_bytes]:
+                            raise TableCellWriteError(
+                                "Pixel validation detected a visible change outside the selected cell."
+                            )
+                        continue
+                    left_end = row_start + x0 * channels
+                    right_start = row_start + x1 * channels
+                    if before_samples[row_start:left_end] != after_samples[row_start:left_end] or (
+                        before_samples[right_start:row_start + row_bytes]
+                        != after_samples[right_start:row_start + row_bytes]
+                    ):
                         raise TableCellWriteError(
                             "Pixel validation detected a visible change outside the selected cell."
                         )
-                    continue
-                left_end = start + x0 * channels
-                right_start = start + x1 * channels
-                if before_samples[start:left_end] != after_samples[start:left_end] or (
-                    before_samples[right_start:start + row_bytes]
-                    != after_samples[right_start:start + row_bytes]
-                ):
-                    raise TableCellWriteError(
-                        "Pixel validation detected a visible change outside the selected cell."
-                    )
         finally:
             before_doc.close()
             after_doc.close()
