@@ -52,7 +52,10 @@ class PdfTableWriterTests(unittest.TestCase):
     def test_arabic_cell_round_trip_preserves_outside_text_and_grid(self):
         source = self.make_pdf()
         before = fitz.open(stream=source, filetype="pdf")
-        before_drawings = len(before[0].get_drawings())
+        before_drawing_rects = [
+            tuple(round(value, 2) for value in drawing["rect"])
+            for drawing in before[0].get_drawings()
+        ]
         before.close()
 
         result = replace_existing_table_cell_text(
@@ -71,7 +74,22 @@ class PdfTableWriterTests(unittest.TestCase):
         try:
             page = after[0]
             self.assertIn("Outside stays unchanged", page.get_text())
-            self.assertEqual(before_drawings, len(page.get_drawings()))
+            # HTML text insertion may itself be represented as an additional
+            # vector path by PyMuPDF. Verify that every original drawing
+            # (including all table rules) survives instead of requiring an
+            # unchanged total drawing count.
+            after_drawing_rects = [
+                tuple(round(value, 2) for value in drawing["rect"])
+                for drawing in page.get_drawings()
+            ]
+            for original_rect in before_drawing_rects:
+                self.assertTrue(
+                    any(
+                        all(abs(a - b) <= 0.02 for a, b in zip(original_rect, candidate))
+                        for candidate in after_drawing_rects
+                    ),
+                    f"Original vector drawing was not preserved: {original_rect}",
+                )
             target_spans = [
                 span
                 for block in page.get_text("dict")["blocks"]
