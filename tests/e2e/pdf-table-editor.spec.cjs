@@ -36,6 +36,8 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await page.goto(base, { waitUntil: "domcontentloaded" });
     await page.locator("#file").setInputFiles(path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"));
     await page.locator(".wrap").first().waitFor({ state: "visible", timeout: 90000 });
+    // The adaptive toolbar moves controls not assigned to a primary tab into "أدوات ذكية".
+    await page.getByRole("tab", { name: "أدوات ذكية" }).click();
     await page.locator("#pdfTableInspect").click();
     const dialog = page.getByRole("dialog", { name: "فحص وتحرير بيانات الجدول" });
     await dialog.waitFor({ state: "visible" });
