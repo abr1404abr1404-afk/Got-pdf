@@ -26,7 +26,10 @@ before(async () => {
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   baseUrl = "http://127.0.0.1:" + server.address().port;
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+  });
 });
 
 after(async () => { await browser?.close(); await new Promise(resolve => server?.close(resolve)); });
@@ -36,7 +39,7 @@ for (const fixturePath of fixtures) {
   const scenario = fixtureName === "real-editcore-arabic-source.pdf"
     ? " with explicit Amiri fallback"
     : "";
-  test("EditCore edits and preserves Arabic text in " + fixtureName + scenario, { timeout: 240000 }, async () => {
+  test("EditCore safely blocks unsupported RTL or fully gates an exported Arabic PDF in " + fixtureName + scenario, { timeout: 240000 }, async () => {
     const sourceText = execFileSync("python", ["-c", 'import pymupdf,sys; d=pymupdf.open(sys.argv[1]); print(d[0].get_text("text"))', fixturePath], { encoding: "utf8" });
     const page = await browser.newPage({ acceptDownloads: true });
     const pageErrors = [];
@@ -121,14 +124,41 @@ for (const fixturePath of fixtures) {
       }
       await editor.press("Tab");
       await page.waitForFunction(() => !document.querySelector("#save")?.disabled, null, { timeout: 20000 });
-      const downloadPromise = page.waitForEvent("download");
+      const downloadPromise = page.waitForEvent("download", { timeout: 5000 })
+        .then(download => download, () => null);
+      const blockReasonPromise = page.waitForFunction(
+        () => /protect the original page rendering/i.test(document.querySelector("#toast")?.textContent || ""),
+        null,
+        { timeout: 5000 },
+      ).then(() => true, () => false);
       await page.locator("#save").click();
-      const download = await downloadPromise;
+      const [download, blockReasonShown] = await Promise.all([downloadPromise, blockReasonPromise]);
+      const afterSaveDiagnostics = await page.evaluate(() => window.__editCoreDiagnostics?.() || null);
+      console.log("EDITCORE_SAVE_PATH", JSON.stringify({
+        lastCommitSurgical: afterSaveDiagnostics?.lastCommitSurgical,
+        unsafeTextFallback: afterSaveDiagnostics?.unsafeTextFallback,
+        splicePlanCount: afterSaveDiagnostics?.splicePlanCount,
+      }));
+      if (!download) {
+        assert.equal(afterSaveDiagnostics?.lastCommitSurgical, false, "The blocked replacement must miss native surgical commit");
+        assert.equal(afterSaveDiagnostics?.unsafeTextFallback, true, "The Arabic replacement must set the fail-closed export guard");
+        assert.equal(afterSaveDiagnostics?.splicePlanCount, 0, "No native splice plan should be fabricated in JavaScript");
+        assert.equal(blockReasonShown, true, "The UI must explain that export is blocked to protect the original page rendering");
+        assert.deepEqual(pageErrors, [], "Browser runtime must not report uncaught errors");
+        console.log("EDITCORE_REAL_ARABIC_PDF=SAFE_BLOCK", JSON.stringify(afterSaveDiagnostics));
+        return;
+      }
+
+      assert.equal(afterSaveDiagnostics?.unsafeTextFallback, false, "Export requires a supported native splice path");
+      assert.ok(afterSaveDiagnostics?.splicePlanCount > 0, "Export requires an engine-generated splice plan");
       const savedPath = await download.path();
       assert.ok(savedPath, "EditCore must export the edited PDF");
       const saved = fs.readFileSync(savedPath);
       assert.equal(saved.subarray(0, 5).toString(), "%PDF-");
-      const afterSaveDiagnostics = await page.evaluate(() => window.__editCoreDiagnostics?.() || null);
+      const integrityProbe = JSON.parse(execFileSync("python", [
+        "tests/e2e/verify_pdf_roundtrip_integrity.py", fixturePath, savedPath, editedText,
+      ], { encoding: "utf8" }));
+      assert.equal(integrityProbe.result, "pass", "Saved PDF must pass structural, search, geometry, and visual gates");
       const extracted = execFileSync("python", ["-c", 'import pymupdf,sys; d=pymupdf.open(sys.argv[1]); print(chr(10).join(p.get_text() for p in d))', savedPath], { encoding: "utf8" });
       const normalizeArabic = value => value.normalize("NFKC").replace(/[\u0640\u200B\u2060\s]/gu, "").replace(/\p{M}/gu, "");
       const debug = {
@@ -197,7 +227,23 @@ for (const fixturePath of fixtures) {
       const neighbor = sourceTokens.find(token => !normalizeArabic(originalText).includes(normalizeArabic(token)));
       if (neighbor) assert.ok(normalizeArabic(extracted).includes(normalizeArabic(neighbor)), "Unedited neighboring Arabic text must survive: " + neighbor);
       assert.deepEqual(pageErrors, [], "Browser runtime must not report uncaught errors");
-      console.log("EDITCORE_REAL_ARABIC_PDF=PASS", JSON.stringify({ fixture: fixtureName, targetIndex, savedBytes: saved.length, extractedChars: extracted.length, neighborVerified: Boolean(neighbor) }));
+      await page.locator("#pdf-source").setInputFiles({
+        name: "real-arabic-edited.pdf", mimeType: "application/pdf", buffer: saved,
+      });
+      await page.waitForFunction(() =>
+        document.querySelector("#docName")?.textContent === "real-arabic-edited.pdf" &&
+        typeof window.__editCoreDiagnostics === "function", null, { timeout: 60000 }
+      );
+      const reopenedDiagnostics = await page.evaluate(() => window.__editCoreDiagnostics());
+      assert.ok(normalizeArabic(reopenedDiagnostics.pageText).includes(normalizeArabic(editedText)),
+        "The edited phrase must remain in PDFium copy-text after reopening");
+      console.log("EDITCORE_REAL_ARABIC_PDF=PASS", JSON.stringify({
+        fixture: fixtureName, targetIndex, savedBytes: saved.length,
+        extractedChars: extracted.length, neighborVerified: Boolean(neighbor),
+        textSearchEngine: integrityProbe.text_search_engine,
+        outsideChangedPixelRatio: integrityProbe.outside_changed_pixel_ratio,
+        reopened: true,
+      }));
     } finally { await page.close(); }
   });
 }

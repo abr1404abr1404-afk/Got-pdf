@@ -52,7 +52,10 @@ before(async () => {
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   baseUrl = "http://127.0.0.1:" + server.address().port;
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+  });
 });
 
 after(async () => {
@@ -61,7 +64,7 @@ after(async () => {
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
-test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editing round-trip", { timeout: 240000 }, async () => {
+test("Arabic RTL edits either export through verified splice or fail closed", { timeout: 240000 }, async () => {
   const page = await browser.newPage({ acceptDownloads: true });
   const pageErrors = [];
   page.on("pageerror", error => pageErrors.push(error.message));
@@ -315,9 +318,29 @@ test("Arabic RTL, diacritics, mixed scripts, and digits survive native PDF editi
     await editor.press("Tab");
     await page.waitForFunction(() => !document.querySelector("#save").disabled, null, { timeout: 15000 });
 
-    const downloadPromise = page.waitForEvent("download");
+    const downloadPromise = page.waitForEvent("download", { timeout: 1500 })
+      .then(download => download, () => null);
     await page.locator("#save").click();
     const download = await downloadPromise;
+    if (!download) {
+      const saveDiagnostics = await page.evaluate(() => window.__editCoreDiagnostics?.() || {});
+      assert.equal(saveDiagnostics.unsafeTextFallback, true,
+        "A missing download must be caused by the Arabic fallback safety guard.");
+      assert.equal(saveDiagnostics.lastCommitSurgical, false,
+        "The blocked edit must have missed native surgical commit.");
+      assert.equal(saveDiagnostics.splicePlanCount, 0,
+        "The guard must not fabricate a splice plan in JavaScript.");
+      await page.waitForFunction(() => {
+        const toast = document.querySelector("#toast");
+        return toast && !toast.hidden && toast.textContent.includes("protect the original page rendering");
+      }, null, { timeout: 1000 });
+      assert.deepEqual(pageErrors, [], "Browser runtime must not report uncaught errors.");
+      console.log("EDITCORE_ARABIC_ROUNDTRIP=SAFE_BLOCK", JSON.stringify({
+        surgical: saveDiagnostics.lastCommitSurgical,
+        splicePlans: saveDiagnostics.splicePlanCount,
+      }));
+      return;
+    }
     const savedPath = await download.path();
     assert.ok(savedPath, "EditCore must produce a downloadable PDF");
     const savedBytes = fs.readFileSync(savedPath);

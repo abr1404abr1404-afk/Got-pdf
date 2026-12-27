@@ -9432,9 +9432,14 @@ async function openFile(file, sourceUrl = null, knownBytes) {
       pageWidth: P().pageWidth,
       pageHeight: P().pageHeight,
       objectCount: P().objectCount(),
+      lastCommitSurgical: P()._lastCommitSurgical ?? null,
+      unsafeTextFallback: P()._hasUnsafeTextCommit === true,
+      spliceEnabled: P()._spliceOk !== false,
+      splicePlanCount: P()._splicePlans?.length || 0,
       paragraphCount: state.paragraphs.length,
       editableCount: state.paragraphs.filter((p) => p.editable && !p.invisible).length,
       invisibleCount: state.paragraphs.filter((p) => p.invisible).length,
+      pageText: P().pageTextJson()?.text || '',
       paragraphs: state.paragraphs.map((p) => ({
         text: (p.runs || []).map((r) => r.text).join(''),
         editable: !!p.editable,
@@ -9484,7 +9489,10 @@ async function saveFile() {
     incremental ? { incremental: true } : undefined
   );
   if (!bytes) {
-    toast('Save failed.');
+    toast(
+      P()._lastSaveBlockedReason ||
+        'Save failed.'
+    );
     return;
   }
   try {

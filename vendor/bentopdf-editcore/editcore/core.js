@@ -972,6 +972,12 @@ export class PdfEngine {
         f
       )
     );
+    this._lastCommitSurgical = !!(out && out.surgical === true);
+    if (
+      !this._lastCommitSurgical &&
+      runs.some((run) => /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/u.test(run.text || ''))
+    )
+      this._hasUnsafeTextCommit = true;
     this._free(a);
     this.M._free(f);
     return out;
@@ -1960,6 +1966,11 @@ export class PdfEngine {
   }
 
   async saveSpliced(opts) {
+    const unsafeFallback = () => {
+      this._lastSaveBlockedReason =
+        'Text editing could not produce a verified splice plan; export was blocked to protect the original page rendering.';
+      return null;
+    };
     if (
       this._spliceOk === false ||
       !this._splicePlans?.length ||
@@ -1968,22 +1979,24 @@ export class PdfEngine {
       this._normalizedBytes ||
       this._encrypted
     )
-      return this.save(opts);
+      return this._hasUnsafeTextCommit ? unsafeFallback() : this.save(opts);
     try {
       const { applyPlan } = await import('./streamsplice.js');
       const writeCount = this._splicePlans.filter(
         (e) => e.plan?.kind === 'write'
       ).length;
-      if (writeCount > 1) return this.save(opts);
+      if (writeCount > 1)
+        return this._hasUnsafeTextCommit ? unsafeFallback() : this.save(opts);
       let bytes = this._originalBytes;
       for (const { page, plan } of this._splicePlans) {
         const next = await applyPlan(bytes, page, plan);
-        if (!next) return this.save(opts);
+        if (!next)
+          return this._hasUnsafeTextCommit ? unsafeFallback() : this.save(opts);
         bytes = next;
       }
       return bytes;
     } catch {
-      return this.save(opts);
+      return this._hasUnsafeTextCommit ? unsafeFallback() : this.save(opts);
     }
   }
 
