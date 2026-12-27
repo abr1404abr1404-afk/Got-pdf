@@ -59,7 +59,8 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     const failureText = await dialog.innerText();
     if (!failureText.includes("لا تغيّر ملف PDF ولا تُحفظ داخله"))
       throw new Error("The workspace must disclose that edits are a local CSV draft, not a PDF write");
-    await dialog.getByRole("button", { name: "إغلاق" }).click();
+    // The dialog renders matching close controls in its header and footer; use the header control.
+    await dialog.getByRole("button", { name: "إغلاق" }).first().click();
     if (await dialog.count()) throw new Error("Table workspace did not close");
     if (errors.length) throw new Error("Browser errors: " + errors.join(" | "));
     process.stdout.write("Table inspection/editor UI flow passed.\n");
