@@ -34,11 +34,11 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     });
     let writeRequests = 0;
     await page.route("**/api/pdf/tables/write-cell", async route => {
-      const body = route.request().postDataBuffer() || Buffer.alloc(0);
+      const body = (route.request().postDataBuffer() || Buffer.alloc(0)).toString("utf8");
       for (const field of ["page_number", "table_index", "row_index", "column_index", "replacement_text", "font_id", "confirm_layout"])
         if (!body.includes(field)) throw new Error("Cell-write request is missing " + field);
-      if (!body.includes(Buffer.from("الاسم المعدّل", "utf8")) || !body.includes(Buffer.from("confirm_layout")))
-        throw new Error("Cell-write request did not include the edited value and confirmation");
+      if (!body.includes("الاسم المعدّل"))
+        throw new Error("Cell-write request did not include the edited value");
       writeRequests++;
       await route.fulfill({
         status: 200,
@@ -60,6 +60,10 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await firstCell.fill("الاسم المعدّل");
     const pdfDownloadPromise = page.waitForEvent("download");
     await page.getByRole("button", { name: "كتابة الخلية المحددة في PDF" }).click();
+    if (writeRequests !== 1) {
+      const statusText = await dialog.locator('[role="status"]').innerText().catch(() => "no status");
+      throw new Error("Expected one cell-write request; got " + writeRequests + ". UI status: " + statusText);
+    }
     const pdfDownload = await pdfDownloadPromise;
     if (pdfDownload.suggestedFilename() !== "edited-table-copy.pdf")
       throw new Error("Unexpected PDF filename: " + pdfDownload.suggestedFilename());
