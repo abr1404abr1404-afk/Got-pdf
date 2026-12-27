@@ -6210,14 +6210,25 @@ render();
       ui.status.textContent="جارٍ فحص الصفحة "+pg.i+"…";
       const form=new FormData();
       form.append("file",new Blob([doc.bytes],{type:"application/pdf"}),doc.name||"document.pdf");
-      form.append("page_number",String(pg.i));form.append("strategy","lines");
+      form.append("page_number",String(pg.i));
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),90000);
-      let response,payload;
-      try{response=await fetch(base+"/api/pdf/tables/inspect",{method:"POST",body:form,signal:controller.signal});payload=await response.json().catch(()=>({}));}
-      finally{clearTimeout(timer)}
-      if(!response.ok)throw new Error(payload.detail||"تعذّر فحص الجداول.");
-      detected=Array.isArray(payload.tables)?payload.tables:[];
-      if(!detected.length){ui.status.textContent="لم يُكتشف جدول ذو حدود في الصفحة "+pg.i+". الجداول غير المحاطة بخطوط تحتاج مسار كشف منفصل.";return}
+      let response,payload,usedStrategy="lines";
+      try{
+        form.set("strategy","lines");
+        response=await fetch(base+"/api/pdf/tables/inspect",{method:"POST",body:form,signal:controller.signal});
+        payload=await response.json().catch(()=>({}));
+        if(!response.ok)throw new Error(payload.detail||"تعذّر فحص الجداول.");
+        detected=Array.isArray(payload.tables)?payload.tables:[];
+        if(!detected.length){
+          ui.status.textContent="لم تظهر جداول ذات حدود واضحة؛ نجرب كشفًا تقريبيًا اعتمادًا على محاذاة النص…";
+          form.set("strategy","text");usedStrategy="text";
+          response=await fetch(base+"/api/pdf/tables/inspect",{method:"POST",body:form,signal:controller.signal});
+          payload=await response.json().catch(()=>({}));
+          if(!response.ok)throw new Error(payload.detail||"تعذّر فحص الجداول.");
+          detected=Array.isArray(payload.tables)?payload.tables:[];
+        }
+      }finally{clearTimeout(timer)}
+      if(!detected.length){ui.status.textContent="لم يُكتشف جدول في الصفحة "+pg.i+". جرّب ملفًا أو صفحة أخرى؛ الجداول المصوّرة تحتاج OCR محليًا ومسارًا منفصلًا.";return}
       activeTable=0;
       const select=document.createElement("select");select.setAttribute("aria-label","اختر الجدول");
       detected.forEach((t,i)=>select.add(new Option("جدول "+(i+1)+" — "+t.row_count+" صف × "+t.column_count+" عمود",String(i))));
@@ -6226,7 +6237,7 @@ render();
       const renderSelected=()=>{const t=detected[activeTable];activeRows=(t.rows||[]).map(row=>row.map(cell=>String(cell?.text??"")));showWorkspace(gridHost,workspaceStatus)};
       select.onchange=()=>{activeTable=Number(select.value)||0;renderSelected()};
       ui.host.replaceChildren(select,workspaceStatus,gridHost);renderSelected();
-      ui.status.textContent="اكتمل الفحص. كل نتيجة تحتاج مراجعة؛ الاستخراج لا يغيّر ملف PDF.";
+      ui.status.textContent=usedStrategy==="text"?"اكتمل الكشف التقريبي بمحاذاة النص. دقته أقل من كشف الحدود؛ راجع الخلايا يدويًا. لم يتغير PDF.":"اكتمل كشف الجدول ذي الحدود. راجع الخلايا يدويًا؛ لم يتغير PDF.";
     }catch(error){console.error(error);ui.status.textContent=error.name==="AbortError"?"انتهت مهلة فحص الجدول.":"فشل فحص الجداول: "+(error.message||"خطأ غير معروف");}
     finally{button.disabled=false}
   });
