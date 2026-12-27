@@ -1,5 +1,6 @@
 """API tests for explicit, allowlisted PDF table-cell writing."""
 import unittest
+import unicodedata
 from unittest.mock import patch
 
 import httpx
@@ -162,7 +163,8 @@ class PdfTableCellWriteApiTests(unittest.IsolatedAsyncioTestCase):
             page_text = output[0].get_text()
             self.assertIn("Outside", page_text)
             self.assertNotIn("Old", page_text)
-            self.assertTrue(any(0x0600 <= ord(char) <= 0x08FF for char in page_text))
+            normalized_text = unicodedata.normalize("NFKC", page_text)
+            self.assertTrue(any(0x0600 <= ord(char) <= 0x08FF for char in normalized_text))
         finally:
             output.close()
 
