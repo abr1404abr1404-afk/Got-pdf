@@ -59,7 +59,8 @@ def _spans(page: fitz.Page) -> list[dict[str, Any]]:
 
 
 def _intersects(a: fitz.Rect, b: fitz.Rect) -> bool:
-    return bool(a & b)
+    intersection = a & b
+    return not intersection.is_empty and not intersection.is_infinite
 
 
 def _script(text: str) -> str:
