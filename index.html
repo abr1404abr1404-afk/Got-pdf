@@ -6143,7 +6143,7 @@ render();
     a.href=url;a.download="alfalqi-table-draft.csv";document.body.append(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
-  function renderGrid(host){
+  function renderGrid(host,status){
     host.replaceChildren();
     if(!activeRows.length){const p=document.createElement("p");p.textContent="لم يُكتشف جدول في الصفحة المحددة.";host.append(p);return;}
     const table=document.createElement("table");
@@ -6232,7 +6232,7 @@ render();
     action("إغلاق",close);
     host.append(controls);
     const grid=document.createElement("div");grid.style.cssText="overflow:auto;max-height:52vh";
-    renderGrid(grid);host.append(grid);
+    renderGrid(grid,status);host.append(grid);
     status.textContent="تم تحميل الجدول في مسودة محلية. لم يتم تعديل PDF.";
   }
   function openShell(){
