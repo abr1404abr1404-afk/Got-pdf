@@ -23,13 +23,19 @@ class PdfTableWriterTests(unittest.TestCase):
         if not self.font_path:
             self.skipTest("No local Arabic-capable test font is installed.")
 
-    def make_pdf(self):
+    def make_pdf(self, painted_cell=False):
         document = fitz.open()
         page = document.new_page(width=400, height=240)
         for x in (40, 200, 360):
             page.draw_line((x, 40), (x, 180), color=(0, 0, 0), width=1)
         for y in (40, 110, 180):
             page.draw_line((40, y), (360, y), color=(0, 0, 0), width=1)
+        if painted_cell:
+            page.draw_rect(
+                fitz.Rect(205, 45, 355, 105),
+                color=None,
+                fill=(0.96, 0.94, 0.82),
+            )
 
         font_name = "TestArabicFont"
         archive = fitz.Archive(os.path.dirname(self.font_path))
@@ -74,6 +80,45 @@ class PdfTableWriterTests(unittest.TestCase):
         try:
             page = after[0]
             self.assertIn("Outside stays unchanged", page.get_text())
+            # Compare rendered pixels outside the selected cell, not only
+            # extracted text and vector geometry. The replacement must not
+            # cause any visible change elsewhere on the page.
+            before_doc = fitz.open(stream=source, filetype="pdf")
+            try:
+                before_pix = before_doc[0].get_pixmap(
+                    matrix=fitz.Matrix(1, 1), alpha=False
+                )
+                after_pix = page.get_pixmap(matrix=fitz.Matrix(1, 1), alpha=False)
+                self.assertEqual(
+                    (before_pix.width, before_pix.height, before_pix.n),
+                    (after_pix.width, after_pix.height, after_pix.n),
+                )
+                channels = before_pix.n
+                x0, y0, x1, y1 = 202, 42, 358, 108
+                row_bytes = before_pix.width * channels
+                for y in range(before_pix.height):
+                    start = y * row_bytes
+                    if y < y0 or y >= y1:
+                        self.assertEqual(
+                            before_pix.samples[start:start + row_bytes],
+                            after_pix.samples[start:start + row_bytes],
+                            f"Visible pixels changed outside cell on row {y}",
+                        )
+                    else:
+                        left_end = start + x0 * channels
+                        right_start = start + x1 * channels
+                        self.assertEqual(
+                            before_pix.samples[start:left_end],
+                            after_pix.samples[start:left_end],
+                            f"Visible pixels changed left of cell on row {y}",
+                        )
+                        self.assertEqual(
+                            before_pix.samples[right_start:start + row_bytes],
+                            after_pix.samples[right_start:start + row_bytes],
+                            f"Visible pixels changed right of cell on row {y}",
+                        )
+            finally:
+                before_doc.close()
             # HTML text insertion may itself be represented as an additional
             # vector path by PyMuPDF. Verify that every original drawing
             # (including all table rules) survives instead of requiring an
@@ -101,6 +146,17 @@ class PdfTableWriterTests(unittest.TestCase):
             self.assertTrue(any(span["text"].strip() for span in target_spans))
         finally:
             after.close()
+
+    def test_rejects_cell_with_painted_background(self):
+        with self.assertRaisesRegex(TableCellWriteError, "Vector artwork"):
+            replace_existing_table_cell_text(
+                self.make_pdf(painted_cell=True),
+                page_number=0,
+                cell_bbox=(200, 40, 360, 110),
+                replacement_text="قيمة جديدة",
+                font_path=self.font_path,
+                confirm_layout=True,
+            )
 
     def test_confirmation_is_required(self):
         with self.assertRaises(TableCellWriteError):
