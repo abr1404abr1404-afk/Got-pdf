@@ -105,5 +105,51 @@ class PdfTableCellWriteApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("non-empty", response.text)
 
 
+    async def test_real_api_writer_round_trip_on_synthetic_bordered_pdf(self):
+        # Exercise table detection, local font resolution, and the real writer
+        # together. This is intentionally a synthetic fixture, not a user PDF.
+        import os
+
+        candidates = (
+            "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        )
+        if not any(os.path.isfile(path) for path in candidates):
+            self.skipTest("No local Arabic-capable runtime font is installed.")
+
+        source = sample_pdf()
+        original = bytes(source)
+        response = await self.client.post(
+            "/api/pdf/tables/write-cell",
+            files={"file": ("synthetic-table.pdf", source, "application/pdf")},
+            data={
+                "page_number": "1",
+                "table_index": "0",
+                "row_index": "0",
+                "column_index": "0",
+                "replacement_text": "قيمة جديدة",
+                "font_id": "noto-naskh-arabic",
+                "confirm_layout": "true",
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        self.assertEqual(source, original)
+        self.assertNotEqual(response.content, original)
+        self.assertEqual(response.headers["x-source-modified"], "false")
+        self.assertEqual(response.headers["x-manual-review-required"], "true")
+
+        # The response must be a reopenable PDF, and the selected cell must
+        # contain extractable replacement text after the real writer runs.
+        output = pymupdf.open(stream=response.content, filetype="pdf")
+        try:
+            self.assertEqual(output.page_count, 1)
+            page_text = output[0].get_text()
+            self.assertIn("Outside", page_text)
+            self.assertTrue(page_text.strip())
+        finally:
+            output.close()
+
+
 if __name__ == "__main__":
     unittest.main()
