@@ -222,6 +222,8 @@ app.add_middleware(
         "X-Workflow-Revision",
         "X-Workflow-Source-SHA256",
         "X-Workflow-Current-SHA256",
+        "X-Source-Modified",
+        "X-Manual-Review-Required",
     ],
 )
 app.add_middleware(RequestBodyLimitMiddleware, max_body_bytes=MAX_REQUEST_BODY_MB * 1024 * 1024)
