@@ -6133,7 +6133,7 @@ render();
 (()=>{
   const button=$("pdfTableInspect");
   if(!button)return;
-  let modal=null, detected=[], activeTable=0, activeRows=[];
+  let modal=null, detected=[], activeTable=0, activeRows=[], activeCell=null, activeDocument=null, activePageNumber=1, activeStrategy="lines";
   const close=()=>{if(modal){modal.remove();modal=null}};
   const csvText=rows=>"\uFEFF"+rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
   const downloadCsv=()=>{
@@ -6157,7 +6157,8 @@ render();
         input.value=String(value??"");input.rows=2;input.dir="auto";
         input.setAttribute("aria-label","الصف "+(ri+1)+" العمود "+(ci+1));
         input.style.cssText="width:100%;min-width:0;resize:vertical;background:var(--panel);color:var(--ink);border:0;font:inherit";
-        input.addEventListener("input",()=>{activeRows[ri][ci]=input.value});
+        input.addEventListener("focus",()=>{activeCell={row:ri,column:ci};status.textContent="الخلية المحددة: الصف "+(ri+1)+"، العمود "+(ci+1)+". يمكنك تعديلها ثم إنشاء نسخة PDF جديدة بعد التأكيد."});
+        input.addEventListener("input",()=>{activeRows[ri][ci]=input.value;activeCell={row:ri,column:ci}});
         td.append(input);tr.append(td);
       });
       table.append(tr);
@@ -6167,7 +6168,7 @@ render();
   function showWorkspace(host,status){
     host.replaceChildren();
     const note=document.createElement("p");
-    note.textContent="يمكنك تعديل النصوص وإضافة/حذف صف أو عمود وتنزيل البيانات CSV. هذه مسودة محلية مؤقتة؛ لا تغيّر ملف PDF ولا تُحفظ داخله في هذه المرحلة.";
+    note.textContent="يمكنك تحرير مسودة الجدول وتنزيل CSV. لكتابة خلية واحدة موجودة داخل PDF، حددها ثم استخدم زر الكتابة؛ سيُطلب تأكيد منفصل، ويُنزّل ملف جديد دون تعديل الأصل. الكتابة تجريبية للجداول ذات الحدود والخلايا غير الفارغة فقط، والنتيجة تحتاج مراجعة يدوية. تغييرات الصفوف والأعمدة تبقى مسودة CSV فقط.";
     note.style.cssText="color:var(--mut);font-size:.9rem";
     host.append(note);
     const controls=document.createElement("div");
@@ -6178,6 +6179,56 @@ render();
     action("إضافة عمود",()=>{activeRows.forEach(row=>row.push(""));showWorkspace(host,status)});
     action("حذف آخر عمود",()=>{if(!activeRows.length||activeRows[0].length<=1)return toast("يجب إبقاء عمود واحد على الأقل.");activeRows.forEach(row=>row.pop());showWorkspace(host,status)});
     action("تنزيل CSV",downloadCsv);
+    action("كتابة الخلية المحددة في PDF",async()=>{
+      if(activeStrategy!=="lines")return toast("الكتابة متاحة حاليًا للجداول ذات الحدود المكتشفة فقط.");
+      if(!activeDocument)return toast("لا توجد نسخة PDF أصلية متاحة.");
+      if(!activeCell)return toast("حدد خلية موجودة بالضغط داخلها أولًا.");
+      const sourceTable=detected[activeTable];
+      const originalRows=sourceTable?.rows||[];
+      if(activeRows.length!==Number(sourceTable?.row_count)||activeRows.some(row=>row.length!==Number(sourceTable?.column_count))){
+        return toast("لا يمكن كتابة خلية بعد إضافة أو حذف صفوف/أعمدة. نزّل CSV للمسودة أو أعد فحص الجدول.");
+      }
+      const {row,column}=activeCell;
+      const sourceCell=originalRows[row]?.[column];
+      const replacement=String(activeRows[row]?.[column]??"");
+      if(!sourceCell?.bbox||!String(sourceCell.text??"").trim())return toast("يمكن استبدال نص خلية موجودة فقط؛ الخلايا الفارغة غير مدعومة.");
+      if(!replacement.trim())return toast("لا يمكن ترك نص الخلية فارغًا في هذا المسار التجريبي.");
+      if(!confirm("سيُرسل ملف PDF الحالي إلى خادم المعالجة لكتابة خلية واحدة فقط، وسيُنزّل ملف PDF جديد. قد يتغير الخط أو مظهر الخلية، والنتيجة تتطلب مراجعة يدوية. لن يُعدّل الملف الأصلي. هل تريد المتابعة؟"))return;
+      const base=apiBase();
+      if(!base)return toast("خادم كتابة الجداول غير مضبوط.");
+      const writeButton=[...controls.querySelectorAll("button")].find(item=>item.textContent==="كتابة الخلية المحددة في PDF");
+      if(writeButton)writeButton.disabled=true;
+      try{
+        status.textContent="جارٍ إنشاء نسخة PDF جديدة والتحقق منها…";
+        const form=new FormData();
+        form.append("file",new Blob([activeDocument.bytes],{type:"application/pdf"}),activeDocument.name||"document.pdf");
+        form.append("page_number",String(activePageNumber));
+        form.append("table_index",String(sourceTable.table_index));
+        form.append("row_index",String(row));
+        form.append("column_index",String(column));
+        form.append("replacement_text",replacement);
+        const isArabic=/[\\u0600-\\u06ff\\u0750-\\u077f\\u08a0-\\u08ff]/.test(replacement);
+        form.append("font_id",isArabic?"noto-naskh-arabic":"dejavu-sans");
+        form.append("confirm_layout","true");
+        const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),90000);
+        let response;
+        try{response=await fetch(base+"/api/pdf/tables/write-cell",{method:"POST",body:form,signal:controller.signal})}
+        finally{clearTimeout(timer)}
+        if(!response.ok){
+          const payload=await response.json().catch(()=>({}));
+          throw new Error(payload.detail||"تعذرت كتابة الخلية بأمان.");
+        }
+        if(response.headers.get("X-Source-Modified")!=="false"||response.headers.get("X-Manual-Review-Required")!=="true"){
+          throw new Error("استجابة الخادم لم تتضمن علامات التحقق المطلوبة؛ لم يتم تنزيل الملف.");
+        }
+        const blob=await response.blob(),url=URL.createObjectURL(blob),anchor=document.createElement("a");
+        anchor.href=url;anchor.download="edited-table-copy.pdf";document.body.append(anchor);anchor.click();anchor.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+        status.textContent="تم إنشاء نسخة PDF جديدة. الملف الأصلي لم يتغير؛ افتح النسخة الناتجة وراجع موضع الخلية والخط والتنسيق يدويًا.";
+      }catch(error){
+        status.textContent=error.name==="AbortError"?"انتهت مهلة كتابة الخلية.":"تعذرت كتابة الخلية: "+(error.message||"خطأ غير معروف");
+      }finally{if(writeButton)writeButton.disabled=false}
+    });
     action("إغلاق",close);
     host.append(controls);
     const grid=document.createElement("div");grid.style.cssText="overflow:auto;max-height:52vh";
@@ -6229,12 +6280,13 @@ render();
         }
       }finally{clearTimeout(timer)}
       if(!detected.length){ui.status.textContent="لم يُكتشف جدول في الصفحة "+pg.i+". جرّب ملفًا أو صفحة أخرى؛ الجداول المصوّرة تحتاج OCR محليًا ومسارًا منفصلًا.";return}
+      activeDocument=doc;activePageNumber=pg.i;activeStrategy=usedStrategy;
       activeTable=0;
       const select=document.createElement("select");select.setAttribute("aria-label","اختر الجدول");
       detected.forEach((t,i)=>select.add(new Option("جدول "+(i+1)+" — "+t.row_count+" صف × "+t.column_count+" عمود",String(i))));
       const gridHost=document.createElement("div");
       const workspaceStatus=document.createElement("p");workspaceStatus.style.color="var(--mut)";
-      const renderSelected=()=>{const t=detected[activeTable];activeRows=(t.rows||[]).map(row=>row.map(cell=>String(cell?.text??"")));showWorkspace(gridHost,workspaceStatus)};
+      const renderSelected=()=>{const t=detected[activeTable];activeRows=(t.rows||[]).map(row=>row.map(cell=>String(cell?.text??"")));activeCell=null;showWorkspace(gridHost,workspaceStatus)};
       select.onchange=()=>{activeTable=Number(select.value)||0;renderSelected()};
       ui.host.replaceChildren(select,workspaceStatus,gridHost);renderSelected();
       ui.status.textContent=usedStrategy==="text"?"اكتمل الكشف التقريبي بمحاذاة النص. دقته أقل من كشف الحدود؛ راجع الخلايا يدويًا. لم يتغير PDF.":"اكتمل كشف الجدول ذي الحدود. راجع الخلايا يدويًا؛ لم يتغير PDF.";
