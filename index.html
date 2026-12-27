@@ -6129,7 +6129,7 @@ render();
 <script src="./experience-toolbar.js" defer></script>
 <script src="./render-tools.js" defer></script>
 <script>
-/* Conservative table inspection/editor: table cell edits stay local and are not written to PDF yet. */
+/* Conservative table inspection/editor with explicitly confirmed single-cell PDF writeback. */
 (()=>{
   const button=$("pdfTableInspect");
   if(!button)return;
