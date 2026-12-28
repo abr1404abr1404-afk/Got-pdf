@@ -2667,7 +2667,7 @@ $("ocrReplaceApply").onclick=async()=>{
     const form=new FormData();
     form.append("file",new Blob([docs[ocrReviewPage.d].bytes],{type:"application/pdf"}),"source.pdf");
     form.append("page_number",String(ocrReviewPage.i));
-    form.append("bbox",JSON.stringify(coords.map(value=>Math.round(value*2))));
+    form.append("bbox",JSON.stringify([Math.floor(coords[0]*2),Math.floor(coords[1]*2),Math.ceil(coords[2]*2),Math.ceil(coords[3]*2)]));
     form.append("replacement_text",replacement);form.append("font_id","noto-naskh-arabic");
     form.append("alignment","right");form.append("confirm_layout","true");form.append("allow_risky_preview","false");
     const response=await fetch(base+"/api/pdf/scanned-text/replace",{method:"POST",body:form});
