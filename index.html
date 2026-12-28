@@ -2696,19 +2696,20 @@ async function previewAndDownloadRasterTextReplacement(line,replacement){
   }catch(error){toast("تعذّر تعديل الصورة: "+(error?.message||error));}
   finally{button.disabled=false;}
 }
-function ocrReplacementRegion(line,page){
+async function ocrReplacementRegion(line,page){
   const coords=[Number(line.x0),Number(line.y0),Number(line.x1),Number(line.y1)];
   if(!coords.every(Number.isFinite)||coords[2]<=coords[0]||coords[3]<=coords[1])throw new Error("توجد منطقة OCR بلا إحداثيات صالحة.");
   if(page.src?.fromPdf)return {bbox:[Math.floor(coords[0]*2),Math.floor(coords[1]*2),Math.ceil(coords[2]*2),Math.ceil(coords[3]*2)],replacement_text:String(line.t||"").trim(),alignment:"right",color:"#202020"};
   const source=page.src;if(!source?.blob)throw new Error("الصورة الأصلية غير متاحة.");
-  const scaleX=Number(source.scaleX)||1,scaleY=Number(source.scaleY)||1;
-  const sx=Number(source.dw)>0?1/Number(source.dw):1,sy=Number(source.dh)>0?1/Number(source.dh):1;
-  const width=Number(source.width)||Number(source.naturalWidth)||0,height=Number(source.height)||Number(source.naturalHeight)||0;
-  const factorX=width>0?width/Math.max(1,Number(source.dw)||width):scaleX;
-  const factorY=height>0?height/Math.max(1,Number(source.dh)||height):scaleY;
-  const ox=Number(source.ox)||0,oy=Number(source.oy)||0;
-  const pad=Math.max(2,Math.round(Math.min((coords[2]-coords[0])*factorX,(coords[3]-coords[1])*factorY)*.06));
-  return {bbox:[Math.max(0,Math.floor((coords[0]-ox)*factorX)-pad),Math.max(0,Math.floor((coords[1]-oy)*factorY)-pad),Math.ceil((coords[2]-ox)*factorX)+pad,Math.ceil((coords[3]-oy)*factorY)+pad],replacement_text:String(line.t||"").trim(),alignment:"right",color:"#202020"};
+  const bitmap=await createImageBitmap(source.blob);
+  try{
+    const scaleX=bitmap.width/Math.max(1,Number(source.dw)||bitmap.width),scaleY=bitmap.height/Math.max(1,Number(source.dh)||bitmap.height);
+    const ox=Number(source.ox)||0,oy=Number(source.oy)||0;
+    const pad=Math.max(2,Math.round(Math.min((coords[2]-coords[0])*scaleX,(coords[3]-coords[1])*scaleY)*.06));
+    const bbox=[Math.max(0,Math.floor((coords[0]-ox)*scaleX)-pad),Math.max(0,Math.floor((coords[1]-oy)*scaleY)-pad),Math.min(bitmap.width,Math.ceil((coords[2]-ox)*scaleX)+pad),Math.min(bitmap.height,Math.ceil((coords[3]-oy)*scaleY)+pad)];
+    if(bbox[2]-bbox[0]<4||bbox[3]-bbox[1]<4)throw new Error("منطقة OCR صغيرة جدًا أو خارج الصورة.");
+    return {bbox,replacement_text:String(line.t||"").trim(),alignment:"right",color:/^#[0-9a-f]{6}$/i.test(line.style?.ink_color||"")?line.style.ink_color:"#202020"};
+  }finally{bitmap.close?.();}
 }
 $("ocrReplaceAllApply").onclick=async()=>{
   if(!ocrReviewPage||!ocrReviewSaveCurrent())return;
@@ -2716,7 +2717,7 @@ $("ocrReplaceAllApply").onclick=async()=>{
   if(!base)return toast("خادم الفلقي غير مضبوط في config.js.");
   const lines=page.ocr.filter(line=>String(line.t||"").trim());
   if(!lines.length||lines.length>100)return toast("عدد الأسطر غير صالح؛ الحد الأقصى 100 سطر.");
-  let regions;try{regions=lines.map(line=>ocrReplacementRegion(line,page));}catch(error){return toast(error.message);}
+  let regions;try{regions=await Promise.all(lines.map(line=>ocrReplacementRegion(line,page)));}catch(error){return toast(error.message);}
   if(regions.some(region=>!region.replacement_text))return toast("يوجد سطر فارغ؛ راجع النصوص قبل الحفظ.");
   const isImage=!!(source?.blob&&!source?.fromPdf),isPdf=!!(source?.fromPdf&&docs[page.d]?.bytes);
   if(!isImage&&!isPdf)return toast("مصدر الصورة أو PDF غير متاح.");
