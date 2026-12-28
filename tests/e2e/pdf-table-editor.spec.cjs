@@ -68,21 +68,17 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     const selectedStatus = dialog.locator("p").filter({ hasText: "الخلية المحددة" });
     if (await selectedStatus.count() !== 1)
       throw new Error("Focusing the table cell did not update the selected-cell status. Dialog text: " + await dialog.innerText());
-    const pdfDownloadPromise = page.waitForEvent("download").then(download => ({ download })).catch(error => ({ error }));
+    const pdfDownloadPromise = page.waitForEvent("download");
+    const writeResponsePromise = page.waitForResponse(response =>
+      response.url().includes("/api/pdf/tables/write-cell")
+    );
     await page.getByRole("button", { name: "كتابة الخلية المحددة في PDF" }).click();
-    if (writeRequests !== 1) {
-      const statusText = await dialog.locator('[role="status"]').innerText().catch(() => "no status");
-      const workspaceText = await dialog.locator("p").filter({ hasText: "الخلية المحددة" }).first().innerText().catch(() => "no selected-cell status");
-      const toastText = await page.locator("#toast").innerText().catch(() => "no toast");
-      const dialogText = await dialog.innerText().catch(() => "no dialog text");
-      throw new Error("Expected one cell-write request; got " + writeRequests + ". Outer status: " + statusText + ". Workspace status: " + workspaceText + ". Toast: " + toastText + ". Dialog: " + dialogText);
-    }
-    const downloadResult = await pdfDownloadPromise;
-    if (downloadResult.error) {
-      const statusText = await dialog.locator('[role="status"]').innerText().catch(() => "no status");
-      throw new Error("Cell-write request reached the mock, but no PDF download event occurred. UI status: " + statusText + ". Browser event: " + downloadResult.error.message);
-    }
-    const pdfDownload = downloadResult.download;
+    const writeResponse = await writeResponsePromise;
+    if (!writeResponse.ok())
+      throw new Error("Cell-write mock returned HTTP " + writeResponse.status());
+    const pdfDownload = await pdfDownloadPromise;
+    if (writeRequests !== 1)
+      throw new Error("Expected exactly one cell-write request after its response; got " + writeRequests);
     if (pdfDownload.suggestedFilename() !== "edited-table-copy.pdf")
       throw new Error("Unexpected PDF filename: " + pdfDownload.suggestedFilename());
     if (writeRequests !== 1) throw new Error("The confirmed cell-write API was not called exactly once");
