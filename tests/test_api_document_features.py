@@ -224,6 +224,37 @@ class ApiDocumentFeatureTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.headers.get("x-replacement-count"), "1")
         self.assertTrue(response.content.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
 
+    async def test_scanned_pdf_multi_region_route_returns_new_pdf_attachment(self):
+        from PIL import features
+        if not features.check_feature("raqm"):
+            self.skipTest("Pillow libraqm is not available")
+        scanned = pymupdf.open()
+        page = scanned.new_page(width=750, height=210)
+        page.insert_image(page.rect, stream=make_arabic_dark_poster())
+        source = scanned.tobytes()
+        scanned.close()
+        response = await self.client.post(
+            "/api/pdf/scanned-text/replace-regions",
+            files=self.upload(payload=source),
+            data={
+                "page_number": "1",
+                "replacements": json.dumps([{
+                    "bbox": [30, 40, 1470, 380],
+                    "replacement_text": "النص المعدّل",
+                    "alignment": "right",
+                    "color": [245, 185, 45],
+                }]),
+                "font_id": "noto-naskh-arabic",
+                "confirm_layout": "true",
+                "allow_risky_preview": "true",
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        self.assertEqual(response.headers.get("content-type"), "application/pdf")
+        self.assertEqual(response.headers.get("x-source-modified"), "false")
+        self.assertEqual(response.headers.get("x-replacement-count"), "1")
+        assert_pdf(self, response.content)
+
     async def test_raster_text_replacement_rejects_untrusted_font_and_bad_color(self):
         common = {
             "bbox": json.dumps([35, 65, 600, 210]),
