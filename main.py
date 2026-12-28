@@ -2614,9 +2614,16 @@ async def write_pdf_table_cell(
                 raise ValueError("page_number exceeds the PDF page count.")
             page = document[page_number - 1]
             tables = extract_page_tables(page, strategy="lines")
-            if table_index >= len(tables):
+            # Detection preserves the source find_tables() index even when an
+            # earlier malformed candidate is skipped. Resolve by that stable
+            # identifier rather than indexing the compacted result list.
+            table = next(
+                (candidate for candidate in tables
+                 if candidate.get("table_index") == table_index),
+                None,
+            )
+            if table is None:
                 raise ValueError("table_index is outside the detected bordered tables.")
-            table = tables[table_index]
             if row_index >= table["row_count"] or column_index >= table["column_count"]:
                 raise ValueError("The selected table cell does not exist.")
             cell = table["rows"][row_index][column_index]
