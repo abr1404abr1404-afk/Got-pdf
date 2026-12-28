@@ -71,6 +71,8 @@ from pdf_workflow_session import PDFWorkflowSessionStore, WorkflowRevisionConfli
 from pdf_integrity import validate_pdf_preservation
 from pdf_workflow_transaction import WorkflowValidationError, execute_pdf_workflow_operation
 from pdf_table_detection import extract_page_tables
+from pdf_table_writer import TableCellWriteError, replace_existing_table_cell_text
+from pdf_table_fonts import resolve_table_font
 
 def _require_workflow_pdf_preservation(original: bytes, revised: bytes, *, allow: set[str] | None = None, allow_pages: dict | None = None, operation: str) -> dict:
     """Reject unexplained structural changes before a workflow revision is committed."""
@@ -220,6 +222,8 @@ app.add_middleware(
         "X-Workflow-Revision",
         "X-Workflow-Source-SHA256",
         "X-Workflow-Current-SHA256",
+        "X-Source-Modified",
+        "X-Manual-Review-Required",
     ],
 )
 app.add_middleware(RequestBodyLimitMiddleware, max_body_bytes=MAX_REQUEST_BODY_MB * 1024 * 1024)
@@ -2576,6 +2580,80 @@ async def inspect_pdf_tables(
         "editable": False,
         "review_required": True,
     }
+
+
+@app.post("/api/pdf/tables/write-cell")
+async def write_pdf_table_cell(
+    request: Request,
+    file: UploadFile = File(...),
+    page_number: int = Form(..., ge=1, le=MAX_PDF_PAGES),
+    table_index: int = Form(..., ge=0, le=99),
+    row_index: int = Form(..., ge=0, le=999),
+    column_index: int = Form(..., ge=0, le=999),
+    replacement_text: str = Form(..., min_length=1, max_length=10000),
+    font_id: str = Form("noto-naskh-arabic"),
+    confirm_layout: bool = Form(False),
+):
+    """Write one detected bordered-table cell into a new PDF copy after explicit confirmation."""
+    _guard_expensive_request(request, "pdf-table-write-cell", client_limit=2, global_limit=6)
+    if confirm_layout is not True:
+        raise HTTPException(400, "Explicit layout confirmation is required.")
+    limit_bytes = MAX_UPLOAD_MB * 1024 * 1024
+    raw = await file.read(limit_bytes + 1)
+    await file.close()
+    if len(raw) > limit_bytes:
+        raise HTTPException(413, f"PDF exceeds the {MAX_UPLOAD_MB} MB upload limit.")
+    if not raw.startswith(b"%PDF-"):
+        raise HTTPException(400, "The uploaded file does not have a PDF header.")
+
+    def write_cell():
+        with pymupdf.open(stream=raw, filetype="pdf") as document:
+            if document.needs_pass:
+                raise ValueError("Password-protected PDFs are not supported.")
+            if page_number > document.page_count:
+                raise ValueError("page_number exceeds the PDF page count.")
+            page = document[page_number - 1]
+            tables = extract_page_tables(page, strategy="lines")
+            # Detection preserves the source find_tables() index even when an
+            # earlier malformed candidate is skipped. Resolve by that stable
+            # identifier rather than indexing the compacted result list.
+            table = next(
+                (candidate for candidate in tables
+                 if candidate.get("table_index") == table_index),
+                None,
+            )
+            if table is None:
+                raise ValueError("table_index is outside the detected bordered tables.")
+            if row_index >= table["row_count"] or column_index >= table["column_count"]:
+                raise ValueError("The selected table cell does not exist.")
+            cell = table["rows"][row_index][column_index]
+            if not cell["bbox"] or not cell["text"].strip():
+                raise ValueError("Only existing, non-empty detected cells can be edited.")
+            font_path = resolve_table_font(font_id, replacement_text)
+            result = replace_existing_table_cell_text(
+                raw,
+                page_number=page_number - 1,
+                cell_bbox=cell["bbox"],
+                replacement_text=replacement_text,
+                font_path=font_path,
+                source_strategy="lines",
+                confirm_layout=True,
+            )
+            return result["pdf_bytes"]
+
+    try:
+        output = await run_in_threadpool(write_cell)
+    except (ValueError, TableCellWriteError, pymupdf.FileDataError, pymupdf.EmptyFileError) as exc:
+        raise HTTPException(422, "The PDF table cell could not be safely written: " + str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return Response(
+        content=output,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="edited-table-copy.pdf"',
+                 "X-Source-Modified": "false",
+                 "X-Manual-Review-Required": "true"},
+    )
 
 
 @app.post("/api/pdf/text-order/diagnose")

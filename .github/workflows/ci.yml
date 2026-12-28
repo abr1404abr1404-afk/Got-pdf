@@ -101,6 +101,26 @@ jobs:
           path: artifacts/
           if-no-files-found: ignore
 
+
+  table-writer-runtime-fonts:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: full
+            dockerfile: Dockerfile
+          - image: free
+            dockerfile: Dockerfile.free
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build runtime image
+        run: docker build --pull -f ${{ matrix.dockerfile }} -t got-pdf-table-fonts:${{ matrix.image }} .
+      - name: Verify Arabic table font inside runtime image
+        run: |
+          docker run --rm got-pdf-table-fonts:${{ matrix.image }} python -c 'import fitz; from pdf_table_fonts import resolve_table_font; p=resolve_table_font("noto-naskh-arabic", "قيمة جديدة"); f=fitz.Font(fontfile=p); assert all(f.has_glyph(ord(c)) for c in "قيمة جديدة" if not c.isspace()); print({"font_path":p,"arabic_glyph_coverage":True})'
+
+
   frontend-static:
     runs-on: ubuntu-latest
     steps:
