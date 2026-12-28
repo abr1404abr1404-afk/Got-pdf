@@ -2639,7 +2639,10 @@ function ocrReviewLoadCurrent(){
   const lineSelect=$("ocrReplaceLine");lineSelect.replaceChildren();
   ocrReviewPage.ocr.forEach((line,index)=>lineSelect.add(new Option("السطر "+(index+1),String(index))));
   $("ocrReplaceText").value=ocrReviewPage.ocr[0]?.t||"";
-  $("ocrReplaceApply").disabled=!ocrReviewPage.src||!ocrReviewPage.src.fromPdf;
+  const canEditPdf=!!(ocrReviewPage.src?.fromPdf&&docs[ocrReviewPage.d]?.bytes);
+  const canEditImage=!!(ocrReviewPage.src?.blob&&!ocrReviewPage.src?.fromPdf);
+  $("ocrReplaceApply").disabled=!(canEditPdf||canEditImage);
+  $("ocrReplaceApply").textContent=canEditImage?"معاينة تعديل الصورة":"حفظ نسخة PDF";
 }
 function openOcrReview(pg){
   ocrReviewPages=pages.filter(p=>Array.isArray(p.ocr)&&p.ocr.length);
@@ -2652,11 +2655,52 @@ function currentOcrReviewText(){return $("ocrReviewText").value.replace(/\r/g,""
 function ocrReviewMove(delta){if(!ocrReviewSaveCurrent())return;const next=ocrReviewIndex+delta;if(next<0||next>=ocrReviewPages.length)return;ocrReviewIndex=next;ocrReviewLoadCurrent();}
 function allOcrReviewText(){return ocrReviewPages.map(pg=>"[صفحة "+(pages.indexOf(pg)+1)+"]\n"+pg.ocr.map(line=>line.t||"").join("\n")).join("\n\n");}
 $("ocrReplaceLine").onchange=()=>{const line=ocrReviewPage?.ocr?.[Number($("ocrReplaceLine").value)];$("ocrReplaceText").value=line?.t||"";};
+async function previewAndDownloadRasterTextReplacement(line,replacement){
+  const page=ocrReviewPage,source=page?.src;
+  if(!source?.blob)return toast("ملف الصورة الأصلي غير متاح لهذه الصفحة.");
+  if(!confirm("سيتم إرسال نسخة من الصورة إلى خادم الفلقي لإنشاء معاينة تعديل. لن يُحفظ الأصل على الخادم أو يُستبدل. قد تتأثر الخلفية المزخرفة؛ ستتمكن من مقارنة النتيجة قبل تنزيل PNG جديد. هل توافق؟"))return;
+  const button=$("ocrReplaceApply");button.disabled=true;
+  let originalUrl="",modal=null;
+  try{
+    const base=apiBase();if(!base)throw new Error("خادم الفلقي غير مضبوط في config.js.");
+    const bitmap=await createImageBitmap(source.blob);
+    const scaleX=bitmap.width/Math.max(1,Number(source.dw)||bitmap.width),scaleY=bitmap.height/Math.max(1,Number(source.dh)||bitmap.height);
+    const ox=Number(source.ox)||0,oy=Number(source.oy)||0;
+    const coords=[Number(line.x0),Number(line.y0),Number(line.x1),Number(line.y1)];
+    if(!coords.every(Number.isFinite)||coords[2]<=coords[0]||coords[3]<=coords[1])throw new Error("إحداثيات سطر OCR غير صالحة.");
+    const pad=Math.max(2,Math.round(Math.min((coords[2]-coords[0])*scaleX,(coords[3]-coords[1])*scaleY)*.06));
+    const bbox=[Math.max(0,Math.floor((coords[0]-ox)*scaleX)-pad),Math.max(0,Math.floor((coords[1]-oy)*scaleY)-pad),Math.min(bitmap.width,Math.ceil((coords[2]-ox)*scaleX)+pad),Math.min(bitmap.height,Math.ceil((coords[3]-oy)*scaleY)+pad)];
+    bitmap.close?.();
+    if(bbox[2]-bbox[0]<4||bbox[3]-bbox[1]<4)throw new Error("منطقة النص صغيرة جدًا أو خارج الصورة.");
+    const color=/^#[0-9a-f]{6}$/i.test(line.style?.ink_color||"")?line.style.ink_color:"#202020";
+    const form=new FormData();form.append("file",source.blob,"source-image");form.append("bbox",JSON.stringify(bbox));
+    form.append("replacement_text",replacement);form.append("font_id","noto-naskh-arabic");form.append("alignment","right");form.append("color",color);form.append("allow_risky_preview","true");
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),120000);let response,payload;
+    try{response=await fetch(base+"/api/image/text-replace/preview",{method:"POST",body:form,signal:controller.signal});payload=await response.json()}finally{clearTimeout(timer)}
+    if(!response.ok)throw new Error(payload.detail?.message||payload.detail||"تعذّر إنشاء معاينة تعديل الصورة.");
+    modal=document.createElement("div");modal.style.cssText="position:fixed;inset:0;z-index:10070;background:#000c;display:flex;align-items:center;justify-content:center;padding:12px";
+    const card=document.createElement("section");card.dir="rtl";card.style.cssText="width:min(100%,900px);max-height:94vh;overflow:auto;background:var(--panel,#fff);color:var(--ink,#222);border:1px solid var(--line,#ddd);border-radius:16px;padding:14px";
+    const title=document.createElement("h3");title.textContent="مقارنة الصورة قبل التعديل وبعده";
+    const note=document.createElement("p");note.textContent="المعاينة لا تحفظ الأصل. افحص الحروف والخلفية والزخارف؛ إزالة النص من خلفية منقوشة قد تترك آثارًا. الخط البديل وحجم النص قد لا يطابقان التصميم الأصلي.";note.style.cssText="font-size:13px;line-height:1.7;color:var(--mut,#777)";
+    const grid=document.createElement("div");grid.style.cssText="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px";
+    originalUrl=URL.createObjectURL(source.blob);
+    [[originalUrl,"الأصل"],[payload.preview_image,"المعاينة"]].forEach(([src,label])=>{const wrap=document.createElement("div"),cap=document.createElement("strong"),img=document.createElement("img");cap.textContent=label;img.src=src;img.style.cssText="display:block;width:100%;max-height:65vh;object-fit:contain;background:#eee;margin-top:6px;border-radius:8px";wrap.append(cap,img);grid.append(wrap)});
+    const details=document.createElement("p");details.textContent="حجم الخط المستخدم: "+payload.details.font_size_used+"px. لم تتغير البكسلات خارج منطقة التحديد: "+(payload.details.outside_region_unchanged?"نعم":"لا")+". "+(payload.details.removal_preview?.limitations||"");details.style.cssText="font-size:12px;line-height:1.6;color:var(--mut,#777)";
+    const actions=document.createElement("div");actions.style.cssText="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap";
+    const close=document.createElement("button");close.type="button";close.textContent="إغلاق";
+    const download=document.createElement("button");download.type="button";download.className="p";download.textContent="تنزيل الصورة المعدّلة PNG";
+    close.onclick=()=>{modal.remove();if(originalUrl)URL.revokeObjectURL(originalUrl)};
+    download.onclick=()=>{const a=document.createElement("a");a.href=payload.preview_image;a.download="alfalqi-image-text-edited.png";document.body.append(a);a.click();a.remove();toast("تم تنزيل نسخة PNG جديدة. الصورة الأصلية لم تتغير.");};
+    actions.append(close,download);card.append(title,note,grid,details,actions);modal.append(card);document.body.append(modal);
+  }catch(error){toast("تعذّر تعديل الصورة: "+(error?.message||error));}
+  finally{button.disabled=false;}
+}
 $("ocrReplaceApply").onclick=async()=>{
   if(!ocrReviewPage||!ocrReviewSaveCurrent())return;
   const lineIndex=Number($("ocrReplaceLine").value),line=ocrReviewPage.ocr[lineIndex],replacement=$("ocrReplaceText").value.trim();
   if(!line||!replacement)return toast("اختر سطرًا واكتب النص البديل.");
-  if(!ocrReviewPage.src?.fromPdf||!docs[ocrReviewPage.d]?.bytes)return toast("هذا المسار يتطلب صفحة من ملف PDF أصلي، وليس صورة مستقلة.");
+  if(!ocrReviewPage.src?.fromPdf&&ocrReviewPage.src?.blob)return previewAndDownloadRasterTextReplacement(line,replacement);
+  if(!ocrReviewPage.src?.fromPdf||!docs[ocrReviewPage.d]?.bytes)return toast("مصدر الصورة أو PDF غير متاح لهذه الصفحة.");
   if((Number(ocrReviewPage.nat||0)+Number(ocrReviewPage.rot||0))%360!==0)return toast("أعد الصفحة إلى وضع 0° قبل استبدال النص.");
   const coords=[line.x0,line.y0,line.x1,line.y1].map(Number);
   if(!coords.every(Number.isFinite)||coords[2]<=coords[0]||coords[3]<=coords[1])return toast("إحداثيات OCR لهذا السطر غير صالحة.");
