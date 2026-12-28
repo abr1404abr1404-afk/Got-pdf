@@ -69,8 +69,10 @@ class PdfTableCellWriteApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("confirmation", response.text)
 
     async def test_returns_new_pdf_using_detected_cell_and_allowlisted_font(self):
+        # The finder index can be non-contiguous when earlier malformed
+        # candidates are skipped by extract_page_tables().
         candidate = {
-            "table_index": 0, "bbox": [20, 20, 280, 140],
+            "table_index": 2, "bbox": [20, 20, 280, 140],
             "row_count": 2, "column_count": 2, "strategy": "lines",
             "rows": [
                 [{"text": "Old", "bbox": [20, 20, 150, 80]}, {"text": "", "bbox": [150, 20, 280, 80]}],
@@ -89,7 +91,7 @@ class PdfTableCellWriteApiTests(unittest.IsolatedAsyncioTestCase):
                 "/api/pdf/tables/write-cell",
                 files={"file": ("table.pdf", sample_pdf(), "application/pdf")},
                 data={
-                    "page_number": "1", "table_index": "0", "row_index": "0",
+                    "page_number": "1", "table_index": "2", "row_index": "0",
                     "column_index": "0", "replacement_text": "New",
                     "font_id": "noto-naskh-arabic", "confirm_layout": "true",
                 },
