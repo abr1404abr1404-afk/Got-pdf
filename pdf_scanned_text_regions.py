@@ -58,6 +58,19 @@ def replace_scanned_page_regions(
             raise ValueError(f"لون المنطقة {index + 1} غير صالح.")
         normalized.append((bbox, text, alignment, tuple(color)))
 
+    raw_boxes = []
+    for bbox, _, _, _ in normalized:
+        try:
+            box = tuple(float(value) for value in bbox)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("إحداثيات إحدى المناطق ليست أرقامًا صالحة.") from exc
+        if not all(np.isfinite(value) for value in box) or box[2] <= box[0] or box[3] <= box[1]:
+            raise ValueError("إحداثيات إحدى المناطق غير صالحة.")
+        for other in raw_boxes:
+            if max(box[0], other[0]) < min(box[2], other[2]) and max(box[1], other[1]) < min(box[3], other[3]):
+                raise ValueError("مناطق الاستبدال متداخلة؛ حدّد كل سطر دون تداخل.")
+        raw_boxes.append(box)
+
     source = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     output = pymupdf.open()
     try:
