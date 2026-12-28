@@ -47,6 +47,7 @@ from office_conversion import InvalidPdfOutput, OutputTooLarge, read_limited_pdf
 from document_layout import analyze_layout, attach_table_regions
 from text_style import analyze_text_style
 from image_cleanup import preview_text_removal
+from pdf_scanned_text_writer import replace_scanned_page_text
 from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
 from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, should_try_paddle_fallback, should_route_nuqta
 from ocr_execution_policy import local_ocr_only_enabled
@@ -4382,6 +4383,54 @@ async def image_text_cleanup_preview(request: Request, file: UploadFile = File(.
     import base64
     return {"preview_image":"data:image/png;base64,"+base64.b64encode(encoded).decode("ascii"),"width":int(preview.shape[1]),"height":int(preview.shape[0]),"details":details,"applied":False,"message":"هذه معاينة فقط؛ لم يتم تعديل الملف الأصلي."}
 
+
+
+@app.post("/api/pdf/scanned-text/replace")
+async def replace_scanned_pdf_text(
+    request: Request,
+    file: UploadFile = File(...),
+    page_number: int = Form(..., ge=1, le=MAX_PDF_PAGES),
+    bbox: str = Form(...),
+    replacement_text: str = Form(..., min_length=1, max_length=1000),
+    font_id: str = Form("noto-naskh-arabic"),
+    alignment: str = Form("right"),
+    confirm_layout: bool = Form(False),
+    allow_risky_preview: bool = Form(False),
+):
+    """Replace one OCR-selected region on a scanned-only page in a new PDF copy."""
+    _guard_expensive_request(request, "pdf-scanned-text-replace", client_limit=2, global_limit=5)
+    if confirm_layout is not True:
+        raise HTTPException(400, "Explicit layout confirmation is required.")
+    limit_bytes = MAX_UPLOAD_MB * 1024 * 1024
+    raw = await file.read(limit_bytes + 1)
+    await file.close()
+    if len(raw) > limit_bytes:
+        raise HTTPException(413, f"PDF exceeds the {MAX_UPLOAD_MB} MB upload limit.")
+    if not raw.startswith(b"%PDF-"):
+        raise HTTPException(400, "The uploaded file does not have a PDF header.")
+    try:
+        coordinates = json.loads(bbox)
+        font_path = resolve_table_font(font_id, replacement_text)
+        result, details = await _run_cpu(partial(
+            replace_scanned_page_text,
+            raw,
+            page_number=page_number,
+            bbox=coordinates,
+            replacement_text=replacement_text,
+            font_path=font_path,
+            confirm_layout=True,
+            alignment=alignment,
+            allow_risky_preview=allow_risky_preview,
+        ))
+    except (ValueError, TypeError, cv2.error, pymupdf.FileDataError, pymupdf.EmptyFileError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    headers = {
+        "Content-Disposition": 'attachment; filename="edited-scanned-page.pdf"',
+        "X-Source-Modified": "false",
+        "X-Manual-Review-Required": "true",
+        "X-Page-Flattened": "true",
+    }
+    return Response(content=result, media_type="application/pdf", headers=headers)
 
 
 @app.post("/api/document/parse")
