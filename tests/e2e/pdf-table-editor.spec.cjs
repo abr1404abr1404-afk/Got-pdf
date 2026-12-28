@@ -32,6 +32,25 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
         })
       });
     });
+    let writeRequests = 0;
+    await page.route("**/api/pdf/tables/write-cell", async route => {
+      const body = (route.request().postDataBuffer() || Buffer.alloc(0)).toString("utf8");
+      for (const field of ["page_number", "table_index", "row_index", "column_index", "replacement_text", "font_id", "confirm_layout"])
+        if (!body.includes(field)) throw new Error("Cell-write request is missing " + field);
+      if (!body.includes("الاسم المعدّل"))
+        throw new Error("Cell-write request did not include the edited value");
+      writeRequests++;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/pdf",
+        headers: {
+          "X-Source-Modified": "false",
+          "X-Manual-Review-Required": "true",
+          "Access-Control-Expose-Headers": "X-Source-Modified, X-Manual-Review-Required"
+        },
+        body: Buffer.from("%PDF-1.7 synthetic-copy")
+      });
+    });
     page.on("dialog", dialog => dialog.accept());
     await page.goto(base, { waitUntil: "domcontentloaded" });
     await page.locator("#file").setInputFiles(path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law.pdf"));
@@ -42,7 +61,27 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     const dialog = page.getByRole("dialog", { name: "فحص وتحرير بيانات الجدول" });
     await dialog.waitFor({ state: "visible" });
     const firstCell = dialog.getByLabel("الصف 1 العمود 1");
+    // Explicitly focus the textarea before editing so the UI's selection state
+    // is exercised just as a user selecting a cell would be.
+    await firstCell.click();
     await firstCell.fill("الاسم المعدّل");
+    const selectedStatus = dialog.locator("p").filter({ hasText: "الخلية المحددة" });
+    if (await selectedStatus.count() !== 1)
+      throw new Error("Focusing the table cell did not update the selected-cell status. Dialog text: " + await dialog.innerText());
+    const pdfDownloadPromise = page.waitForEvent("download");
+    const writeResponsePromise = page.waitForResponse(response =>
+      response.url().includes("/api/pdf/tables/write-cell")
+    );
+    await page.getByRole("button", { name: "كتابة الخلية المحددة في PDF" }).click();
+    const writeResponse = await writeResponsePromise;
+    if (!writeResponse.ok())
+      throw new Error("Cell-write mock returned HTTP " + writeResponse.status());
+    const pdfDownload = await pdfDownloadPromise;
+    if (writeRequests !== 1)
+      throw new Error("Expected exactly one cell-write request after its response; got " + writeRequests);
+    if (pdfDownload.suggestedFilename() !== "edited-table-copy.pdf")
+      throw new Error("Unexpected PDF filename: " + pdfDownload.suggestedFilename());
+    if (writeRequests !== 1) throw new Error("The confirmed cell-write API was not called exactly once");
     await page.getByRole("button", { name: "إضافة صف" }).click();
     await page.getByRole("button", { name: "إضافة عمود" }).click();
     if (await dialog.getByLabel("الصف 3 العمود 3").count() !== 1)
@@ -57,8 +96,8 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     if (download.suggestedFilename() !== "alfalqi-table-draft.csv")
       throw new Error("Unexpected CSV filename: " + download.suggestedFilename());
     const failureText = await dialog.innerText();
-    if (!failureText.includes("لا تغيّر ملف PDF ولا تُحفظ داخله"))
-      throw new Error("The workspace must disclose that edits are a local CSV draft, not a PDF write");
+    if (!failureText.includes("مراجعة يدوية") || !failureText.includes("CSV"))
+      throw new Error("The workspace must disclose manual review and CSV-only structural edits");
     // The dialog renders matching close controls in its header and footer; use the header control.
     await dialog.getByRole("button", { name: "إغلاق" }).first().click();
     if (await dialog.count()) throw new Error("Table workspace did not close");
