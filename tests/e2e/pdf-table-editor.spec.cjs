@@ -43,7 +43,11 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
       await route.fulfill({
         status: 200,
         contentType: "application/pdf",
-        headers: { "X-Source-Modified": "false", "X-Manual-Review-Required": "true" },
+        headers: {
+          "X-Source-Modified": "false",
+          "X-Manual-Review-Required": "true",
+          "Access-Control-Expose-Headers": "X-Source-Modified, X-Manual-Review-Required"
+        },
         body: Buffer.from("%PDF-1.7 synthetic-copy")
       });
     });
