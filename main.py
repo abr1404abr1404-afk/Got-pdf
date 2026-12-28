@@ -4487,6 +4487,70 @@ async def image_text_replace_download(
     )
 
 
+@app.post("/api/image/text-replace/regions")
+async def image_text_replace_regions_download(
+    request: Request,
+    file: UploadFile = File(...),
+    replacements: str = Form(...),
+    font_id: str = Form("noto-naskh-arabic"),
+    allow_risky_preview: bool = Form(False),
+):
+    """Write multiple OCR regions into one new PNG without persisting the source."""
+    _guard_expensive_request(request, "image-text-replace-regions", client_limit=2, global_limit=5)
+    data = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
+    await file.close()
+    _check_size(data)
+    image = _decode_image(data)
+    try:
+        regions = json.loads(replacements)
+        if not isinstance(regions, list) or not 1 <= len(regions) <= 100:
+            raise ValueError("عدد مناطق الاستبدال يجب أن يكون بين 1 و100.")
+        font_text = " ".join(str(item.get("replacement_text", "")) for item in regions if isinstance(item, dict))
+        font_path = resolve_table_font(font_id, font_text)
+        current = image.copy()
+        boxes = []
+        for index, item in enumerate(regions):
+            if not isinstance(item, dict):
+                raise ValueError(f"منطقة الاستبدال {index + 1} غير صالحة.")
+            color_hex = item.get("color", "#202020")
+            if not isinstance(color_hex, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color_hex):
+                raise ValueError(f"لون المنطقة {index + 1} غير صالح.")
+            color = tuple(int(color_hex[pos:pos + 2], 16) for pos in (1, 3, 5))
+            stage = stage_text_replacement(
+                current, item.get("bbox"), item.get("replacement_text"), font_path,
+                color=color, alignment=item.get("alignment", "right"),
+                method="telea", allow_risky_preview=allow_risky_preview,
+            )
+            validate_staged_text_replacement(stage, current)
+            x0, y0, x1, y1 = stage["bbox"]
+            for ax0, ay0, ax1, ay1 in boxes:
+                if max(x0, ax0) < min(x1, ax1) and max(y0, ay0) < min(y1, ay1):
+                    raise ValueError("مناطق الاستبدال متداخلة؛ حدّد كل سطر دون تداخل.")
+            boxes.append((x0, y0, x1, y1))
+            current = stage["candidate_image"]
+        untouched = np.ones(image.shape[:2], dtype=bool)
+        for x0, y0, x1, y1 in boxes:
+            untouched[y0:y1, x0:x1] = False
+        if not np.array_equal(current[untouched], image[untouched]):
+            raise ValueError("فشل التحقق من عدم تغيير البكسلات خارج مناطق النص المحددة.")
+        ok, encoded = cv2.imencode(".png", current, [cv2.IMWRITE_PNG_COMPRESSION, 3])
+        if not ok:
+            raise ValueError("تعذّر ترميز صورة PNG الناتجة.")
+    except (ValueError, TypeError, cv2.error) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return Response(
+        content=encoded.tobytes(),
+        media_type="image/png",
+        headers={
+            "Content-Disposition": 'attachment; filename="alfalqi-image-text-edited.png"',
+            "X-Source-Modified": "false",
+            "X-Outside-Regions-Verified": "true",
+            "X-Manual-Review-Required": "true",
+            "X-Replacement-Count": str(len(regions)),
+        },
+    )
+
+
 @app.post("/api/pdf/scanned-text/replace")
 async def replace_scanned_pdf_text(
     request: Request,
