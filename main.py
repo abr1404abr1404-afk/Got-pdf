@@ -70,6 +70,7 @@ from pdf_overlay_render_plan import build_overlay_render_plan
 from pdf_workflow_session import PDFWorkflowSessionStore, WorkflowRevisionConflict
 from pdf_integrity import validate_pdf_preservation
 from pdf_workflow_transaction import WorkflowValidationError, execute_pdf_workflow_operation
+from pdf_table_detection import extract_page_tables
 
 def _require_workflow_pdf_preservation(original: bytes, revised: bytes, *, allow: set[str] | None = None, allow_pages: dict | None = None, operation: str) -> dict:
     """Reject unexplained structural changes before a workflow revision is committed."""
@@ -2531,6 +2532,50 @@ async def inspect_pdf_document(request: Request, file: UploadFile = File(...)):
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return snapshot.to_dict()
+
+
+@app.post("/api/pdf/tables/inspect")
+async def inspect_pdf_tables(
+    request: Request,
+    file: UploadFile = File(...),
+    page_number: int = Form(1, ge=1, le=MAX_PDF_PAGES),
+    strategy: str = Form("lines"),
+):
+    """Inspect one PDF page for table grids; this endpoint never writes PDF bytes."""
+    _guard_expensive_request(request, "pdf-table-inspect", client_limit=4, global_limit=12)
+    limit_bytes = MAX_UPLOAD_MB * 1024 * 1024
+    raw = await file.read(limit_bytes + 1)
+    await file.close()
+    if len(raw) > limit_bytes:
+        raise HTTPException(413, f"PDF exceeds the {MAX_UPLOAD_MB} MB upload limit.")
+    if not raw.startswith(b"%PDF-"):
+        raise HTTPException(400, "The uploaded file does not have a PDF header.")
+
+    def inspect_page():
+        with pymupdf.open(stream=raw, filetype="pdf") as document:
+            if document.needs_pass:
+                raise ValueError("Password-protected PDFs are not supported for table inspection.")
+            if not 1 <= document.page_count <= MAX_PDF_PAGES:
+                raise ValueError(f"PDF page count must be between 1 and {MAX_PDF_PAGES}.")
+            if page_number > document.page_count:
+                raise ValueError("page_number exceeds the PDF page count.")
+            return extract_page_tables(document[page_number - 1], strategy=strategy)
+
+    try:
+        tables = await run_in_threadpool(inspect_page)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {
+        "page_number": page_number,
+        "strategy": strategy,
+        "tables": tables,
+        "source_modified": False,
+        "pdf_written": False,
+        "editable": False,
+        "review_required": True,
+    }
 
 
 @app.post("/api/pdf/text-order/diagnose")
