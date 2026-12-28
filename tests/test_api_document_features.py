@@ -176,6 +176,54 @@ class ApiDocumentFeatureTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(payload["details"]["outside_region_unchanged"])
         self.assertGreater(payload["details"]["font_size_used"], 5)
 
+    async def test_raster_text_replacement_download_returns_real_png_attachment(self):
+        from PIL import features
+        if not features.check_feature("raqm"):
+            self.skipTest("Pillow libraqm is not available")
+        source = make_ocr_image("OLD")
+        response = await self.client.post(
+            "/api/image/text-replace",
+            files={"file": ("poster.png", source, "image/png")},
+            data={
+                "bbox": json.dumps([35, 65, 600, 210]),
+                "replacement_text": "نص جديد",
+                "font_id": "noto-naskh-arabic",
+                "alignment": "right",
+                "color": "#202020",
+                "allow_risky_preview": "true",
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        self.assertEqual(response.headers.get("content-type"), "image/png")
+        self.assertEqual(response.headers.get("x-source-modified"), "false")
+        self.assertEqual(response.headers.get("x-outside-region-verified"), "true")
+        with Image.open(io.BytesIO(response.content)) as output:
+            self.assertEqual(output.format, "PNG")
+            self.assertEqual(output.size, (1100, 300))
+        self.assertEqual(source, make_ocr_image("OLD"))
+
+    async def test_raster_text_replacement_batch_download_returns_png(self):
+        from PIL import features
+        if not features.check_feature("raqm"):
+            self.skipTest("Pillow libraqm is not available")
+        response = await self.client.post(
+            "/api/image/text-replace/regions",
+            files={"file": ("poster.png", make_ocr_image("OLD"), "image/png")},
+            data={
+                "replacements": json.dumps([{
+                    "bbox": [35, 65, 600, 210],
+                    "replacement_text": "نص جديد",
+                    "alignment": "right",
+                    "color": "#202020",
+                }]),
+                "font_id": "noto-naskh-arabic",
+                "allow_risky_preview": "true",
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        self.assertEqual(response.headers.get("x-replacement-count"), "1")
+        self.assertTrue(response.content.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+
     async def test_raster_text_replacement_rejects_untrusted_font_and_bad_color(self):
         common = {
             "bbox": json.dumps([35, 65, 600, 210]),
