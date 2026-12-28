@@ -4406,11 +4406,11 @@ async def image_text_replace_preview(
         if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
             raise ValueError("لون النص يجب أن يكون بصيغة HEX مثل #202020.")
         rgb = tuple(int(color[index:index + 2], 16) for index in (1, 3, 5))
-        stage = await _run_cpu(
+        stage = await _run_cpu(partial(
             stage_text_replacement, image, region, replacement_text, font_path,
             color=rgb, alignment=alignment, method="telea",
             allow_risky_preview=allow_risky_preview,
-        )
+        ))
         validation = validate_staged_text_replacement(stage, image)
         candidate = stage["candidate_image"]
         ok, encoded = cv2.imencode(".png", candidate, [cv2.IMWRITE_PNG_COMPRESSION, 3])
