@@ -153,6 +153,128 @@ class ApiDocumentFeatureTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(response.status_code, 400)
 
+    async def test_raster_text_replacement_returns_validated_non_persistent_png_preview(self):
+        from PIL import features
+        if not features.check_feature("raqm"):
+            self.skipTest("Pillow libraqm is not available")
+        response = await self.client.post(
+            "/api/image/text-replace/preview",
+            files={"file": ("poster.png", make_ocr_image("OLD"), "image/png")},
+            data={
+                "bbox": json.dumps([35, 65, 600, 210]),
+                "replacement_text": "نص جديد",
+                "font_id": "noto-naskh-arabic",
+                "alignment": "right",
+                "color": "#202020",
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        payload = response.json()
+        self.assertTrue(payload["preview_image"].startswith("data:image/png;base64,"))
+        self.assertFalse(payload["applied"])
+        self.assertTrue(payload["details"]["source_unchanged"])
+        self.assertTrue(payload["details"]["outside_region_unchanged"])
+        self.assertGreater(payload["details"]["font_size_used"], 5)
+
+    async def test_raster_text_replacement_download_returns_real_png_attachment(self):
+        from PIL import features
+        if not features.check_feature("raqm"):
+            self.skipTest("Pillow libraqm is not available")
+        source = make_ocr_image("OLD")
+        response = await self.client.post(
+            "/api/image/text-replace",
+            files={"file": ("poster.png", source, "image/png")},
+            data={
+                "bbox": json.dumps([35, 65, 600, 210]),
+                "replacement_text": "نص جديد",
+                "font_id": "noto-naskh-arabic",
+                "alignment": "right",
+                "color": "#202020",
+                "allow_risky_preview": "true",
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        self.assertEqual(response.headers.get("content-type"), "image/png")
+        self.assertEqual(response.headers.get("x-source-modified"), "false")
+        self.assertEqual(response.headers.get("x-outside-region-verified"), "true")
+        with Image.open(io.BytesIO(response.content)) as output:
+            self.assertEqual(output.format, "PNG")
+            self.assertEqual(output.size, (1100, 300))
+        self.assertEqual(source, make_ocr_image("OLD"))
+
+    async def test_raster_text_replacement_batch_download_returns_png(self):
+        from PIL import features
+        if not features.check_feature("raqm"):
+            self.skipTest("Pillow libraqm is not available")
+        response = await self.client.post(
+            "/api/image/text-replace/regions",
+            files={"file": ("poster.png", make_ocr_image("OLD"), "image/png")},
+            data={
+                "replacements": json.dumps([{
+                    "bbox": [35, 65, 600, 210],
+                    "replacement_text": "نص جديد",
+                    "alignment": "right",
+                    "color": "#202020",
+                }]),
+                "font_id": "noto-naskh-arabic",
+                "allow_risky_preview": "true",
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        self.assertEqual(response.headers.get("x-replacement-count"), "1")
+        self.assertTrue(response.content.startswith(b"\x89PNG\r\n\x1a\n"))
+
+    async def test_scanned_pdf_multi_region_route_returns_new_pdf_attachment(self):
+        from PIL import features
+        if not features.check_feature("raqm"):
+            self.skipTest("Pillow libraqm is not available")
+        scanned = pymupdf.open()
+        page = scanned.new_page(width=750, height=210)
+        page.insert_image(page.rect, stream=make_arabic_dark_poster())
+        source = scanned.tobytes()
+        scanned.close()
+        response = await self.client.post(
+            "/api/pdf/scanned-text/replace-regions",
+            files=self.upload(payload=source),
+            data={
+                "page_number": "1",
+                "replacements": json.dumps([{
+                    "bbox": [30, 40, 1470, 380],
+                    "replacement_text": "النص المعدّل",
+                    "alignment": "right",
+                    "color": [245, 185, 45],
+                }]),
+                "font_id": "noto-naskh-arabic",
+                "confirm_layout": "true",
+                "allow_risky_preview": "true",
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        self.assertEqual(response.headers.get("content-type"), "application/pdf")
+        self.assertEqual(response.headers.get("x-source-modified"), "false")
+        self.assertEqual(response.headers.get("x-replacement-count"), "1")
+        assert_pdf(self, response.content)
+
+    async def test_raster_text_replacement_rejects_untrusted_font_and_bad_color(self):
+        common = {
+            "bbox": json.dumps([35, 65, 600, 210]),
+            "replacement_text": "نص جديد",
+            "alignment": "right",
+            "color": "#202020",
+        }
+        response = await self.client.post(
+            "/api/image/text-replace/preview",
+            files={"file": ("poster.png", make_ocr_image("OLD"), "image/png")},
+            data={**common, "font_id": "../../etc/passwd"},
+        )
+        self.assertEqual(response.status_code, 400)
+        response = await self.client.post(
+            "/api/image/text-replace/preview",
+            files={"file": ("poster.png", make_ocr_image("OLD"), "image/png")},
+            data={**common, "font_id": "noto-naskh-arabic", "color": "red"},
+        )
+        self.assertEqual(response.status_code, 400)
+
     async def test_pdf_ocr_route_processes_a_scanned_page(self):
         scanned = pymupdf.open()
         page = scanned.new_page(width=550, height=150)

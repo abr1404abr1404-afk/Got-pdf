@@ -378,7 +378,7 @@ label.btn{position:relative}
 <label class="opt"><input type="radio" name="spmode" value="ranges"> نطاقات مخصّصة <input id="spr" type="text" dir="ltr" placeholder="1-3, 4, 5-8"></label>
 <div class="r"><button id="spx">إلغاء</button><span class="sp"></span><button id="spok" class="p">تقسيم وتنزيل ZIP</button></div></div></div>
 <div id="ocm"><div class="bx" role="dialog" aria-label="قراءة نص صورة"><h2>قراءة النص من صورة وتعديله</h2><p>اختر صورة (مستند، شاشة، لافتة…)، فتتحول إلى صفحة PDF ويُقرأ نصها ثم تُفعَّل أداة «تعديل النص» لتعدّل السطور مباشرة. القراءة تحتاج إنترنت، وأول مرة قد تستغرق دقيقة، وتعمل من المتصفح مباشرة وليس داخل تطبيق Claude.</p><label class="oc-l">لغة النص في الصورة<select id="ocl2"><option value="ara+eng" selected>عربي + English</option><option value="ara">عربي فقط</option><option value="eng">English فقط</option></select></label><div class="r"><label for="focr" class="btn p">اختيار صورة وتحليلها</label><input id="focr" type="file" accept="image/*,.heic,.heif" class="native-picker"><span class="sp"></span><button id="ocx">إلغاء</button></div></div></div>
-<div id="ocrReview" aria-hidden="true"><div class="ocrbox" role="dialog" aria-modal="true" aria-labelledby="ocrReviewTitle"><h2 id="ocrReviewTitle">مراجعة النص المستخرج</h2><p>راجع النص وصحّح الأخطاء. التعديلات تحفظ داخل جلسة العمل وتُستخدم في استخراج النص، ولا تغيّر محتوى ملف PDF الأصلي.</p><div class="ocr-multipage"><button id="ocrReviewPrev" type="button">السابق</button><strong id="ocrReviewCounter">صفحة 1 من 1</strong><button id="ocrReviewNext" type="button">التالي</button><span class="sp"></span><button id="ocrReviewAllCopy" type="button">نسخ كل الصفحات</button><button id="ocrReviewAllDownload" type="button">تنزيل كل الصفحات</button></div><textarea id="ocrReviewText" spellcheck="false" aria-label="النص المستخرج"></textarea><div id="ocrReviewConfidence" class="ocr-note" role="status" aria-live="polite"></div><section class="ocr-note" style="border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:10px"><strong>استبدال سطر داخل PDF الممسوح</strong><div class="r" style="gap:8px;margin-top:8px"><label style="display:grid;gap:4px">السطر<select id="ocrReplaceLine" aria-label="السطر المراد استبداله"></select></label><label style="display:grid;gap:4px;flex:1">النص البديل<input id="ocrReplaceText" type="text" maxlength="1000" dir="auto" style="min-width:0"></label><button id="ocrReplaceApply" type="button">حفظ نسخة PDF</button></div><p style="margin:6px 0 0">ميزة تجريبية للصفحات المصوّرة فقط. بعد موافقتك يُرسل PDF إلى خادم الفلقي؛ الصفحة المعدّلة تتحول إلى صورة وقد يتغير مظهرها. راجع النسخة الناتجة بصريًا.</p></section><div class="ocr-note">للحفاظ على تطابق السطور مع مواضعها في الصفحة، لا تغيّر عدد الأسطر أثناء التصحيح. يمكنك نسخ النص أو تنزيله TXT.</div><div class="ocr-actions"><button id="ocrReviewCancel">إغلاق</button><button id="ocrReviewCopy">نسخ النص</button><button id="ocrReviewDownload">تنزيل TXT</button><span class="sp"></span><button id="ocrReviewSave" class="p">حفظ التصحيحات</button></div></div></div>
+<div id="ocrReview" aria-hidden="true"><div class="ocrbox" role="dialog" aria-modal="true" aria-labelledby="ocrReviewTitle"><h2 id="ocrReviewTitle">مراجعة النص المستخرج</h2><p>راجع النص وصحّح الأخطاء. التعديلات تحفظ داخل جلسة العمل وتُستخدم في استخراج النص، ولا تغيّر محتوى ملف PDF الأصلي.</p><div class="ocr-multipage"><button id="ocrReviewPrev" type="button">السابق</button><strong id="ocrReviewCounter">صفحة 1 من 1</strong><button id="ocrReviewNext" type="button">التالي</button><span class="sp"></span><button id="ocrReviewAllCopy" type="button">نسخ كل الصفحات</button><button id="ocrReviewAllDownload" type="button">تنزيل كل الصفحات</button></div><textarea id="ocrReviewText" spellcheck="false" aria-label="النص المستخرج"></textarea><div id="ocrReviewConfidence" class="ocr-note" role="status" aria-live="polite"></div><section class="ocr-note" style="border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:10px"><strong>استبدال سطر داخل PDF الممسوح</strong><div class="r" style="gap:8px;margin-top:8px"><label style="display:grid;gap:4px">السطر<select id="ocrReplaceLine" aria-label="السطر المراد استبداله"></select></label><label style="display:grid;gap:4px;flex:1">النص البديل<input id="ocrReplaceText" type="text" maxlength="1000" dir="auto" style="min-width:0"></label><button id="ocrReplaceApply" type="button">حفظ نسخة</button><button id="ocrReplaceAllApply" type="button">حفظ كل الأسطر المعدّلة</button></div><p style="margin:6px 0 0">ميزة تجريبية للصفحات المصوّرة والصور المستقلة. للصورة المستقلة تُرسل نسخة إلى خادم الفلقي بعد موافقتك لإنشاء معاينة PNG؛ الأصل لا يتغير. وفي PDF تتحول الصفحة المعدّلة إلى صورة. الخط والخلفية قد يختلفان؛ راجع المعاينة بصريًا قبل التنزيل.</p></section><div class="ocr-note">للحفاظ على تطابق السطور مع مواضعها في الصفحة، لا تغيّر عدد الأسطر أثناء التصحيح. يمكنك نسخ النص أو تنزيله TXT.</div><div class="ocr-actions"><button id="ocrReviewCancel">إغلاق</button><button id="ocrReviewCopy">نسخ النص</button><button id="ocrReviewDownload">تنزيل TXT</button><span class="sp"></span><button id="ocrReviewSave" class="p">حفظ التصحيحات</button></div></div></div>
 <div id="pdfSearch" aria-hidden="true" style="position:fixed;inset:0;z-index:34;background:rgba(0,0,0,.62);display:none;align-items:center;justify-content:center;padding:12px"><section role="dialog" aria-modal="true" aria-labelledby="pdfSearchTitle" style="background:var(--panel);color:var(--ink);width:min(100%,680px);max-height:90vh;overflow:auto;border-radius:18px;padding:16px;box-shadow:0 12px 40px rgba(0,0,0,.35)"><h2 id="pdfSearchTitle">بحث داخل المستند</h2><p style="color:var(--mut);font-size:.9rem">يبحث محليًا داخل النص المستخرج أو النص القابل للتحديد في PDF. لا يرسل ملفاتك إلى الخادم. للصفحات المصوّرة شغّل OCR أولًا.</p><div class="r"><input id="pdfSearchInput" type="search" dir="auto" placeholder="اكتب كلمة أو عبارة للبحث" style="flex:1;min-width:0"><button id="pdfSearchGo" class="p" type="button">بحث</button></div><p id="pdfSearchStatus" role="status" aria-live="polite"></p><div id="pdfSearchResults" style="display:grid;gap:7px"></div><div class="r" style="margin-top:12px"><span class="sp"></span><button id="pdfSearchClose" type="button">إغلاق</button></div></section></div>
 <div id="mnm"><div class="bx" role="dialog" aria-label="القائمة الرئيسية"><div class="mh"><span class="logo"><svg class="ic" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 14h6M9 17h4"/></svg></span><h2>الفلقي لتعديل PDF</h2></div><p>شرح الأزرار واستخدامها. تُعالج ملفاتك محليًا، لكن عند تفعيل خادم OCR تُرسل الصفحة المراد تحليلها إلى ذلك الخادم.</p><div id="mnl"></div><p style="margin:12px 0 4px;text-align:center"><a href="./about.html" style="color:var(--acc)">حول المشروع والترخيص والدعم الاختياري</a></p><div class="r"><button id="mnh" type="button">الدليل السريع</button><span class="sp"></span><button id="mnx" class="p" type="button">إغلاق</button></div></div></div>
 <div id="mgm"><div class="bx" role="dialog" aria-label="دمج الملفات"><h2>دمج الملفات</h2><p>رتّب الملفات بالأسهم أو احذف ما لا تريده، ثم اضغط «تطبيق». لإضافة ملف جديد استخدم «إضافة ملف».</p><div id="mglist"></div><div class="r"><label for="file" class="btn">+ إضافة ملف</label><span class="sp"></span><button id="mgx">إلغاء</button><button id="mgok" class="p">تطبيق</button></div></div></div>
@@ -2618,6 +2618,7 @@ function ocrReviewSaveCurrent(){
 }
 function ocrReviewLoadCurrent(){
   ocrReviewPage=ocrReviewPages[ocrReviewIndex];
+  ocrReviewPage.ocr.forEach(line=>{if(line._originalT===undefined)line._originalT=String(line.t||"");});
   $("ocrReviewText").value=ocrReviewPage.ocr.map(line=>line.t||"").join("\n");
   $("ocrReviewCounter").textContent="صفحة "+(ocrReviewIndex+1)+" من "+ocrReviewPages.length+" (رقمها في المستند: "+(pages.indexOf(ocrReviewPage)+1)+")";
   const scored=ocrReviewPage.ocr.map((line,index)=>({index:index+1,score:Number(line.c)})).filter(item=>Number.isFinite(item.score)&&item.score>=0);
@@ -2639,7 +2640,11 @@ function ocrReviewLoadCurrent(){
   const lineSelect=$("ocrReplaceLine");lineSelect.replaceChildren();
   ocrReviewPage.ocr.forEach((line,index)=>lineSelect.add(new Option("السطر "+(index+1),String(index))));
   $("ocrReplaceText").value=ocrReviewPage.ocr[0]?.t||"";
-  $("ocrReplaceApply").disabled=!ocrReviewPage.src||!ocrReviewPage.src.fromPdf;
+  const canEditPdf=!!(ocrReviewPage.src?.fromPdf&&docs[ocrReviewPage.d]?.bytes);
+  const canEditImage=!!(ocrReviewPage.src?.blob&&!ocrReviewPage.src?.fromPdf);
+  $("ocrReplaceApply").disabled=!(canEditPdf||canEditImage);
+  $("ocrReplaceApply").textContent=canEditImage?"معاينة تعديل الصورة":"حفظ نسخة PDF";
+  $("ocrReplaceAllApply").disabled=!(canEditPdf||canEditImage)||!ocrReviewPage.ocr.length||ocrReviewPage.ocr.length>100;
 }
 function openOcrReview(pg){
   ocrReviewPages=pages.filter(p=>Array.isArray(p.ocr)&&p.ocr.length);
@@ -2652,11 +2657,95 @@ function currentOcrReviewText(){return $("ocrReviewText").value.replace(/\r/g,""
 function ocrReviewMove(delta){if(!ocrReviewSaveCurrent())return;const next=ocrReviewIndex+delta;if(next<0||next>=ocrReviewPages.length)return;ocrReviewIndex=next;ocrReviewLoadCurrent();}
 function allOcrReviewText(){return ocrReviewPages.map(pg=>"[صفحة "+(pages.indexOf(pg)+1)+"]\n"+pg.ocr.map(line=>line.t||"").join("\n")).join("\n\n");}
 $("ocrReplaceLine").onchange=()=>{const line=ocrReviewPage?.ocr?.[Number($("ocrReplaceLine").value)];$("ocrReplaceText").value=line?.t||"";};
+async function previewAndDownloadRasterTextReplacement(line,replacement){
+  const page=ocrReviewPage,source=page?.src;
+  if(!source?.blob)return toast("ملف الصورة الأصلي غير متاح لهذه الصفحة.");
+  if(!confirm("سيتم إرسال نسخة من الصورة إلى خادم الفلقي لإنشاء معاينة تعديل. لن يُحفظ الأصل على الخادم أو يُستبدل. قد تتأثر الخلفية المزخرفة؛ ستتمكن من مقارنة النتيجة قبل تنزيل PNG جديد. هل توافق؟"))return;
+  const button=$("ocrReplaceApply");button.disabled=true;
+  let originalUrl="",modal=null;
+  try{
+    const base=apiBase();if(!base)throw new Error("خادم الفلقي غير مضبوط في config.js.");
+    const bitmap=await createImageBitmap(source.blob);
+    const scaleX=bitmap.width/Math.max(1,Number(source.dw)||bitmap.width),scaleY=bitmap.height/Math.max(1,Number(source.dh)||bitmap.height);
+    const ox=Number(source.ox)||0,oy=Number(source.oy)||0;
+    const coords=[Number(line.x0),Number(line.y0),Number(line.x1),Number(line.y1)];
+    if(!coords.every(Number.isFinite)||coords[2]<=coords[0]||coords[3]<=coords[1])throw new Error("إحداثيات سطر OCR غير صالحة.");
+    const pad=Math.max(2,Math.round(Math.min((coords[2]-coords[0])*scaleX,(coords[3]-coords[1])*scaleY)*.06));
+    const bbox=[Math.max(0,Math.floor((coords[0]-ox)*scaleX)-pad),Math.max(0,Math.floor((coords[1]-oy)*scaleY)-pad),Math.min(bitmap.width,Math.ceil((coords[2]-ox)*scaleX)+pad),Math.min(bitmap.height,Math.ceil((coords[3]-oy)*scaleY)+pad)];
+    bitmap.close?.();
+    if(bbox[2]-bbox[0]<4||bbox[3]-bbox[1]<4)throw new Error("منطقة النص صغيرة جدًا أو خارج الصورة.");
+    const color=/^#[0-9a-f]{6}$/i.test(line.style?.ink_color||"")?line.style.ink_color:"#202020";
+    const form=new FormData();form.append("file",source.blob,"source-image");form.append("bbox",JSON.stringify(bbox));
+    form.append("replacement_text",replacement);form.append("font_id","noto-naskh-arabic");form.append("alignment","right");form.append("color",color);form.append("allow_risky_preview","true");
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),120000);let response,payload;
+    try{response=await fetch(base+"/api/image/text-replace/preview",{method:"POST",body:form,signal:controller.signal});payload=await response.json()}finally{clearTimeout(timer)}
+    if(!response.ok)throw new Error(payload.detail?.message||payload.detail||"تعذّر إنشاء معاينة تعديل الصورة.");
+    modal=document.createElement("div");modal.style.cssText="position:fixed;inset:0;z-index:10070;background:#000c;display:flex;align-items:center;justify-content:center;padding:12px";
+    const card=document.createElement("section");card.dir="rtl";card.style.cssText="width:min(100%,900px);max-height:94vh;overflow:auto;background:var(--panel,#fff);color:var(--ink,#222);border:1px solid var(--line,#ddd);border-radius:16px;padding:14px";
+    const title=document.createElement("h3");title.textContent="مقارنة الصورة قبل التعديل وبعده";
+    const note=document.createElement("p");note.textContent="المعاينة لا تحفظ الأصل. افحص الحروف والخلفية والزخارف؛ إزالة النص من خلفية منقوشة قد تترك آثارًا. الخط البديل وحجم النص قد لا يطابقان التصميم الأصلي.";note.style.cssText="font-size:13px;line-height:1.7;color:var(--mut,#777)";
+    const grid=document.createElement("div");grid.style.cssText="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px";
+    originalUrl=URL.createObjectURL(source.blob);
+    [[originalUrl,"الأصل"],[payload.preview_image,"المعاينة"]].forEach(([src,label])=>{const wrap=document.createElement("div"),cap=document.createElement("strong"),img=document.createElement("img");cap.textContent=label;img.src=src;img.style.cssText="display:block;width:100%;max-height:65vh;object-fit:contain;background:#eee;margin-top:6px;border-radius:8px";wrap.append(cap,img);grid.append(wrap)});
+    const details=document.createElement("p");details.textContent="حجم الخط المستخدم: "+payload.details.font_size_used+"px. لم تتغير البكسلات خارج منطقة التحديد: "+(payload.details.outside_region_unchanged?"نعم":"لا")+". "+(payload.details.removal_preview?.limitations||"");details.style.cssText="font-size:12px;line-height:1.6;color:var(--mut,#777)";
+    const actions=document.createElement("div");actions.style.cssText="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap";
+    const close=document.createElement("button");close.type="button";close.textContent="إغلاق";
+    const download=document.createElement("button");download.type="button";download.className="p";download.textContent="تنزيل الصورة المعدّلة PNG";
+    close.onclick=()=>{modal.remove();if(originalUrl)URL.revokeObjectURL(originalUrl)};
+    download.onclick=async()=>{download.disabled=true;try{const saved=await fetch(base+"/api/image/text-replace",{method:"POST",body:form});if(!saved.ok)throw new Error((await saved.text()).slice(0,500)||"تعذّر إنشاء ملف PNG.");const blob=await saved.blob();if(blob.type!=="image/png")throw new Error("استجابة الخادم ليست صورة PNG.");const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="alfalqi-image-text-edited.png";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);toast("تم تنزيل ملف PNG معدّل بعد التحقق. الأصل لم يتغير.");}catch(error){toast("تعذّر حفظ PNG: "+(error?.message||error));}finally{download.disabled=false;}};
+    actions.append(close,download);card.append(title,note,grid,details,actions);modal.append(card);document.body.append(modal);
+  }catch(error){toast("تعذّر تعديل الصورة: "+(error?.message||error));}
+  finally{button.disabled=false;}
+}
+async function ocrReplacementRegion(line,page){
+  const coords=[Number(line.x0),Number(line.y0),Number(line.x1),Number(line.y1)];
+  if(!coords.every(Number.isFinite)||coords[2]<=coords[0]||coords[3]<=coords[1])throw new Error("توجد منطقة OCR بلا إحداثيات صالحة.");
+  if(page.src?.fromPdf)return {bbox:[Math.floor(coords[0]*2),Math.floor(coords[1]*2),Math.ceil(coords[2]*2),Math.ceil(coords[3]*2)],replacement_text:String(line.t||"").trim(),alignment:"right",color:"#202020"};
+  const source=page.src;if(!source?.blob)throw new Error("الصورة الأصلية غير متاحة.");
+  const bitmap=await createImageBitmap(source.blob);
+  try{
+    const scaleX=bitmap.width/Math.max(1,Number(source.dw)||bitmap.width),scaleY=bitmap.height/Math.max(1,Number(source.dh)||bitmap.height);
+    const ox=Number(source.ox)||0,oy=Number(source.oy)||0;
+    const pad=Math.max(2,Math.round(Math.min((coords[2]-coords[0])*scaleX,(coords[3]-coords[1])*scaleY)*.06));
+    const bbox=[Math.max(0,Math.floor((coords[0]-ox)*scaleX)-pad),Math.max(0,Math.floor((coords[1]-oy)*scaleY)-pad),Math.min(bitmap.width,Math.ceil((coords[2]-ox)*scaleX)+pad),Math.min(bitmap.height,Math.ceil((coords[3]-oy)*scaleY)+pad)];
+    if(bbox[2]-bbox[0]<4||bbox[3]-bbox[1]<4)throw new Error("منطقة OCR صغيرة جدًا أو خارج الصورة.");
+    return {bbox,replacement_text:String(line.t||"").trim(),alignment:"right",color:/^#[0-9a-f]{6}$/i.test(line.style?.ink_color||"")?line.style.ink_color:"#202020"};
+  }finally{bitmap.close?.();}
+}
+$("ocrReplaceAllApply").onclick=async()=>{
+  if(!ocrReviewPage||!ocrReviewSaveCurrent())return;
+  const page=ocrReviewPage,source=page.src,base=apiBase();
+  if(!base)return toast("خادم الفلقي غير مضبوط في config.js.");
+  const lines=page.ocr.filter(line=>String(line.t||"").trim()&&String(line.t||"")!==String(line._originalT||""));
+  if(!lines.length)return toast("لا توجد أسطر معدّلة. صحّح النص أولًا في مربع مراجعة OCR.");
+  if(lines.length>100)return toast("عدد الأسطر المعدّلة يتجاوز الحد الأقصى 100.");
+  let regions;try{regions=await Promise.all(lines.map(line=>ocrReplacementRegion(line,page)));}catch(error){return toast(error.message);}
+  if(regions.some(region=>!region.replacement_text))return toast("يوجد سطر فارغ؛ راجع النصوص قبل الحفظ.");
+  const isImage=!!(source?.blob&&!source?.fromPdf),isPdf=!!(source?.fromPdf&&docs[page.d]?.bytes);
+  if(!isImage&&!isPdf)return toast("مصدر الصورة أو PDF غير متاح.");
+  if(!confirm("سيتم إرسال نسخة من الملف إلى خادم الفلقي لمعالجة "+regions.length+" سطرًا. ستُحفظ نسخة جديدة فقط؛ الأصل لن يتغير. في PDF ستتحول الصفحة المعدّلة إلى صورة. راجع النتيجة بصريًا قبل استخدامها. هل توافق؟"))return;
+  const button=$("ocrReplaceAllApply");button.disabled=true;
+  try{
+    const form=new FormData();
+    if(isImage)form.append("file",source.blob,"source-image");else form.append("file",new Blob([docs[page.d].bytes],{type:"application/pdf"}),"source.pdf");
+    form.append("replacements",JSON.stringify(regions));form.append("font_id","noto-naskh-arabic");form.append("allow_risky_preview","true");
+    if(isPdf){form.append("page_number",String(page.i));form.append("confirm_layout","true");}
+    const endpoint=isImage?"/api/image/text-replace/regions":"/api/pdf/scanned-text/replace-regions";
+    const response=await fetch(base+endpoint,{method:"POST",body:form});
+    if(!response.ok)throw new Error((await response.text()).slice(0,700)||"تعذّر حفظ النسخة.");
+    const blob=await response.blob(),expected=isImage?"image/png":"application/pdf";
+    if(blob.type!==expected)throw new Error("نوع الملف الناتج غير متوقع.");
+    const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=isImage?"alfalqi-image-text-edited.png":"alfalqi-scanned-text-edited.pdf";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    toast("تم تنزيل نسخة جديدة بعد استبدال "+regions.length+" سطرًا. الأصل لم يتغير؛ راجع الصفحة بصريًا.");
+  }catch(error){toast("تعذّر حفظ النسخة: "+(error?.message||error));}
+  finally{button.disabled=false;}
+};
 $("ocrReplaceApply").onclick=async()=>{
   if(!ocrReviewPage||!ocrReviewSaveCurrent())return;
   const lineIndex=Number($("ocrReplaceLine").value),line=ocrReviewPage.ocr[lineIndex],replacement=$("ocrReplaceText").value.trim();
   if(!line||!replacement)return toast("اختر سطرًا واكتب النص البديل.");
-  if(!ocrReviewPage.src?.fromPdf||!docs[ocrReviewPage.d]?.bytes)return toast("هذا المسار يتطلب صفحة من ملف PDF أصلي، وليس صورة مستقلة.");
+  if(!ocrReviewPage.src?.fromPdf&&ocrReviewPage.src?.blob)return previewAndDownloadRasterTextReplacement(line,replacement);
+  if(!ocrReviewPage.src?.fromPdf||!docs[ocrReviewPage.d]?.bytes)return toast("مصدر الصورة أو PDF غير متاح لهذه الصفحة.");
   if((Number(ocrReviewPage.nat||0)+Number(ocrReviewPage.rot||0))%360!==0)return toast("أعد الصفحة إلى وضع 0° قبل استبدال النص.");
   const coords=[line.x0,line.y0,line.x1,line.y1].map(Number);
   if(!coords.every(Number.isFinite)||coords[2]<=coords[0]||coords[3]<=coords[1])return toast("إحداثيات OCR لهذا السطر غير صالحة.");
@@ -2669,7 +2758,7 @@ $("ocrReplaceApply").onclick=async()=>{
     form.append("page_number",String(ocrReviewPage.i));
     form.append("bbox",JSON.stringify([Math.floor(coords[0]*2),Math.floor(coords[1]*2),Math.ceil(coords[2]*2),Math.ceil(coords[3]*2)]));
     form.append("replacement_text",replacement);form.append("font_id","noto-naskh-arabic");
-    form.append("alignment","right");form.append("confirm_layout","true");form.append("allow_risky_preview","false");
+    form.append("alignment","right");form.append("confirm_layout","true");form.append("allow_risky_preview","true");
     const response=await fetch(base+"/api/pdf/scanned-text/replace",{method:"POST",body:form});
     if(!response.ok){const payload=await response.json().catch(()=>({}));throw new Error(payload.detail||"تعذر استبدال النص في نسخة PDF.");}
     const blob=await response.blob();if(blob.type!=="application/pdf"&&blob.size<8)throw new Error("استجابة PDF الناتجة غير صالحة.");

@@ -46,8 +46,9 @@ from deployment_config import validate_cors_origins
 from office_conversion import InvalidPdfOutput, OutputTooLarge, read_limited_pdf_response
 from document_layout import analyze_layout, attach_table_regions
 from text_style import analyze_text_style
-from image_cleanup import preview_text_removal
+from image_cleanup import preview_text_removal, stage_text_replacement, validate_staged_text_replacement
 from pdf_scanned_text_writer import replace_scanned_page_text
+from pdf_scanned_text_regions import replace_scanned_page_regions
 from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
 from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, should_try_paddle_fallback, should_route_nuqta
 from ocr_execution_policy import local_ocr_only_enabled
@@ -4384,6 +4385,171 @@ async def image_text_cleanup_preview(request: Request, file: UploadFile = File(.
     return {"preview_image":"data:image/png;base64,"+base64.b64encode(encoded).decode("ascii"),"width":int(preview.shape[1]),"height":int(preview.shape[0]),"details":details,"applied":False,"message":"هذه معاينة فقط؛ لم يتم تعديل الملف الأصلي."}
 
 
+@app.post("/api/image/text-replace/preview")
+async def image_text_replace_preview(
+    request: Request,
+    file: UploadFile = File(...),
+    bbox: str = Form(...),
+    replacement_text: str = Form(..., min_length=1, max_length=1000),
+    font_id: str = Form("noto-naskh-arabic"),
+    alignment: str = Form("right"),
+    color: str = Form("#202020"),
+    allow_risky_preview: bool = Form(False),
+):
+    """Return a non-persistent replacement preview for one raster-image text region."""
+    _guard_expensive_request(request, "image-text-replace", client_limit=3, global_limit=8)
+    data = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
+    _check_size(data)
+    image = _decode_image(data)
+    try:
+        region = json.loads(bbox)
+        font_path = resolve_table_font(font_id, replacement_text)
+        if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            raise ValueError("لون النص يجب أن يكون بصيغة HEX مثل #202020.")
+        rgb = tuple(int(color[index:index + 2], 16) for index in (1, 3, 5))
+        stage = await _run_cpu(partial(
+            stage_text_replacement, image, region, replacement_text, font_path,
+            color=rgb, alignment=alignment, method="telea",
+            allow_risky_preview=allow_risky_preview,
+        ))
+        validation = validate_staged_text_replacement(stage, image)
+        candidate = stage["candidate_image"]
+        ok, encoded = cv2.imencode(".png", candidate, [cv2.IMWRITE_PNG_COMPRESSION, 3])
+        if not ok:
+            raise ValueError("تعذّر ترميز معاينة الصورة الناتجة.")
+    except (ValueError, TypeError, cv2.error) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    import base64
+    details = {
+        "bbox": stage["bbox"],
+        "font_size_used": stage["font_size_used"],
+        "color_rgb": stage["color_rgb"],
+        "alignment": stage["alignment"],
+        "removal_preview": stage["removal_preview"],
+        "outside_region_unchanged": validation["valid"],
+        "source_unchanged": True,
+        "applied": False,
+        "limitations": stage["limitations"],
+    }
+    return {
+        "preview_image": "data:image/png;base64," + base64.b64encode(encoded).decode("ascii"),
+        "width": int(candidate.shape[1]),
+        "height": int(candidate.shape[0]),
+        "details": details,
+        "applied": False,
+        "message": "هذه معاينة لصورة جديدة فقط؛ لم يتم تعديل الأصل أو حفظه على الخادم.",
+    }
+
+
+@app.post("/api/image/text-replace")
+async def image_text_replace_download(
+    request: Request,
+    file: UploadFile = File(...),
+    bbox: str = Form(...),
+    replacement_text: str = Form(..., min_length=1, max_length=1000),
+    font_id: str = Form("noto-naskh-arabic"),
+    alignment: str = Form("right"),
+    color: str = Form("#202020"),
+    allow_risky_preview: bool = Form(False),
+):
+    """Return a verified edited PNG attachment; the source image is never stored."""
+    _guard_expensive_request(request, "image-text-replace-download", client_limit=3, global_limit=8)
+    data = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
+    await file.close()
+    _check_size(data)
+    image = _decode_image(data)
+    try:
+        region = json.loads(bbox)
+        font_path = resolve_table_font(font_id, replacement_text)
+        if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            raise ValueError("لون النص يجب أن يكون بصيغة HEX مثل #202020.")
+        rgb = tuple(int(color[index:index + 2], 16) for index in (1, 3, 5))
+        stage = await _run_cpu(partial(
+            stage_text_replacement, image, region, replacement_text, font_path,
+            color=rgb, alignment=alignment, method="telea",
+            allow_risky_preview=allow_risky_preview,
+        ))
+        validation = validate_staged_text_replacement(stage, image)
+        ok, encoded = cv2.imencode(".png", stage["candidate_image"], [cv2.IMWRITE_PNG_COMPRESSION, 3])
+        if not ok or not validation["valid"]:
+            raise ValueError("تعذّر التحقق من صورة PNG المعدّلة.")
+    except (ValueError, TypeError, cv2.error) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return Response(
+        content=encoded.tobytes(),
+        media_type="image/png",
+        headers={
+            "Content-Disposition": 'attachment; filename="alfalqi-image-text-edited.png"',
+            "X-Source-Modified": "false",
+            "X-Outside-Region-Verified": "true",
+            "X-Manual-Review-Required": "true",
+        },
+    )
+
+
+@app.post("/api/image/text-replace/regions")
+async def image_text_replace_regions_download(
+    request: Request,
+    file: UploadFile = File(...),
+    replacements: str = Form(...),
+    font_id: str = Form("noto-naskh-arabic"),
+    allow_risky_preview: bool = Form(False),
+):
+    """Write multiple OCR regions into one new PNG without persisting the source."""
+    _guard_expensive_request(request, "image-text-replace-regions", client_limit=2, global_limit=5)
+    data = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
+    await file.close()
+    _check_size(data)
+    image = _decode_image(data)
+    try:
+        regions = json.loads(replacements)
+        if not isinstance(regions, list) or not 1 <= len(regions) <= 100:
+            raise ValueError("عدد مناطق الاستبدال يجب أن يكون بين 1 و100.")
+        font_text = " ".join(str(item.get("replacement_text", "")) for item in regions if isinstance(item, dict))
+        font_path = resolve_table_font(font_id, font_text)
+        current = image.copy()
+        boxes = []
+        for index, item in enumerate(regions):
+            if not isinstance(item, dict):
+                raise ValueError(f"منطقة الاستبدال {index + 1} غير صالحة.")
+            color_hex = item.get("color", "#202020")
+            if not isinstance(color_hex, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color_hex):
+                raise ValueError(f"لون المنطقة {index + 1} غير صالح.")
+            color = tuple(int(color_hex[pos:pos + 2], 16) for pos in (1, 3, 5))
+            stage = stage_text_replacement(
+                current, item.get("bbox"), item.get("replacement_text"), font_path,
+                color=color, alignment=item.get("alignment", "right"),
+                method="telea", allow_risky_preview=allow_risky_preview,
+            )
+            validate_staged_text_replacement(stage, current)
+            x0, y0, x1, y1 = stage["bbox"]
+            for ax0, ay0, ax1, ay1 in boxes:
+                if max(x0, ax0) < min(x1, ax1) and max(y0, ay0) < min(y1, ay1):
+                    raise ValueError("مناطق الاستبدال متداخلة؛ حدّد كل سطر دون تداخل.")
+            boxes.append((x0, y0, x1, y1))
+            current = stage["candidate_image"]
+        untouched = np.ones(image.shape[:2], dtype=bool)
+        for x0, y0, x1, y1 in boxes:
+            untouched[y0:y1, x0:x1] = False
+        if not np.array_equal(current[untouched], image[untouched]):
+            raise ValueError("فشل التحقق من عدم تغيير البكسلات خارج مناطق النص المحددة.")
+        ok, encoded = cv2.imencode(".png", current, [cv2.IMWRITE_PNG_COMPRESSION, 3])
+        if not ok:
+            raise ValueError("تعذّر ترميز صورة PNG الناتجة.")
+    except (ValueError, TypeError, cv2.error) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return Response(
+        content=encoded.tobytes(),
+        media_type="image/png",
+        headers={
+            "Content-Disposition": 'attachment; filename="alfalqi-image-text-edited.png"',
+            "X-Source-Modified": "false",
+            "X-Outside-Regions-Verified": "true",
+            "X-Manual-Review-Required": "true",
+            "X-Replacement-Count": str(len(regions)),
+        },
+    )
+
 
 @app.post("/api/pdf/scanned-text/replace")
 async def replace_scanned_pdf_text(
@@ -4431,6 +4597,57 @@ async def replace_scanned_pdf_text(
         "X-Page-Flattened": "true",
     }
     return Response(content=result, media_type="application/pdf", headers=headers)
+
+
+@app.post("/api/pdf/scanned-text/replace-regions")
+async def replace_scanned_pdf_text_regions(
+    request: Request,
+    file: UploadFile = File(...),
+    page_number: int = Form(..., ge=1, le=MAX_PDF_PAGES),
+    replacements: str = Form(...),
+    font_id: str = Form("noto-naskh-arabic"),
+    confirm_layout: bool = Form(False),
+    allow_risky_preview: bool = Form(False),
+):
+    """Replace several OCR regions on one scanned-only page in a new PDF copy."""
+    _guard_expensive_request(request, "pdf-scanned-text-replace-regions", client_limit=2, global_limit=5)
+    if confirm_layout is not True:
+        raise HTTPException(400, "Explicit layout confirmation is required.")
+    limit_bytes = MAX_UPLOAD_MB * 1024 * 1024
+    raw = await file.read(limit_bytes + 1)
+    await file.close()
+    if len(raw) > limit_bytes:
+        raise HTTPException(413, f"PDF exceeds the {MAX_UPLOAD_MB} MB upload limit.")
+    if not raw.startswith(b"%PDF-"):
+        raise HTTPException(400, "The uploaded file does not have a PDF header.")
+    try:
+        regions = json.loads(replacements)
+        if not isinstance(regions, list) or not regions:
+            raise ValueError("أرسل قائمة بمناطق الاستبدال.")
+        font_text = " ".join(str(item.get("replacement_text", "")) for item in regions if isinstance(item, dict))
+        font_path = resolve_table_font(font_id, font_text)
+        result, details = await _run_cpu(partial(
+            replace_scanned_page_regions,
+            raw,
+            page_number=page_number,
+            replacements=regions,
+            font_path=font_path,
+            confirm_layout=True,
+            allow_risky_preview=allow_risky_preview,
+        ))
+    except (ValueError, TypeError, cv2.error, pymupdf.FileDataError, pymupdf.EmptyFileError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return Response(
+        content=result,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": 'attachment; filename="alfalqi-scanned-text-edited.pdf"',
+            "X-Source-Modified": "false",
+            "X-Manual-Review-Required": "true",
+            "X-Page-Flattened": "true",
+            "X-Replacement-Count": str(details["replacement_count"]),
+        },
+    )
 
 
 @app.post("/api/document/parse")
