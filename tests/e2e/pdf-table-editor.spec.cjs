@@ -57,7 +57,13 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     const dialog = page.getByRole("dialog", { name: "فحص وتحرير بيانات الجدول" });
     await dialog.waitFor({ state: "visible" });
     const firstCell = dialog.getByLabel("الصف 1 العمود 1");
+    // Explicitly focus the textarea before editing so the UI's selection state
+    // is exercised just as a user selecting a cell would be.
+    await firstCell.click();
     await firstCell.fill("الاسم المعدّل");
+    const selectedStatus = dialog.locator("p").filter({ hasText: "الخلية المحددة" });
+    if (await selectedStatus.count() !== 1)
+      throw new Error("Focusing the table cell did not update the selected-cell status. Dialog text: " + await dialog.innerText());
     const pdfDownloadPromise = page.waitForEvent("download").then(download => ({ download })).catch(error => ({ error }));
     await page.getByRole("button", { name: "كتابة الخلية المحددة في PDF" }).click();
     if (writeRequests !== 1) {
