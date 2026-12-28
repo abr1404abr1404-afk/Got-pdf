@@ -68,7 +68,10 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     await page.getByRole("button", { name: "كتابة الخلية المحددة في PDF" }).click();
     if (writeRequests !== 1) {
       const statusText = await dialog.locator('[role="status"]').innerText().catch(() => "no status");
-      throw new Error("Expected one cell-write request; got " + writeRequests + ". UI status: " + statusText);
+      const workspaceText = await dialog.locator("p").filter({ hasText: "الخلية المحددة" }).first().innerText().catch(() => "no selected-cell status");
+      const toastText = await page.locator("#toast").innerText().catch(() => "no toast");
+      const dialogText = await dialog.innerText().catch(() => "no dialog text");
+      throw new Error("Expected one cell-write request; got " + writeRequests + ". Outer status: " + statusText + ". Workspace status: " + workspaceText + ". Toast: " + toastText + ". Dialog: " + dialogText);
     }
     const downloadResult = await pdfDownloadPromise;
     if (downloadResult.error) {
