@@ -153,6 +153,49 @@ class ApiDocumentFeatureTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(response.status_code, 400)
 
+    async def test_raster_text_replacement_returns_validated_non_persistent_png_preview(self):
+        from PIL import features
+        if not features.check_feature("raqm"):
+            self.skipTest("Pillow libraqm is not available")
+        response = await self.client.post(
+            "/api/image/text-replace/preview",
+            files={"file": ("poster.png", make_ocr_image("OLD"), "image/png")},
+            data={
+                "bbox": json.dumps([35, 65, 600, 210]),
+                "replacement_text": "نص جديد",
+                "font_id": "noto-naskh-arabic",
+                "alignment": "right",
+                "color": "#202020",
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text[:500])
+        payload = response.json()
+        self.assertTrue(payload["preview_image"].startswith("data:image/png;base64,"))
+        self.assertFalse(payload["applied"])
+        self.assertTrue(payload["details"]["source_unchanged"])
+        self.assertTrue(payload["details"]["outside_region_unchanged"])
+        self.assertGreater(payload["details"]["font_size_used"], 5)
+
+    async def test_raster_text_replacement_rejects_untrusted_font_and_bad_color(self):
+        common = {
+            "bbox": json.dumps([35, 65, 600, 210]),
+            "replacement_text": "نص جديد",
+            "alignment": "right",
+            "color": "#202020",
+        }
+        response = await self.client.post(
+            "/api/image/text-replace/preview",
+            files={"file": ("poster.png", make_ocr_image("OLD"), "image/png")},
+            data={**common, "font_id": "../../etc/passwd"},
+        )
+        self.assertEqual(response.status_code, 400)
+        response = await self.client.post(
+            "/api/image/text-replace/preview",
+            files={"file": ("poster.png", make_ocr_image("OLD"), "image/png")},
+            data={**common, "font_id": "noto-naskh-arabic", "color": "red"},
+        )
+        self.assertEqual(response.status_code, 400)
+
     async def test_pdf_ocr_route_processes_a_scanned_page(self):
         scanned = pymupdf.open()
         page = scanned.new_page(width=550, height=150)
