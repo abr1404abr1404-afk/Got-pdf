@@ -222,7 +222,7 @@ class ApiDocumentFeatureTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(response.status_code, 200, response.text[:500])
         self.assertEqual(response.headers.get("x-replacement-count"), "1")
-        self.assertTrue(response.content.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+        self.assertTrue(response.content.startswith(b"\x89PNG\r\n\x1a\n"))
 
     async def test_scanned_pdf_multi_region_route_returns_new_pdf_attachment(self):
         from PIL import features
