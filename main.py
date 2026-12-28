@@ -46,7 +46,7 @@ from deployment_config import validate_cors_origins
 from office_conversion import InvalidPdfOutput, OutputTooLarge, read_limited_pdf_response
 from document_layout import analyze_layout, attach_table_regions
 from text_style import analyze_text_style
-from image_cleanup import preview_text_removal
+from image_cleanup import preview_text_removal, stage_text_replacement, validate_staged_text_replacement
 from pdf_scanned_text_writer import replace_scanned_page_text
 from paddle_vl_client import PaddleVLError, parse_with_paddle_vl
 from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, should_try_paddle_fallback, should_route_nuqta
@@ -4383,6 +4383,61 @@ async def image_text_cleanup_preview(request: Request, file: UploadFile = File(.
     import base64
     return {"preview_image":"data:image/png;base64,"+base64.b64encode(encoded).decode("ascii"),"width":int(preview.shape[1]),"height":int(preview.shape[0]),"details":details,"applied":False,"message":"هذه معاينة فقط؛ لم يتم تعديل الملف الأصلي."}
 
+
+@app.post("/api/image/text-replace/preview")
+async def image_text_replace_preview(
+    request: Request,
+    file: UploadFile = File(...),
+    bbox: str = Form(...),
+    replacement_text: str = Form(..., min_length=1, max_length=1000),
+    font_id: str = Form("noto-naskh-arabic"),
+    alignment: str = Form("right"),
+    color: str = Form("#202020"),
+    allow_risky_preview: bool = Form(False),
+):
+    """Return a non-persistent replacement preview for one raster-image text region."""
+    _guard_expensive_request(request, "image-text-replace", client_limit=3, global_limit=8)
+    data = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
+    _check_size(data)
+    image = _decode_image(data)
+    try:
+        region = json.loads(bbox)
+        font_path = resolve_table_font(font_id, replacement_text)
+        if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            raise ValueError("لون النص يجب أن يكون بصيغة HEX مثل #202020.")
+        rgb = tuple(int(color[index:index + 2], 16) for index in (1, 3, 5))
+        stage = await _run_cpu(
+            stage_text_replacement, image, region, replacement_text, font_path,
+            color=rgb, alignment=alignment, method="telea",
+            allow_risky_preview=allow_risky_preview,
+        )
+        validation = validate_staged_text_replacement(stage, image)
+        candidate = stage["candidate_image"]
+        ok, encoded = cv2.imencode(".png", candidate, [cv2.IMWRITE_PNG_COMPRESSION, 3])
+        if not ok:
+            raise ValueError("تعذّر ترميز معاينة الصورة الناتجة.")
+    except (ValueError, TypeError, cv2.error) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    import base64
+    details = {
+        "bbox": stage["bbox"],
+        "font_size_used": stage["font_size_used"],
+        "color_rgb": stage["color_rgb"],
+        "alignment": stage["alignment"],
+        "removal_preview": stage["removal_preview"],
+        "outside_region_unchanged": validation["valid"],
+        "source_unchanged": True,
+        "applied": False,
+        "limitations": stage["limitations"],
+    }
+    return {
+        "preview_image": "data:image/png;base64," + base64.b64encode(encoded).decode("ascii"),
+        "width": int(candidate.shape[1]),
+        "height": int(candidate.shape[0]),
+        "details": details,
+        "applied": False,
+        "message": "هذه معاينة لصورة جديدة فقط؛ لم يتم تعديل الأصل أو حفظه على الخادم.",
+    }
 
 
 @app.post("/api/pdf/scanned-text/replace")
