@@ -462,11 +462,30 @@ This addendum checks the current PR #87 branch after the original 2026-12-06 sou
 ### Confirmed from `index.html`
 
 - The browser dynamically injects Tesseract.js **5.1.1** from `https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js`.
-- The first-run helper `prepareOcrRuntime()` requests `ara` and `eng` with `langPath: "https://tessdata.projectnaptha.com/4.0.0_best"`.
-- The helper does not pass `workerPath` or `corePath`. In upstream Tesseract.js 5.1.1 source, the default worker is `https://cdn.jsdelivr.net/npm/tesseract.js@v5.1.1/dist/worker.min.js`; the core defaults to `https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.1.1`. Because the current call uses OEM `1` (LSTM-only), the core loader selects `tesseract-core-simd-lstm.wasm.js` when SIMD is supported or `tesseract-core-lstm.wasm.js` otherwise. The underlying WASM fetches still need a network trace to establish exact binary URLs and packaging.
+- The first-run helper `prepareOcrRuntime()` requests `ara` and `eng` with `langPath: "https://tessdata.projectnaptha.com/4.0.0_best"`. The upstream `naptha/tessdata` README marks `tessdata.projectnaptha.com` as deprecated and no longer updated; the current helper still points to that legacy host.
+- The helper does not pass `workerPath` or `corePath`. Upstream Tesseract.js 5.1.1 defaults to `https://cdn.jsdelivr.net/npm/tesseract.js@v5.1.1/dist/worker.min.js` for the worker and `https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.1.1` for the core. The matching `tesseract.js-core` 5.1.1 package contains the LSTM variants `tesseract-core-simd-lstm.wasm.js` and `tesseract-core-lstm.wasm.js`; the loader selects one according to SIMD support. The selected JS loader then locates its matching WASM binary. Exact browser requests still need a network trace.
 - The worker is created with `cacheMethod: "write"` and `cachePath: "alfalqi-ocr-v1"`. This is not a verified installation manifest: there is no per-file SHA-256 verification, no inventory check for worker/core/WASM/language files, and no proof that every required asset remains cached after a browser restart.
 - `navigator.storage.persist()` is best-effort only; the code ignores failure and does not verify persistent storage was granted.
 - If worker creation with the explicit language path fails, the code retries without that path. This fallback can select Tesseract.js defaults and must be included in the eventual network-policy tests rather than treated as same-origin behavior.
+
+### Language-data correction and preferred package source
+
+The current `4.0.0_best` directory is not the default data set for OEM 1. The upstream `naptha/tessdata` README documents `4.0.0_best_int` as the default LSTM-only data and states that per-language npm packages are published as `@tesseract.js-data/{lang}`. Candidate package files for this application's current languages are:
+
+- `@tesseract.js-data/ara@1.0.0/4.0.0_best_int/ara.traineddata.gz`
+- `@tesseract.js-data/eng@1.0.0/4.0.0_best_int/eng.traineddata.gz`
+
+The package metadata declares MIT licensing. These are candidate replacements, not drop-in equivalents for the current `4.0.0_best` files. Do not switch automatically: first compare Arabic and English OCR quality and performance on the same approved test corpus. Before admission to a runtime manifest, verify each npm archive's registry SRI, extracted traineddata SHA-256, byte size, and included license notices. The Arabic package SRI has not yet been independently established in this audit.
+
+### Package integrity candidates
+
+An independently published package-lock record for Tesseract.js 5.1.1 reports these npm archive integrity values; verify them against npm registry metadata before using them as build pins:
+
+- `tesseract.js@5.1.1`: `sha512-lzVl/Ar3P3zhpUT31NjqeCo1f+D5+YfpZ5J62eo2S14QNVOmHBTtbchHm/YAbOOOzCegFnKf4B3Qih9LuldcYQ==`
+- `tesseract.js-core@5.1.1`: `sha512-KX3bYSU5iGcO1XJa+QGPbi+Zjo2qq6eBhNjSGR5E5q0JtzkoipJKOUQD7ph8kFyteCEfEQ0maWLu8MCXtvX5uQ==`
+- `@tesseract.js-data/eng@1.0.0`: `sha512-mbTumm6KQPUHyzTPQaF3ObXYnx0SqqfV2nabqFVQBwD6Kl7PhGSLSzOlfFTWy0P3BjghaSKA2W9GB19Jk+ZcTg==`
+
+These values are audit leads only, not an approved manifest. The exact npm registry metadata and the missing Arabic SRI must be verified before a downloader is implemented.
 
 ### Current classification
 
