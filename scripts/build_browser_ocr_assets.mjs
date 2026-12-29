@@ -51,9 +51,7 @@ const packages = [
     integrity: "sha512-bB60Av6dsv9LRUrlaM6SgnAwjUpdbanw9Jf3mbhDCZAhX7Cp8u7YjI8EWfCvMhH3R2QJT/2EA8cijqPANOhwaA==",
     license: "MIT",
     files: [["4.0.0_best_int/ara.traineddata.gz", "lang/ara.traineddata.gz"]],
-    notices: [
-      ["MIT-PERMISSION.txt", "licenses/ara-MIT-PERMISSION.txt"]
-    ]
+    notices: []
   },
   {
     name: "@tesseract.js-data/eng",
@@ -62,9 +60,7 @@ const packages = [
     integrity: "sha512-mbTumm6KQPUHyzTPQaF3ObXYnx0SqqfV2nabqFVQBwD6Kl7PhGSLSzOlfFTWy0P3BjghaSKA2W9GB19Jk+ZcTg==",
     license: "MIT",
     files: [["4.0.0_best_int/eng.traineddata.gz", "lang/eng.traineddata.gz"]],
-    notices: [
-      ["MIT-PERMISSION.txt", "licenses/eng-MIT-PERMISSION.txt"]
-    ]
+    notices: []
   }
 ];
 
@@ -118,7 +114,7 @@ async function writeSourceNotice(pkg, emitted) {
     "Upstream repository: https://github.com/naptha/tessdata",
     `Declared package license: ${pkg.license}`,
     "Package archive integrity is recorded in static/runtime-manifest.json.",
-    "This notice records package metadata; it is not a substitute for the accompanying MIT permission text."
+    "The package metadata declares the MIT license. Consult the upstream package and repository for the applicable license terms."
   ].join("\\n") + "\\n";
   const destination = path.join(OUTPUT, "licenses", filename);
   await fs.mkdir(path.dirname(destination), { recursive: true });
