@@ -139,3 +139,10 @@ Got-pdf/
 يعد البرنامج مستوفيًا للهدف عندما يستطيع المستخدم تشغيل الوظائف الأساسية دون تسجيل لدى طرف ثالث، ودون مفتاح API مدفوع، ودون اشتراك، وتكون جميع ملفات التشغيل المطلوبة موزعة من نطاق الفلقي أو ضمن حزمة الخادم. قد تبقى بعض الميزات المتقدمة اختيارية بسبب حجم النماذج أو موارد الجهاز، لكن يجب وصفها بوضوح وعدم عرضها كأنها متاحة قبل التحقق.
 
 هذه الخطة لا تعني أن كل البنود منفذة الآن. حالة كل مرحلة يجب أن تتبع الكود واختبارات CI الفعلية، لا التوثيق وحده.
+## 10. Implementation progress — 2026-12-29
+
+PR #87 now contains `scripts/build_browser_ocr_assets.mjs`. It downloads pinned Tesseract.js 5.1.1, Tesseract.js-core 5.1.1, and the Arabic/English `@tesseract.js-data` 1.0.0 npm archives; verifies each archive's SHA-512 SRI before extraction; copies only the required browser files and license notices; and generates `static/runtime-manifest.json` with byte sizes and SHA-256 for every emitted asset.
+
+The `frontend-static` CI job runs this builder, and the GitHub Pages deployment workflow runs it before uploading the site artifact. This avoids committing large binary model files through the GitHub contents API and makes the same-origin asset bundle reproducible during CI/deployment.
+
+**Not complete yet:** the generated bundle is not yet wired into `index.html`; the browser still loads Tesseract.js and language data from external hosts. The generated manifest is a build artifact, not yet consumed by a verified first-run installer. The candidate `4.0.0_best_int` language files must be accuracy/performance-compared with the current `4.0.0_best` data before the runtime switches to them. A clean-browser test with external network access blocked is still required. Do not mark stages B–D complete until those integration and offline acceptance tests pass.
