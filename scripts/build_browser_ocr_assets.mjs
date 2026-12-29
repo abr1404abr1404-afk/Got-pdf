@@ -131,8 +131,8 @@ async function main() {
     const manifest = {
       schemaVersion: 1,
       runtime: "browser-ocr",
-      packages: packages.map(({ name, version, url, integrity, license }) => ({
-        name, version, url, integrity, license
+      packages: packages.map(({ name, version, integrity, license }) => ({
+        name, version, source: "npm registry package", integrity, license
       })),
       assets: emitted.sort((a, b) => a.path.localeCompare(b.path))
     };
