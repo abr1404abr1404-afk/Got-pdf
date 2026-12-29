@@ -28,7 +28,7 @@ const packages = [
       ["dist/tesseract.min.js", "tesseract.min.js"],
       ["dist/worker.min.js", "worker.min.js"]
     ],
-    notices: [["LICENSE", "licenses/tesseract.js-LICENSE"]]
+    notices: [["LICENSE.md", "licenses/tesseract.js-LICENSE.md"]]
   },
   {
     name: "tesseract.js-core",
