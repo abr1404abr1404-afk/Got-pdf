@@ -482,3 +482,19 @@ This addendum checks the current PR #87 branch after the original 2026-12-06 sou
 **Do not generate `static/runtime-manifest.json` from guessed paths.** The next safe implementation step is a reproducible asset-acquisition/build script that records the actual upstream package files, exact versions, license notices, byte sizes and SHA-256 values; a browser network-trace test must then prove that the configured worker/core/language paths match those files. Until those checks pass, browser OCR remains CDN-dependent during setup and is not considered independently packaged.
 
 The server-side Tesseract installation is a separate deployment concern. It must be verified inside both Docker images and must not be conflated with browser cache installation. No production environment variable, Render setting, or OCR privacy policy was changed by this audit.
+### Verified Tesseract.js-core package inventory
+
+Inspection of the upstream `tesseract.js-core` v5.1.1 package metadata and tagged repository confirms that the four LSTM core variants are published package files (license: Apache-2.0):
+
+| File | Upstream v5.1.1 size (bytes) |
+|---|---:|
+| `tesseract-core-lstm.wasm.js` | 3,938,277 |
+| `tesseract-core-lstm.wasm` | 2,859,424 |
+| `tesseract-core-simd-lstm.wasm.js` | 3,938,657 |
+| `tesseract-core-simd-lstm.wasm` | 2,859,709 |
+
+The same package also publishes non-LSTM/legacy variants; the current Got-pdf browser worker is initialized with OEM `1` (LSTM-only), so these four are the relevant core pairings for that configuration. The JS loader selects the SIMD or non-SIMD LSTM variant; the selected `.wasm.js` loader locates its matching `.wasm` binary.
+
+The Tesseract.js v5.1.1 lockfile resolves `tesseract.js-core` to exactly v5.1.1 and records the npm tarball SRI as `sha512-KX3bYSU5iGcO1XJa+QGPbi+Zjo2qq6eBhNjSGR5E5q0JtzkoipJKOUQD7ph8kFyteCEfEQ0maWLu8MCXtvX5uQ==`. This verifies the upstream package archive identity, not the individual extracted files. A build downloader must verify the tarball SRI before extraction, then generate and commit or publish per-file SHA-256 values in the runtime manifest.
+
+**Still unverified:** exact Tesseract.js `dist/tesseract.min.js` and `dist/worker.min.js` archive contents/size, exact `4.0.0_best` Arabic and English traineddata bytes, their hashes, and whether the current projectnaptha host serves compressed variants. These must be pinned from the exact source used by the existing runtime before switching URLs. The current branch has not yet vendored these assets or made browser OCR CDN-independent.
