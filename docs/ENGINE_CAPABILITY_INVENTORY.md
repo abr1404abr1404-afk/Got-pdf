@@ -455,3 +455,30 @@ The paired five-page Muharaf handwriting benchmark recorded mean CER of 47.63% f
 - Expand real-file mixed-page OCR validation across rotated pages, multiple image regions, and difficult overlap cases while preserving bounded resource use and review-required provenance.
 - Connect handwriting/decorative analysis candidates to user-reviewed editable text objects while preserving confidence, provenance and source geometry.
 - Add real-file round-trip tests for native text, image edits, OCR layers, redaction, overlays, PDFium/EditCore, handwriting, decorative lettering, mixed pages, tables, forms and complex backgrounds.
+## 10. Follow-up audit — browser OCR runtime (2026-12-29)
+
+This addendum checks the current PR #87 branch after the original 2026-12-06 source inventory. It does not claim that the planned independent runtime has shipped.
+
+### Confirmed from `index.html`
+
+- The browser dynamically injects Tesseract.js **5.1.1** from `https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js`.
+- The first-run helper `prepareOcrRuntime()` requests `ara` and `eng` with `langPath: "https://tessdata.projectnaptha.com/4.0.0_best"`.
+- Tesseract.js worker/core paths are not explicitly pinned by the helper. Their effective URLs therefore depend on Tesseract.js 5.1.1 defaults and must be captured in a browser network trace before writing an asset manifest.
+- The worker is created with `cacheMethod: "write"` and `cachePath: "alfalqi-ocr-v1"`. This is not a verified installation manifest: there is no per-file SHA-256 verification, no inventory check for worker/core/WASM/language files, and no proof that every required asset remains cached after a browser restart.
+- `navigator.storage.persist()` is best-effort only; the code ignores failure and does not verify persistent storage was granted.
+- If worker creation with the explicit language path fails, the code retries without that path. This fallback can select Tesseract.js defaults and must be included in the eventual network-policy tests rather than treated as same-origin behavior.
+
+### Current classification
+
+| Asset / behavior | Verified state | Required next action |
+|---|---|---|
+| Tesseract.js loader | 5.1.1, external jsDelivr URL | Pin and serve from the Alfalqi origin |
+| Arabic/English trained data | External projectnaptha URL, `4.0.0_best` | Resolve exact files, licenses, sizes and SHA-256; host same-origin |
+| Worker script | URL not explicitly configured in current helper | Capture actual resolved request and pin it |
+| Core JavaScript/WASM variants | URL not explicitly configured in current helper | Capture all variants actually requested by supported browsers; include only verified assets |
+| Browser cache | Tesseract cache path configured | Replace the readiness flag with manifest/hash/cache verification |
+| Offline OCR acceptance | Not established by source inspection | Add clean-profile test with external network blocked after installation |
+
+**Do not generate `static/runtime-manifest.json` from guessed paths.** The next safe implementation step is a reproducible asset-acquisition/build script that records the actual upstream package files, exact versions, license notices, byte sizes and SHA-256 values; a browser network-trace test must then prove that the configured worker/core/language paths match those files. Until those checks pass, browser OCR remains CDN-dependent during setup and is not considered independently packaged.
+
+The server-side Tesseract installation is a separate deployment concern. It must be verified inside both Docker images and must not be conflated with browser cache installation. No production environment variable, Render setting, or OCR privacy policy was changed by this audit.
