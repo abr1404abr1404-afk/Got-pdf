@@ -130,6 +130,8 @@ jobs:
           node-version: "20"
       - name: Build integrity-pinned browser OCR assets
         run: node scripts/build_browser_ocr_assets.mjs
+      - name: Verify generated browser OCR manifest and asset hashes
+        run: node scripts/check_browser_ocr_manifest.mjs
       - name: Validate frontend scripts and local assets
         run: node scripts/check_frontend.mjs
       - name: Test PDF.js canonical document adapter
