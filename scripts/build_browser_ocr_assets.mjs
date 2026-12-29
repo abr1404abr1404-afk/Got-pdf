@@ -115,7 +115,7 @@ async function writeSourceNotice(pkg, emitted) {
     `Declared package license: ${pkg.license}`,
     "Package archive integrity is recorded in static/runtime-manifest.json.",
     "The package metadata declares the MIT license. Consult the upstream package and repository for the applicable license terms."
-  ].join("\\n") + "\\n";
+  ].join("\n") + "\n";
   const destination = path.join(OUTPUT, "licenses", filename);
   await fs.mkdir(path.dirname(destination), { recursive: true });
   const bytes = Buffer.from(content, "utf8");
