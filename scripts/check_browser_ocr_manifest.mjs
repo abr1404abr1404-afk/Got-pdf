@@ -21,9 +21,8 @@ const expected = [
   "vendor/ocr/licenses/tesseract.js-LICENSE.md",
   "vendor/ocr/licenses/tesseract.js-core-LICENSE",
   "vendor/ocr/licenses/ara-SOURCE-NOTICE.txt",
-  "vendor/ocr/licenses/ara-MIT-PERMISSION.txt",
   "vendor/ocr/licenses/eng-SOURCE-NOTICE.txt",
-  "vendor/ocr/licenses/eng-MIT-PERMISSION.txt"
+  "vendor/ocr/licenses/eng-SOURCE-NOTICE.txt"
 ].sort();
 
 function fail(message) {
