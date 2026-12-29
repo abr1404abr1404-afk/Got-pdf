@@ -52,7 +52,6 @@ const packages = [
     license: "MIT",
     files: [["4.0.0_best_int/ara.traineddata.gz", "lang/ara.traineddata.gz"]],
     notices: [
-      ["UPSTREAM-DECLARATION.txt", "licenses/ara-UPSTREAM-DECLARATION.txt"],
       ["MIT-PERMISSION.txt", "licenses/ara-MIT-PERMISSION.txt"]
     ]
   },
@@ -64,7 +63,6 @@ const packages = [
     license: "MIT",
     files: [["4.0.0_best_int/eng.traineddata.gz", "lang/eng.traineddata.gz"]],
     notices: [
-      ["UPSTREAM-DECLARATION.txt", "licenses/eng-UPSTREAM-DECLARATION.txt"],
       ["MIT-PERMISSION.txt", "licenses/eng-MIT-PERMISSION.txt"]
     ]
   }
@@ -111,6 +109,28 @@ async function copyRequired(sourceRoot, sourceRelative, destinationRelative, emi
   });
 }
 
+async function writeSourceNotice(pkg, emitted) {
+  const language = pkg.name.endsWith("/ara") ? "Arabic" : "English";
+  const filename = pkg.name.endsWith("/ara") ? "ara-SOURCE-NOTICE.txt" : "eng-SOURCE-NOTICE.txt";
+  const content = [
+    `Package: ${pkg.name}@${pkg.version}`,
+    `Language data: ${language} Tesseract traineddata`,
+    "Upstream repository: https://github.com/naptha/tessdata",
+    `Declared package license: ${pkg.license}`,
+    "Package archive integrity is recorded in static/runtime-manifest.json.",
+    "This notice records package metadata; it is not a substitute for the accompanying MIT permission text."
+  ].join("\\n") + "\\n";
+  const destination = path.join(OUTPUT, "licenses", filename);
+  await fs.mkdir(path.dirname(destination), { recursive: true });
+  const bytes = Buffer.from(content, "utf8");
+  await fs.writeFile(destination, bytes);
+  emitted.push({
+    path: `vendor/ocr/licenses/${filename}`,
+    bytes: bytes.length,
+    sha256: digest("sha256", bytes),
+  });
+}
+
 async function main() {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "got-pdf-ocr-assets-"));
   try {
@@ -125,6 +145,9 @@ async function main() {
       }
       for (const [from, to] of pkg.notices) {
         await copyRequired(extracted, from, to, emitted);
+      }
+      if (pkg.name.startsWith("@tesseract.js-data/")) {
+        await writeSourceNotice(pkg, emitted);
       }
     }
 
