@@ -965,7 +965,54 @@ window.imgOcr=async function(pg,lang,auto,engine){
     const tableCount=(pg.tables||[]).length;
     ocrSucceeded=true;
     toast(keep.length?"تم التعرّف على "+keep.length+" سطرًا"+(window.__ALFALQI_LAST_OCR_ENGINE?" باستخدام "+window.__ALFALQI_LAST_OCR_ENGINE:"")+(tableCount?" واكتشاف "+tableCount+" جدول. يمكنك تصديرها CSV من شريط الصفحة.":"")+". فعّل «تعديل النص» واضغط أي سطر لمراجعته.":"لم أجد نصًا واضحًا في الصورة. جرّب لغة أخرى أو ارفع الدقة.");
-  }catch(e){console.error(e);toast("تعذّر تحليل النص: يحتاج إنترنت ولا يعمل داخل تطبيق Claude، افتح الملف مباشرة من Safari. ("+((e&&e.message)||e)+")")}
+  }catch(e){
+    console.error("Browser-local OCR failed; checking the app-hosted local OCR fallback.",e);
+    const serviceBase=typeof apiBase==="function"?apiBase():"";
+    if(serviceBase&&pg.src?.blob&&confirm("تعذّر تشغيل OCR داخل المتصفح. يمكن استخدام محرك Tesseract العربي المثبّت على خادم البرنامج نفسه. ستُرسل صورة الصفحة إلى خادم Got-pdf فقط لمعالجتها، ولن تُرسل إلى مزوّد OCR خارجي. هل توافق؟")){
+      try{
+        toast("جارٍ تحليل الصفحة بمحرك Tesseract المثبّت في خادم البرنامج…");
+        const form=new FormData();
+        form.append("file",pg.src.blob,"scanned-page.png");
+        form.append("language",lang||"ara+eng");
+        form.append("engine","tesseract");
+        const response=await fetch(serviceBase+"/api/ocr/image",{method:"POST",body:form});
+        const payload=await response.json().catch(()=>({}));
+        if(!response.ok)throw new Error(payload.detail?.message||payload.detail||"تعذّر تشغيل محرك OCR في خادم البرنامج.");
+        const imageWidth=Math.max(1,Number(payload.image_width)||dw);
+        const imageHeight=Math.max(1,Number(payload.image_height)||dh);
+        const scaleX=dw/imageWidth,scaleY=dh/imageHeight;
+        const serverLines=(payload.lines||[]).map(line=>{
+          const box=line.bbox||[];
+          if(!Array.isArray(box)||box.length!==4)return null;
+          const values=box.map(Number);
+          if(!values.every(Number.isFinite))return null;
+          return {t:String(line.text||"").trim().replace(/\\s+/g," "),c:Number(line.confidence)||0,
+            x0:ox+values[0]*scaleX,x1:ox+values[2]*scaleX,
+            y0:oy+values[1]*scaleY,y1:oy+values[3]*scaleY,
+            engine:"Tesseract على خادم Got-pdf"};
+        }).filter(line=>line&&line.t&&line.x1>line.x0&&line.y1>line.y0);
+        if(!serverLines.length)throw new Error("لم يستخرج المحرك نصًا واضحًا من الصفحة.");
+        pg.ocr=serverLines;
+        pg.tables=Array.isArray(payload.tables)?payload.tables:[];
+        pg.ocrQuality={score_type:"server_ocr_review_required",review_recommended:true,
+          warnings:["server_ocr_requires_manual_review"],metrics:{line_count:serverLines.length,
+          mean_confidence:Math.round(serverLines.reduce((sum,line)=>sum+line.c,0)/serverLines.length)}};
+        window.__ALFALQI_LAST_OCR_ENGINE="Tesseract المحلي على خادم Got-pdf";
+        window.__alfalqiLastOcrDiagnostics={stage:"complete",engine:"self-hosted-tesseract",
+          keptLines:serverLines.length,imageWidth,imageHeight,sourceWidth:dw,sourceHeight:dh};
+        render();
+        if(!editing)document.getElementById("edt").click();
+        ocrSucceeded=true;
+        toast("اكتمل OCR عبر Tesseract المثبّت في خادم البرنامج: "+serverLines.length+" سطرًا. راجع النصوص قبل التحرير.");
+        return;
+      }catch(serverError){
+        console.error("App-hosted OCR fallback failed.",serverError);
+        toast("تعذّر OCR المحلي والخادم: "+((serverError&&serverError.message)||serverError));
+      }
+    }else{
+      toast("تعذّر OCR داخل المتصفح: "+((e&&e.message)||e)+(serviceBase?" لم توافق على إرسال الصفحة إلى خادم البرنامج.":" لم يُضبط عنوان خادم البرنامج."));
+    }
+  }
   finally{window.GotPdfDevice?.reportOcrOutcome({success:ocrSucceeded,elapsedMs:Date.now()-ocrStartedAt});window.ocrBusy=false}
 };
 })();
