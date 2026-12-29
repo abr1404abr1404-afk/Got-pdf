@@ -1,9 +1,10 @@
 /* Alfalqi PDF app-shell service worker.
-   Cache public UI fonts for offline use; never cache API responses, OAuth tokens,
-   user documents, or Drive content. */
+   Cache public UI assets and pinned engine files for offline use; never cache API
+   responses, OAuth tokens, user documents, or Drive content. */
 const CACHE_PREFIX = "alfalqi-pdf-";
-const CACHE_VERSION = "shell-v6";
+const CACHE_VERSION = "shell-v7";
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
+const PDFIUM_REVISION = "3f6b6114b166760de18923d9e737932a5c0adbcb";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -48,7 +49,18 @@ function isCacheableExternalAsset(url, request) {
   }
   if (url.hostname === "fonts.googleapis.com") return request.destination === "style";
   if (url.hostname === "fonts.gstatic.com") return request.destination === "font";
-  return false;
+  let pinnedPdfiumPath;
+  if (url.hostname === "cdn.jsdelivr.net") {
+    pinnedPdfiumPath = "/gh/alam00000/bentopdf-pdfium-viewer@" + PDFIUM_REVISION +
+      "/packages/pdfium/src/vendor/";
+  } else if (url.hostname === "raw.githubusercontent.com") {
+    pinnedPdfiumPath = "/alam00000/bentopdf-pdfium-viewer/" + PDFIUM_REVISION +
+      "/packages/pdfium/src/vendor/";
+  } else {
+    return false;
+  }
+  return url.pathname === pinnedPdfiumPath + "pdfium.js" ||
+    url.pathname === pinnedPdfiumPath + "pdfium.wasm";
 }
 
 async function cachedExternalAsset(request) {
@@ -107,7 +119,7 @@ self.addEventListener("fetch", event => {
     return;
   }
 
-  // Only cache the exact, non-sensitive public libraries and web fonts used by the UI.
+  // Only cache exact, pinned, non-sensitive public assets and fonts.
   if (isCacheableExternalAsset(url, request)) {
     event.respondWith(cachedExternalAsset(request));
   }

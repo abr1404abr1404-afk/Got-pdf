@@ -136,3 +136,5 @@ jobs:
         run: node --test --test-reporter=spec tests/ui/smart-edit-ocr-integration.test.mjs
       - name: Test local-first device runtime
         run: node --check device-runtime.js && node --check local-image-worker.js && node tests/ui/device-runtime.test.mjs
+      - name: Test pinned PDFium offline cache and API exclusion
+        run: node --check sw.js && node --test --test-reporter=spec tests/ui/service-worker-offline.test.mjs
