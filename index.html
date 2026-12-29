@@ -1011,7 +1011,7 @@ window.imgOcr=async function(pg,lang,auto,engine){
           if(!Array.isArray(box)||box.length!==4)return null;
           const values=box.map(Number);
           if(!values.every(Number.isFinite))return null;
-          return {t:String(line.text||"").trim().replace(/\\s+/g," "),c:Number(line.confidence)||0,
+          return {t:String(line.text||"").trim().replace(/\s+/g," "),c:Number(line.confidence)||0,
             x0:ox+values[0]*scaleX,x1:ox+values[2]*scaleX,
             y0:oy+values[1]*scaleY,y1:oy+values[3]*scaleY,
             engine:"Tesseract على خادم Got-pdf"};
