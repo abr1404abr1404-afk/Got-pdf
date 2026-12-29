@@ -475,7 +475,7 @@ The current `4.0.0_best` directory is not the default data set for OEM 1. The up
 - `@tesseract.js-data/ara@1.0.0/4.0.0_best_int/ara.traineddata.gz`
 - `@tesseract.js-data/eng@1.0.0/4.0.0_best_int/eng.traineddata.gz`
 
-The package metadata declares MIT licensing. These are candidate replacements, not drop-in equivalents for the current `4.0.0_best` files. Do not switch automatically: first compare Arabic and English OCR quality and performance on the same approved test corpus. Before admission to a runtime manifest, verify each npm archive's registry SRI, extracted traineddata SHA-256, byte size, and included license notices. The Arabic package SRI has not yet been independently established in this audit.
+The package metadata declares MIT licensing. These are candidate replacements, not drop-in equivalents for the current `4.0.0_best` files. Do not switch automatically: first compare Arabic and English OCR quality and performance on the same approved test corpus. The current build script pins the npm archive SRI for both packages and verifies it before extraction; it then calculates SHA-256 and byte size for every extracted file and preserves the upstream license notices. The SRI values were cross-checked against published package-lock records, but should still be confirmed against npm registry metadata during release review.
 
 ### Package integrity candidates
 
@@ -484,6 +484,7 @@ An independently published package-lock record for Tesseract.js 5.1.1 reports th
 - `tesseract.js@5.1.1`: `sha512-lzVl/Ar3P3zhpUT31NjqeCo1f+D5+YfpZ5J62eo2S14QNVOmHBTtbchHm/YAbOOOzCegFnKf4B3Qih9LuldcYQ==`
 - `tesseract.js-core@5.1.1`: `sha512-KX3bYSU5iGcO1XJa+QGPbi+Zjo2qq6eBhNjSGR5E5q0JtzkoipJKOUQD7ph8kFyteCEfEQ0maWLu8MCXtvX5uQ==`
 - `@tesseract.js-data/eng@1.0.0`: `sha512-mbTumm6KQPUHyzTPQaF3ObXYnx0SqqfV2nabqFVQBwD6Kl7PhGSLSzOlfFTWy0P3BjghaSKA2W9GB19Jk+ZcTg==`
+- `@tesseract.js-data/ara@1.0.0`: `sha512-bB60Av6dsv9LRUrlaM6SgnAwjUpdbanw9Jf3mbhDCZAhX7Cp8u7YjI8EWfCvMhH3R2QJT/2EA8cijqPANOhwaA==`
 
 These values are audit leads only, not an approved manifest. The exact npm registry metadata and the missing Arabic SRI must be verified before a downloader is implemented.
 
