@@ -1,7 +1,7 @@
 name: Real Arabic OCR and native EditCore validation
 on:
   push:
-    branches: [main, "feature/**", "work/**"]
+    branches: [main, "fix/**", "feature/**", "work/**"]
     paths:
       - "index.html"
       - "browser-ocr-runtime.js"
