@@ -19,6 +19,7 @@ from typing import Any
 
 import httpx
 import importlib.util
+import inspect
 
 import cv2
 import numpy as np
@@ -1388,13 +1389,33 @@ def _get_paddle(language: str):
         if paddle_lang in _paddle_instances:
             return _paddle_instances[paddle_lang]
         from paddleocr import PaddleOCR
-        # PaddleOCR 3.x supports Arabic through lang="ar".
+
+        # PaddleOCR 2.x and 3.x expose different constructor options. Filter
+        # options against the installed version instead of retrying with
+        # another version's arguments (which can fail with "show_log").
         try:
-            engine = PaddleOCR(lang=paddle_lang, device="cpu", use_doc_orientation_classify=False,
-                               use_doc_unwarping=False, use_textline_orientation=True, show_log=False)
-        except TypeError:
-            # Compatibility path for PaddleOCR 2.x.
-            engine = PaddleOCR(lang=paddle_lang, use_angle_cls=True, show_log=False, use_gpu=False)
+            parameters = inspect.signature(PaddleOCR).parameters
+        except (TypeError, ValueError):
+            parameters = {}
+
+        kwargs: dict[str, Any] = {"lang": paddle_lang}
+        if "use_textline_orientation" in parameters:
+            kwargs.update({
+                "device": "cpu",
+                "use_doc_orientation_classify": False,
+                "use_doc_unwarping": False,
+                "use_textline_orientation": True,
+            })
+        elif "use_angle_cls" in parameters:
+            kwargs.update({
+                "use_angle_cls": True,
+                "show_log": False,
+                "use_gpu": False,
+            })
+        # If introspection is unavailable, the shared lang argument is the
+        # safest cross-version constructor contract.
+        supported_kwargs = {key: value for key, value in kwargs.items() if key in parameters} if parameters else kwargs
+        engine = PaddleOCR(**supported_kwargs)
         _paddle_instances[paddle_lang] = engine
         return engine
 
