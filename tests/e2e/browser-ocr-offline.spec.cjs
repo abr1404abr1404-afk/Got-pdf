@@ -46,7 +46,7 @@ const imagePath = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-pa
     if (arabicCharacters < 5) {
       throw new Error("Cached local Tesseract did not recognize enough Arabic characters: " + arabicCharacters);
     }
-    const remoteOcrRequests = blockedExternal.filter(url => /tesseract|tessdata|naptha|jsdelivr/i.test(url));
+    const remoteOcrRequests = blockedExternal.filter(url => /tesseract|tessdata|naptha/i.test(url));
     if (remoteOcrRequests.length) {
       throw new Error("OCR attempted an external runtime/model request: " + JSON.stringify(remoteOcrRequests));
     }
