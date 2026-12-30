@@ -127,8 +127,8 @@ OCR_CONCURRENCY = max(1, int(os.getenv("OCR_CONCURRENCY", "1")))
 OCR_QUEUE_WAIT_SECONDS = min(120, max(1, int(os.getenv("OCR_QUEUE_WAIT_SECONDS", "30"))))
 CPU_QUEUE_WAIT_SECONDS = min(180, max(1, int(os.getenv("CPU_QUEUE_WAIT_SECONDS", "90"))))
 OCR_DENOISE = os.getenv("OCR_DENOISE", "false").strip().lower() in {"1", "true", "yes", "on"}
-TESSERACT_TIMEOUT_SECONDS = min(60, max(8, int(os.getenv("TESSERACT_TIMEOUT_SECONDS", "25"))))
-TESSERACT_RETRY_TIMEOUT_SECONDS = min(20, max(4, int(os.getenv("TESSERACT_RETRY_TIMEOUT_SECONDS", "20"))))
+TESSERACT_TIMEOUT_SECONDS = min(60, max(8, int(os.getenv("TESSERACT_TIMEOUT_SECONDS", "45"))))
+TESSERACT_RETRY_TIMEOUT_SECONDS = min(30, max(4, int(os.getenv("TESSERACT_RETRY_TIMEOUT_SECONDS", "30"))))
 TESSERACT_RETRY_MAX_EDGE = min(1200, max(700, int(os.getenv("TESSERACT_RETRY_MAX_EDGE", "800"))))
 OCR_MAX_IMAGE_EDGE = min(2400, max(900, int(os.getenv("OCR_MAX_IMAGE_EDGE", "1400"))))
 PDF_NATIVE_TEXT_MIN_CHARS = max(10, int(os.getenv("PDF_NATIVE_TEXT_MIN_CHARS", "30")))
@@ -1390,10 +1390,13 @@ def _get_paddle(language: str):
         from paddleocr import PaddleOCR
         # PaddleOCR 3.x supports Arabic through lang="ar".
         try:
+            # PaddleOCR 3.x removed the legacy show_log argument. Passing it
+            # raises "Unknown argument: show_log" on current 3.x releases.
             engine = PaddleOCR(lang=paddle_lang, device="cpu", use_doc_orientation_classify=False,
-                               use_doc_unwarping=False, use_textline_orientation=True, show_log=False)
+                               use_doc_unwarping=False, use_textline_orientation=True)
         except TypeError:
-            # Compatibility path for PaddleOCR 2.x.
+            # Compatibility path for PaddleOCR 2.x, whose constructor uses
+            # use_angle_cls/use_gpu and still accepts show_log.
             engine = PaddleOCR(lang=paddle_lang, use_angle_cls=True, show_log=False, use_gpu=False)
         _paddle_instances[paddle_lang] = engine
         return engine
