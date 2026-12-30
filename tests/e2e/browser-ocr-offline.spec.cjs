@@ -1,0 +1,82 @@
+const { chromium } = require("playwright");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const base = process.env.APP_URL || "http://127.0.0.1:4173";
+const imagePath = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-page1.png");
+
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({ serviceWorkers: "allow" });
+  const page = await context.newPage();
+  const blockedExternal = [];
+  try {
+    await page.goto(base, { waitUntil: "domcontentloaded", timeout: 60000 });
+    await page.waitForFunction(() => typeof window.imgPrepareOcr === "function", { timeout: 120000 });
+    await page.evaluate(() => window.imgPrepareOcr());
+    await page.waitForFunction(() => !!window.__alfalqiTessWorker?.worker, { timeout: 120000 });
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload({ waitUntil: "domcontentloaded", timeout: 60000 });
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller, { timeout: 30000 });
+
+    const origin = new URL(base).origin;
+    await context.route("**/*", route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) {
+        blockedExternal.push(url.href);
+        return route.abort();
+      }
+      return route.continue();
+    });
+
+    await page.reload({ waitUntil: "domcontentloaded", timeout: 60000 });
+    await page.waitForFunction(() => typeof window.imgPrepareOcr === "function", { timeout: 120000 });
+    await page.evaluate(() => window.imgPrepareOcr());
+    await page.waitForFunction(() => !!window.__alfalqiTessWorker?.worker, { timeout: 120000 });
+
+    const imageBase64 = fs.readFileSync(imagePath).toString("base64");
+    const recognized = await page.evaluate(async encoded => {
+      const image = new Image();
+      image.src = "data:image/png;base64," + encoded;
+      await image.decode();
+      const result = await window.__alfalqiTessWorker.worker.recognize(image);
+      return String(result?.data?.text || "");
+    }, imageBase64);
+    const arabicCharacters = (recognized.match(/[\u0600-\u06ff]/g) || []).length;
+    if (arabicCharacters < 5) {
+      throw new Error("Cached local Tesseract did not recognize enough Arabic characters: " + arabicCharacters);
+    }
+    const remoteOcrRequests = blockedExternal.filter(url => /tesseract|tessdata|naptha|jsdelivr/i.test(url));
+    if (remoteOcrRequests.length) {
+      throw new Error("OCR attempted an external runtime/model request: " + JSON.stringify(remoteOcrRequests));
+    }
+    const cacheNames = await page.evaluate(() => caches.keys());
+    if (!cacheNames.some(name => name.startsWith("alfalqi-ocr-assets-"))) {
+      throw new Error("No versioned local OCR asset cache remained after offline reload.");
+    }
+    const report = {
+      status: "passed",
+      offline_reload: true,
+      service_worker_controlled: true,
+      local_ocr_cache_present: true,
+      arabic_characters_recognized: arabicCharacters,
+      remote_ocr_requests: remoteOcrRequests,
+      blocked_external_request_count: blockedExternal.length
+    };
+    fs.writeFileSync("browser-ocr-offline-results.json", JSON.stringify(report, null, 2));
+    console.log(JSON.stringify(report));
+  } catch (error) {
+    fs.writeFileSync("browser-ocr-offline-results.json", JSON.stringify({
+      status: "failed",
+      error: error.message,
+      blocked_external: blockedExternal
+    }, null, 2));
+    throw error;
+  } finally {
+    await context.close();
+    await browser.close();
+  }
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
