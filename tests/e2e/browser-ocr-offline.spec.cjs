@@ -34,13 +34,18 @@ const imagePath = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-pa
     await page.waitForFunction(() => !!window.__alfalqiTessWorker?.worker, { timeout: 120000 });
 
     const imageBase64 = fs.readFileSync(imagePath).toString("base64");
-    const recognized = await page.evaluate(async encoded => {
-      const image = new Image();
-      image.src = "data:image/png;base64," + encoded;
-      await image.decode();
-      const result = await window.__alfalqiTessWorker.worker.recognize(image);
-      return String(result?.data?.text || "");
-    }, imageBase64);
+    console.log("Offline OCR: starting recognition with the cached local worker.");
+    const recognized = await Promise.race([
+      page.evaluate(async encoded => {
+        const image = new Image();
+        image.src = "data:image/png;base64," + encoded;
+        await image.decode();
+        const result = await window.__alfalqiTessWorker.worker.recognize(image);
+        return String(result?.data?.text || "");
+      }, imageBase64),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("Offline OCR recognition exceeded 90 seconds.")), 90000))
+    ]);
+    console.log("Offline OCR: recognition finished.");
     const arabicCharacters = (recognized.match(/[\u0600-\u06ff]/g) || []).length;
     if (arabicCharacters < 5) {
       throw new Error("Cached local Tesseract did not recognize enough Arabic characters: " + arabicCharacters);
