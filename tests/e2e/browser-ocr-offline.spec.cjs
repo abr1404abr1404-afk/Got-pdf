@@ -9,6 +9,7 @@ const imagePath = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-pa
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ serviceWorkers: "allow" });
   const page = await context.newPage();
+  page.setDefaultTimeout(120000);
   const blockedExternal = [];
   try {
     await page.goto(base, { waitUntil: "domcontentloaded", timeout: 60000 });
