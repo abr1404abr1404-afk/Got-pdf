@@ -13,7 +13,6 @@ const imagePath = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-pa
   try {
     await page.goto(base, { waitUntil: "domcontentloaded", timeout: 60000 });
     await page.waitForFunction(() => typeof window.imgPrepareOcr === "function", { timeout: 120000 });
-    await page.evaluate(() => window.imgPrepareOcr());
     await page.waitForFunction(() => !!window.__alfalqiTessWorker?.worker, { timeout: 120000 });
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload({ waitUntil: "domcontentloaded", timeout: 60000 });
@@ -31,7 +30,6 @@ const imagePath = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-pa
 
     await page.reload({ waitUntil: "domcontentloaded", timeout: 60000 });
     await page.waitForFunction(() => typeof window.imgPrepareOcr === "function", { timeout: 120000 });
-    await page.evaluate(() => window.imgPrepareOcr());
     await page.waitForFunction(() => !!window.__alfalqiTessWorker?.worker, { timeout: 120000 });
 
     const imageBase64 = fs.readFileSync(imagePath).toString("base64");
