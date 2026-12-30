@@ -146,3 +146,14 @@ PR #87 now contains `scripts/build_browser_ocr_assets.mjs`. It downloads pinned 
 The `frontend-static` CI job runs this builder, and the GitHub Pages deployment workflow runs it before uploading the site artifact. This avoids committing large binary model files through the GitHub contents API and makes the same-origin asset bundle reproducible during CI/deployment.
 
 **Not complete yet:** the generated bundle is not yet wired into `index.html`; the browser still loads Tesseract.js and language data from external hosts. The generated manifest is a build artifact, not yet consumed by a verified first-run installer. The candidate `4.0.0_best_int` language files must be accuracy/performance-compared with the current `4.0.0_best` data before the runtime switches to them. A clean-browser test with external network access blocked is still required. Do not mark stages B–D complete until those integration and offline acceptance tests pass.
+## 11. Implementation progress — 2026-12-30
+
+The browser OCR bundle is now connected to the Tesseract.js call sites on PR #87:
+
+- browser-ocr-runtime.js loads the generated same-origin manifest, validates every emitted asset's byte length and SHA-256 digest, and downloads assets from the application's own origin.
+- Assets are staged in a versioned Cache Storage namespace and promoted only after the full set has downloaded and passed integrity checks. The manifest is retained in Cache Storage so a previously installed runtime can be resolved while offline.
+- sw.js serves the verified OCR asset cache before the general app-shell cache.
+- index.html loads the Tesseract.js bundle, worker, core/WASM files, and Arabic/English trained data from static/vendor/ocr/. The Tesseract creation paths use explicit local worker/core/language paths; the former Tesseract.js CDN and tessdata.projectnaptha.com fallback paths have been removed.
+- The manifest checker now guards the runtime wiring and rejects regressions that reintroduce the external Tesseract hosts or implicit remote worker defaults.
+
+**Validation still pending:** CI must pass on the updated head. The browser test must confirm actual OCR works after the cache is populated, then repeat in a clean browser session with external network access blocked. The optional PaddleOCR adapter still has separate dependencies and is not covered by the Tesseract same-origin change. The 4.0.0_best_int language files also remain a candidate and have not been declared accuracy-equivalent to 4.0.0_best. Do not mark offline acceptance complete or merge PR #87 until these checks pass.
