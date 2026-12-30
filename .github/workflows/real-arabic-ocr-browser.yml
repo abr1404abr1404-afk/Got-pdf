@@ -126,7 +126,7 @@ jobs:
       - name: Build integrity-pinned browser OCR assets
         run: node scripts/build_browser_ocr_assets.mjs
       - name: Verify browser OCR manifest and local asset hashes
-        run: node scripts/check_browser_ocr_manifest.mjs && node --check browser-ocr-runtime.js && node --check sw.js
+        run: node scripts/check_browser_ocr_manifest.mjs && node --check browser-ocr-runtime.js && node --check sw.js && node --check tests/e2e/browser-ocr-offline.spec.cjs
       - name: Start static app server
         run: |
           python -m http.server 4173 --bind 127.0.0.1 > /tmp/got-pdf-http.log 2>&1 &
