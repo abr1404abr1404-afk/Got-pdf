@@ -22,8 +22,10 @@ function withTimeout(promise, ms, message) {
   try {
     await page.goto(base, { waitUntil: "domcontentloaded", timeout: 60000 });
     await page.waitForFunction(() => typeof window.imgPrepareOcr === "function", null, { timeout: 120000 });
-    await page.waitForFunction(() => !!window.__alfalqiTessWorker?.worker, null, { timeout: 120000 });
-    await page.evaluate(() => navigator.serviceWorker.ready);
+    console.log("Offline OCR: initializing first-run local runtime.");
+    await withTimeout(page.evaluate(() => window.imgPrepareOcr()), 180000, "First-run local OCR initialization exceeded 180 seconds.");
+    console.log("Offline OCR: first-run local runtime initialized.");
+    await withTimeout(page.evaluate(() => navigator.serviceWorker.ready.then(() => true)), 30000, "Service worker did not become ready within 30 seconds.");
     await page.reload({ waitUntil: "domcontentloaded", timeout: 60000 });
     await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30000 });
 
@@ -38,8 +40,10 @@ function withTimeout(promise, ms, message) {
     });
 
     await page.reload({ waitUntil: "domcontentloaded", timeout: 60000 });
-    await page.waitForFunction(() => typeof window.imgPrepareOcr === "function", null, { timeout: 120000 });
-    await page.waitForFunction(() => !!window.__alfalqiTessWorker?.worker, null, { timeout: 120000 });
+    await page.waitForFunction(() => typeof window.imgPrepareOcr === "function", null, { timeout: 30000 });
+    console.log("Offline OCR: reinitializing worker with external network blocked.");
+    await withTimeout(page.evaluate(() => window.imgPrepareOcr()), 60000, "Cached local OCR worker did not initialize offline within 60 seconds.");
+    console.log("Offline OCR: cached local worker initialized offline.");
 
     const imageBase64 = fs.readFileSync(imagePath).toString("base64");
     console.log("Offline OCR: starting recognition with the cached local worker.");
