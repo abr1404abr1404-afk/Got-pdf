@@ -340,6 +340,7 @@ label.btn{position:relative}
       "ppu-ocv/canvas-web":"https://cdn.jsdelivr.net/npm/ppu-ocv@4.0.1/index.canvas-web.js"
     }}
   </script>
+  <script src="./browser-ocr-runtime.js"></script>
   <script src="./paddleocr-browser.js" defer></script>
 </head>
 <body>
@@ -467,25 +468,28 @@ const A4=842/595;
 const MIME={jpg:"image/jpeg",jpeg:"image/jpeg",jfif:"image/jpeg",png:"image/png",gif:"image/gif",webp:"image/webp",bmp:"image/bmp",avif:"image/avif",heic:"image/heic",heif:"image/heif",tif:"image/tiff",tiff:"image/tiff",svg:"image/svg+xml",ico:"image/x-icon"};
 let tessScriptPromise=null;
 function loadTess(){
-  if(window.Tesseract&&typeof window.Tesseract.createWorker==="function")return Promise.resolve();
   if(tessScriptPromise)return tessScriptPromise;
-  tessScriptPromise=new Promise((resolve,reject)=>{
-    const script=document.createElement("script");
-    let settled=false;
-    const finish=(error)=>{
-      if(settled)return;settled=true;clearTimeout(timer);
-      if(error){script.remove();reject(error);return}
-      if(!window.Tesseract||typeof window.Tesseract.createWorker!=="function"){
-        script.remove();reject(new Error("تم تنزيل ملف Tesseract.js لكن واجهة المحرك غير متاحة."));return;
-      }
-      resolve();
-    };
-    const timer=setTimeout(()=>finish(new Error("انتهت مهلة تحميل محرك Tesseract. تحقق من اتصال الإنترنت ثم أعد المحاولة.")),25000);
-    script.src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
-    script.async=true;
-    script.onload=()=>finish(null);
-    script.onerror=()=>finish(new Error("تعذّر تنزيل Tesseract.js من شبكة CDN."));
-    document.head.append(script);
+  tessScriptPromise=window.GotPdfOcrRuntime.ensureInstalled().then(()=>{
+    if(window.Tesseract&&typeof window.Tesseract.createWorker==="function")return;
+    return new Promise((resolve,reject)=>{
+      const script=document.createElement("script");
+      let settled=false;
+      const finish=error=>{
+        if(settled)return;settled=true;clearTimeout(timer);
+        if(error){script.remove();reject(error);return}
+        if(!window.Tesseract||typeof window.Tesseract.createWorker!=="function"){
+          script.remove();reject(new Error("تم تحميل ملف Tesseract المحلي لكن واجهة المحرك غير متاحة."));
+          return;
+        }
+        resolve();
+      };
+      const timer=setTimeout(()=>finish(new Error("انتهت مهلة تحميل محرك OCR المحلي.")),25000);
+      script.src=new URL("static/vendor/ocr/tesseract.min.js",document.baseURI).href;
+      script.async=true;
+      script.onload=()=>finish(null);
+      script.onerror=()=>finish(new Error("تعذّر تحميل محرك OCR المحلي من ملفات التطبيق."));
+      document.head.append(script);
+    });
   }).catch(error=>{tessScriptPromise=null;throw error;});
   return tessScriptPromise;
 }
@@ -504,9 +508,8 @@ async function prepareOcrRuntime(onProgress){
     if(cached&&cached.worker){try{await cached.worker.terminate()}catch(error){}}
     window.__alfalqiTessWorker=null;
     let worker;
-    const options={langPath:"https://tessdata.projectnaptha.com/4.0.0_best",logger,cacheMethod:"write",cachePath:"alfalqi-ocr-v1"};
-    try{worker=await Tesseract.createWorker(langs,1,options);}
-    catch(error){worker=await Tesseract.createWorker(langs,1,{logger,cacheMethod:"write",cachePath:"alfalqi-ocr-v1"});}
+    const options={...window.GotPdfOcrRuntime.workerOptions(),logger};
+    worker=await Tesseract.createWorker(langs,1,options);
     cached={key,worker};window.__alfalqiTessWorker=cached;
   }
   await cached.worker.setParameters({preserve_interword_spaces:"1",user_defined_dpi:"300",tessedit_pageseg_mode:"11"});
@@ -661,8 +664,7 @@ async function recognizePdfPageLocally(pdf,pageNumber,language="ara+eng",options
       if(cached&&cached.worker){try{await cached.worker.terminate()}catch(error){}}
       window.__alfalqiTessWorker=null;
       let worker;
-      try{worker=await Tesseract.createWorker(langs,1,{langPath:"https://tessdata.projectnaptha.com/4.0.0_best",logger})}
-      catch(error){worker=await Tesseract.createWorker(langs,1,{logger})}
+      worker=await Tesseract.createWorker(langs,1,{...window.GotPdfOcrRuntime.workerOptions(),logger})
       cached={key:workerKey,worker};
       window.__alfalqiTessWorker=cached;
     }
@@ -869,8 +871,7 @@ window.imgOcr=async function(pg,lang,auto,engine){
         if(cached&&cached.worker){try{await cached.worker.terminate()}catch(e){console.warn("Previous OCR worker cleanup failed",e)}}
         window.__alfalqiTessWorker=null;
         let worker;
-        try{worker=await Tesseract.createWorker(langs,1,{langPath:"https://tessdata.projectnaptha.com/4.0.0_best",logger:lg})}
-        catch(e){worker=await Tesseract.createWorker(langs,1,{logger:lg})}
+        worker=await Tesseract.createWorker(langs,1,{...window.GotPdfOcrRuntime.workerOptions(),logger:lg})
         cached={key:workerKey,worker};
         window.__alfalqiTessWorker=cached;
       }
@@ -2600,8 +2601,6 @@ function loadImgModule(){if(window.imgLoad)return;const s=document.createElement
 /* On a device's first visit, offer a one-time OCR setup. It downloads the
    runtime and Arabic/English language data into this browser's local cache. */
 (function setupFirstRunOcr(){
- const key="alfalqi_ocr_runtime_installed_v1";
- if(localStorage.getItem(key)==="ready")return;
  const start=async()=>{
   if(!navigator.onLine){toast("إعداد OCR لأول مرة يحتاج اتصالًا بالإنترنت. سيظهر طلب الإعداد عند عودة الاتصال.");return;}
   try{
@@ -2613,7 +2612,6 @@ function loadImgModule(){if(window.imgLoad)return;const s=document.createElement
     const label=/load|init|download/i.test(progress.status)?"تحميل ملفات OCR":"تهيئة محرك OCR";
     toast(label+" "+percent+"٪ …");
    });
-   localStorage.setItem(key,"ready");
    toast("اكتمل إعداد OCR على هذا الجهاز. بيانات العربية والإنجليزية محفوظة محليًا.");
   }catch(error){
    console.warn("First-run OCR setup failed; OCR can be retried later.",error);
