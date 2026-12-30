@@ -22,9 +22,9 @@
     try{
       response=await fetch(MANIFEST_URL,{cache:"no-store",credentials:"same-origin"});
       if(!response.ok||(response.url&&new URL(response.url).origin!==location.origin))throw new Error("manifest fetch failed");
-      await manifestCache.put(MANIFEST_URL,response.clone());
+      await manifestCache.put(MANIFEST_URL.href,response.clone());
     }catch(error){
-      response=await manifestCache.match(MANIFEST_URL);
+      response=await manifestCache.match(MANIFEST_URL.href);
       if(!response)throw new Error("تعذّر تحميل قائمة ملفات OCR المحلية؛ اتصل بالإنترنت لإعداد OCR أول مرة.");
     }
     const manifest=await response.json();
@@ -40,7 +40,7 @@
   }
   async function cacheIsValid(cache,assets,onProgress){
     for(let i=0;i<assets.length;i++){
-      const item=assets[i],url=assetUrl(item.path),response=await cache.match(url);
+      const item=assets[i],url=assetUrl(item.path),response=await cache.match(url.href);
       if(!response)return false;
       const bytes=await response.arrayBuffer();
       if(bytes.byteLength!==item.bytes||await sha256(bytes)!==item.sha256)return false;
@@ -65,7 +65,7 @@
         if(bytes.byteLength!==item.bytes||await sha256(bytes)!==item.sha256)throw new Error("فشل التحقق من سلامة ملف OCR: "+item.path);
         const headers=new Headers(response.headers);
         headers.set("X-Got-Pdf-OCR-SHA256",item.sha256);
-        await stage.put(url,new Response(bytes,{status:200,headers}));
+        await stage.put(url.href,new Response(bytes,{status:200,headers}));
         if(onProgress)onProgress({status:"تنزيل ملفات OCR المحلية",progress:(i+1)/manifest.assets.length});
       }
       for(const request of await stage.keys()){
