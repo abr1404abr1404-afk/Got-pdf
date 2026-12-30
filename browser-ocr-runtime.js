@@ -17,8 +17,16 @@
     return new URL("static/"+path,ROOT);
   }
   async function readManifest(){
-    const response=await fetch(MANIFEST_URL,{cache:"no-store",credentials:"same-origin"});
-    if(!response.ok||new URL(response.url).origin!==location.origin)throw new Error("تعذّر تحميل قائمة ملفات OCR المحلية من نطاق التطبيق.");
+    const manifestCache=await caches.open("alfalqi-ocr-manifest-v1");
+    let response;
+    try{
+      response=await fetch(MANIFEST_URL,{cache:"no-store",credentials:"same-origin"});
+      if(!response.ok||(response.url&&new URL(response.url).origin!==location.origin))throw new Error("manifest fetch failed");
+      await manifestCache.put(MANIFEST_URL,response.clone());
+    }catch(error){
+      response=await manifestCache.match(MANIFEST_URL);
+      if(!response)throw new Error("تعذّر تحميل قائمة ملفات OCR المحلية؛ اتصل بالإنترنت لإعداد OCR أول مرة.");
+    }
     const manifest=await response.json();
     if(manifest.schemaVersion!==1||manifest.runtime!=="browser-ocr"||!Array.isArray(manifest.assets)||manifest.assets.length<8){
       throw new Error("قائمة ملفات OCR المحلية غير مكتملة أو غير مدعومة.");
