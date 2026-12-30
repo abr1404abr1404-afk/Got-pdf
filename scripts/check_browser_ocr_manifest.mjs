@@ -22,8 +22,8 @@ if (indexHtml.includes("cdn.jsdelivr.net/npm/tesseract.js@") ||
     indexHtml.includes("Tesseract.createWorker(langs,1,{logger")) {
   fail("Tesseract must not fall back to an external CDN or implicit remote defaults");
 }
-const workerCalls = (indexHtml.match(/Tesseract\\.createWorker\\(langs,1/g) || []).length;
-const localWorkerOptions = (indexHtml.match(/GotPdfOcrRuntime\\.workerOptions\\(\\)/g) || []).length;
+const workerCalls = indexHtml.split("Tesseract.createWorker(langs,1").length - 1;
+const localWorkerOptions = indexHtml.split("GotPdfOcrRuntime.workerOptions()").length - 1;
 if (workerCalls !== 3 || localWorkerOptions !== 3) {
   fail("every Tesseract worker creation must use the verified same-origin runtime options");
 }
