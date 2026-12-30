@@ -207,6 +207,8 @@ app.add_middleware(
     expose_headers=[
         "Content-Disposition",
         "X-Conversion-Analysis",
+        "X-Conversion-Quality",
+        "X-Conversion-Warning",
         "X-Conversion-Source-Words",
         "X-Conversion-Output-Words",
         "X-Conversion-Matched-Words",
