@@ -9,6 +9,35 @@ import path from "node:path";
 
 const root = process.cwd();
 const manifestPath = path.join(root, "static", "runtime-manifest.json");
+const indexHtml = fs.readFileSync(path.join(root, "index.html"), "utf8");
+const runtimeJs = fs.readFileSync(path.join(root, "browser-ocr-runtime.js"), "utf8");
+const serviceWorker = fs.readFileSync(path.join(root, "sw.js"), "utf8");
+
+if (!indexHtml.includes('src="./browser-ocr-runtime.js"') ||
+    !indexHtml.includes('new URL("static/vendor/ocr/tesseract.min.js",document.baseURI).href')) {
+  fail("index.html must load the same-origin OCR runtime and Tesseract bundle");
+}
+if (indexHtml.includes("cdn.jsdelivr.net/npm/tesseract.js@") ||
+    indexHtml.includes("tessdata.projectnaptha.com") ||
+    indexHtml.includes("Tesseract.createWorker(langs,1,{logger")) {
+  fail("Tesseract must not fall back to an external CDN or implicit remote defaults");
+}
+const workerCalls = (indexHtml.match(/Tesseract\\.createWorker\\(langs,1/g) || []).length;
+const localWorkerOptions = (indexHtml.match(/GotPdfOcrRuntime\\.workerOptions\\(\\)/g) || []).length;
+if (workerCalls !== 3 || localWorkerOptions !== 3) {
+  fail("every Tesseract worker creation must use the verified same-origin runtime options");
+}
+if (!runtimeJs.includes("crypto.subtle.digest") ||
+    !runtimeJs.includes("alfalqi-ocr-assets-") ||
+    !runtimeJs.includes("-staging") ||
+    !runtimeJs.includes("X-Got-Pdf-OCR-SHA256") ||
+    !runtimeJs.includes("credentials:\"same-origin\"")) {
+  fail("browser OCR installer must verify SHA-256 and stage assets in a versioned local cache");
+}
+if (!serviceWorker.includes("alfalqi-ocr-assets-") ||
+    !serviceWorker.includes("url.pathname.includes(\"/static/vendor/ocr/\")")) {
+  fail("service worker must serve verified OCR assets from the local cache");
+}
 const expected = [
   "vendor/ocr/tesseract.min.js",
   "vendor/ocr/worker.min.js",
