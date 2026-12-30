@@ -1,9 +1,13 @@
 name: Real Arabic OCR and native EditCore validation
 on:
   push:
-    branches: [main, "feature/**", "work/**"]
+    branches: [main, "fix/**", "feature/**", "work/**"]
     paths:
       - "index.html"
+      - "browser-ocr-runtime.js"
+      - "sw.js"
+      - "scripts/build_browser_ocr_assets.mjs"
+      - "scripts/check_browser_ocr_manifest.mjs"
       - "viewer-upgrade.js"
       - "main.py"
       - "paddle-worker/**"
@@ -26,6 +30,11 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - "browser-ocr-runtime.js"
+      - "index.html"
+      - "sw.js"
+      - "scripts/build_browser_ocr_assets.mjs"
+      - "scripts/check_browser_ocr_manifest.mjs"
       - "tests/e2e/**"
       - "tests/ui/**"
       - "vendor/bentopdf-editcore/**"
@@ -114,6 +123,10 @@ jobs:
         run: |
           npm install --no-save playwright@1.58.2
           npx playwright install --with-deps chromium
+      - name: Build integrity-pinned browser OCR assets
+        run: node scripts/build_browser_ocr_assets.mjs
+      - name: Verify browser OCR manifest and local asset hashes
+        run: node scripts/check_browser_ocr_manifest.mjs && node --check browser-ocr-runtime.js && node --check sw.js && node --check tests/e2e/browser-ocr-offline.spec.cjs
       - name: Start static app server
         run: |
           python -m http.server 4173 --bind 127.0.0.1 > /tmp/got-pdf-http.log 2>&1 &
@@ -137,6 +150,8 @@ jobs:
         run: node tests/e2e/form-fill.spec.cjs
       - name: Test real PDF and image OCR through the browser UI
         run: node tests/e2e/real-arabic-ocr.spec.cjs
+      - name: Verify cached Arabic OCR works after blocking external network
+        run: node tests/e2e/browser-ocr-offline.spec.cjs
       - name: Test Arabic infographic region OCR and edit persistence
         run: node tests/e2e/infographic-ocr.spec.cjs
       - name: Test mobile zoom, floating text toolbar, and bottom-page dragging
@@ -158,6 +173,7 @@ jobs:
           name: real-arabic-ocr-browser-results
           path: |
             browser-ocr-e2e-results.json
+            browser-ocr-offline-results.json
             paddleocr-browser-e2e-results.json
             paddleocr-browser-real-results.json
             browser-ocr-failure.png

@@ -25,8 +25,13 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     const beforeGeneration = await thumbs.first().getAttribute("data-generation");
 
     await thumbs.nth(0).dragTo(thumbs.nth(1));
-    await page.getByText("تم تغيير ترتيب الصفحات. احفظ الملف لتنزيل الترتيب الجديد.").waitFor({ state: "visible" });
-    await page.waitForFunction(before => Number(document.querySelector("#thumbsList .thumb-item")?.dataset.generation) > Number(before), beforeGeneration);
+    // Toasts are intentionally transient; assert the durable page-order state instead.
+    await page.waitForFunction(({ generation, first, second }) => {
+      const items = [...document.querySelectorAll("#thumbsList .thumb-item")];
+      return Number(items[0]?.dataset.generation) > Number(generation)
+        && items[0]?.dataset.pageKey === second
+        && items[1]?.dataset.pageKey === first;
+    }, { generation: beforeGeneration, first: beforeKeys[0], second: beforeKeys[1] });
     const afterItems = page.locator("#thumbsList .thumb-item");
     const countAfter = await afterItems.count();
     const afterKeys = await afterItems.evaluateAll(items => items.map(item => item.dataset.pageKey));

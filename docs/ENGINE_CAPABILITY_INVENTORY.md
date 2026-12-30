@@ -455,3 +455,66 @@ The paired five-page Muharaf handwriting benchmark recorded mean CER of 47.63% f
 - Expand real-file mixed-page OCR validation across rotated pages, multiple image regions, and difficult overlap cases while preserving bounded resource use and review-required provenance.
 - Connect handwriting/decorative analysis candidates to user-reviewed editable text objects while preserving confidence, provenance and source geometry.
 - Add real-file round-trip tests for native text, image edits, OCR layers, redaction, overlays, PDFium/EditCore, handwriting, decorative lettering, mixed pages, tables, forms and complex backgrounds.
+## 10. Follow-up audit — browser OCR runtime (2026-12-29)
+
+This addendum checks the current PR #87 branch after the original 2026-12-06 source inventory. It does not claim that the planned independent runtime has shipped.
+
+### Confirmed from `index.html`
+
+- The browser dynamically injects Tesseract.js **5.1.1** from `https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js`.
+- The first-run helper `prepareOcrRuntime()` requests `ara` and `eng` with `langPath: "https://tessdata.projectnaptha.com/4.0.0_best"`. The upstream `naptha/tessdata` README marks `tessdata.projectnaptha.com` as deprecated and no longer updated; the current helper still points to that legacy host.
+- The helper does not pass `workerPath` or `corePath`. Upstream Tesseract.js 5.1.1 defaults to `https://cdn.jsdelivr.net/npm/tesseract.js@v5.1.1/dist/worker.min.js` for the worker and `https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.1.1` for the core. The matching `tesseract.js-core` 5.1.1 package contains the LSTM variants `tesseract-core-simd-lstm.wasm.js` and `tesseract-core-lstm.wasm.js`; the loader selects one according to SIMD support. The selected JS loader then locates its matching WASM binary. Exact browser requests still need a network trace.
+- The worker is created with `cacheMethod: "write"` and `cachePath: "alfalqi-ocr-v1"`. This is not a verified installation manifest: there is no per-file SHA-256 verification, no inventory check for worker/core/WASM/language files, and no proof that every required asset remains cached after a browser restart.
+- `navigator.storage.persist()` is best-effort only; the code ignores failure and does not verify persistent storage was granted.
+- If worker creation with the explicit language path fails, the code retries without that path. This fallback can select Tesseract.js defaults and must be included in the eventual network-policy tests rather than treated as same-origin behavior.
+
+### Language-data correction and preferred package source
+
+The current `4.0.0_best` directory is not the default data set for OEM 1. The upstream `naptha/tessdata` README documents `4.0.0_best_int` as the default LSTM-only data and states that per-language npm packages are published as `@tesseract.js-data/{lang}`. Candidate package files for this application's current languages are:
+
+- `@tesseract.js-data/ara@1.0.0/4.0.0_best_int/ara.traineddata.gz`
+- `@tesseract.js-data/eng@1.0.0/4.0.0_best_int/eng.traineddata.gz`
+
+The package metadata declares MIT licensing. These are candidate replacements, not drop-in equivalents for the current `4.0.0_best` files. Do not switch automatically: first compare Arabic and English OCR quality and performance on the same approved test corpus. The current build script pins the npm archive SRI for both packages and verifies it before extraction; it then calculates SHA-256 and byte size for every extracted file and preserves the upstream license notices. The SRI values were cross-checked against published package-lock records, but should still be confirmed against npm registry metadata during release review.
+
+### Package integrity candidates
+
+An independently published package-lock record for Tesseract.js 5.1.1 reports these npm archive integrity values; verify them against npm registry metadata before using them as build pins:
+
+- `tesseract.js@5.1.1`: `sha512-lzVl/Ar3P3zhpUT31NjqeCo1f+D5+YfpZ5J62eo2S14QNVOmHBTtbchHm/YAbOOOzCegFnKf4B3Qih9LuldcYQ==`
+- `tesseract.js-core@5.1.1`: `sha512-KX3bYSU5iGcO1XJa+QGPbi+Zjo2qq6eBhNjSGR5E5q0JtzkoipJKOUQD7ph8kFyteCEfEQ0maWLu8MCXtvX5uQ==`
+- `@tesseract.js-data/eng@1.0.0`: `sha512-mbTumm6KQPUHyzTPQaF3ObXYnx0SqqfV2nabqFVQBwD6Kl7PhGSLSzOlfFTWy0P3BjghaSKA2W9GB19Jk+ZcTg==`
+- `@tesseract.js-data/ara@1.0.0`: `sha512-bB60Av6dsv9LRUrlaM6SgnAwjUpdbanw9Jf3mbhDCZAhX7Cp8u7YjI8EWfCvMhH3R2QJT/2EA8cijqPANOhwaA==`
+
+These values are audit leads only, not an approved manifest. The exact npm registry metadata and the missing Arabic SRI must be verified before a downloader is implemented.
+
+### Current classification
+
+| Asset / behavior | Verified state | Required next action |
+|---|---|---|
+| Tesseract.js loader | 5.1.1, external jsDelivr URL | Pin and serve from the Alfalqi origin |
+| Arabic/English trained data | External projectnaptha URL, `4.0.0_best` | Resolve exact files, licenses, sizes and SHA-256; host same-origin |
+| Worker script | URL not explicitly configured in current helper | Capture actual resolved request and pin it |
+| Core JavaScript/WASM variants | URL not explicitly configured in current helper | Capture all variants actually requested by supported browsers; include only verified assets |
+| Browser cache | Tesseract cache path configured | Replace the readiness flag with manifest/hash/cache verification |
+| Offline OCR acceptance | Not established by source inspection | Add clean-profile test with external network blocked after installation |
+
+**Do not generate `static/runtime-manifest.json` from guessed paths.** The next safe implementation step is a reproducible asset-acquisition/build script that records the actual upstream package files, exact versions, license notices, byte sizes and SHA-256 values; a browser network-trace test must then prove that the configured worker/core/language paths match those files. Until those checks pass, browser OCR remains CDN-dependent during setup and is not considered independently packaged.
+
+The server-side Tesseract installation is a separate deployment concern. It must be verified inside both Docker images and must not be conflated with browser cache installation. No production environment variable, Render setting, or OCR privacy policy was changed by this audit.
+### Verified Tesseract.js-core package inventory
+
+Inspection of the upstream `tesseract.js-core` v5.1.1 package metadata and tagged repository confirms that the four LSTM core variants are published package files (license: Apache-2.0):
+
+| File | Upstream v5.1.1 size (bytes) |
+|---|---:|
+| `tesseract-core-lstm.wasm.js` | 3,938,277 |
+| `tesseract-core-lstm.wasm` | 2,859,424 |
+| `tesseract-core-simd-lstm.wasm.js` | 3,938,657 |
+| `tesseract-core-simd-lstm.wasm` | 2,859,709 |
+
+The same package also publishes non-LSTM/legacy variants; the current Got-pdf browser worker is initialized with OEM `1` (LSTM-only), so these four are the relevant core pairings for that configuration. The JS loader selects the SIMD or non-SIMD LSTM variant; the selected `.wasm.js` loader locates its matching `.wasm` binary.
+
+The Tesseract.js v5.1.1 lockfile resolves `tesseract.js-core` to exactly v5.1.1 and records the npm tarball SRI as `sha512-KX3bYSU5iGcO1XJa+QGPbi+Zjo2qq6eBhNjSGR5E5q0JtzkoipJKOUQD7ph8kFyteCEfEQ0maWLu8MCXtvX5uQ==`. This verifies the upstream package archive identity, not the individual extracted files. A build downloader must verify the tarball SRI before extraction, then generate and commit or publish per-file SHA-256 values in the runtime manifest.
+
+**Still unverified:** exact Tesseract.js `dist/tesseract.min.js` and `dist/worker.min.js` archive contents/size, exact `4.0.0_best` Arabic and English traineddata bytes, their hashes, and whether the current projectnaptha host serves compressed variants. These must be pinned from the exact source used by the existing runtime before switching URLs. The current branch has not yet vendored these assets or made browser OCR CDN-independent.

@@ -340,6 +340,7 @@ label.btn{position:relative}
       "ppu-ocv/canvas-web":"https://cdn.jsdelivr.net/npm/ppu-ocv@4.0.1/index.canvas-web.js"
     }}
   </script>
+  <script src="./browser-ocr-runtime.js"></script>
   <script src="./paddleocr-browser.js" defer></script>
 </head>
 <body>
@@ -467,28 +468,55 @@ const A4=842/595;
 const MIME={jpg:"image/jpeg",jpeg:"image/jpeg",jfif:"image/jpeg",png:"image/png",gif:"image/gif",webp:"image/webp",bmp:"image/bmp",avif:"image/avif",heic:"image/heic",heif:"image/heif",tif:"image/tiff",tiff:"image/tiff",svg:"image/svg+xml",ico:"image/x-icon"};
 let tessScriptPromise=null;
 function loadTess(){
-  if(window.Tesseract&&typeof window.Tesseract.createWorker==="function")return Promise.resolve();
   if(tessScriptPromise)return tessScriptPromise;
-  tessScriptPromise=new Promise((resolve,reject)=>{
-    const script=document.createElement("script");
-    let settled=false;
-    const finish=(error)=>{
-      if(settled)return;settled=true;clearTimeout(timer);
-      if(error){script.remove();reject(error);return}
-      if(!window.Tesseract||typeof window.Tesseract.createWorker!=="function"){
-        script.remove();reject(new Error("تم تنزيل ملف Tesseract.js لكن واجهة المحرك غير متاحة."));return;
-      }
-      resolve();
-    };
-    const timer=setTimeout(()=>finish(new Error("انتهت مهلة تحميل محرك Tesseract. تحقق من اتصال الإنترنت ثم أعد المحاولة.")),25000);
-    script.src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
-    script.async=true;
-    script.onload=()=>finish(null);
-    script.onerror=()=>finish(new Error("تعذّر تنزيل Tesseract.js من شبكة CDN."));
-    document.head.append(script);
+  tessScriptPromise=window.GotPdfOcrRuntime.ensureInstalled().then(()=>{
+    if(window.Tesseract&&typeof window.Tesseract.createWorker==="function")return;
+    return new Promise((resolve,reject)=>{
+      const script=document.createElement("script");
+      let settled=false;
+      const finish=error=>{
+        if(settled)return;settled=true;clearTimeout(timer);
+        if(error){script.remove();reject(error);return}
+        if(!window.Tesseract||typeof window.Tesseract.createWorker!=="function"){
+          script.remove();reject(new Error("تم تحميل ملف Tesseract المحلي لكن واجهة المحرك غير متاحة."));
+          return;
+        }
+        resolve();
+      };
+      const timer=setTimeout(()=>finish(new Error("انتهت مهلة تحميل محرك OCR المحلي.")),25000);
+      script.src=new URL("static/vendor/ocr/tesseract.min.js",document.baseURI).href;
+      script.async=true;
+      script.onload=()=>finish(null);
+      script.onerror=()=>finish(new Error("تعذّر تحميل محرك OCR المحلي من ملفات التطبيق."));
+      document.head.append(script);
+    });
   }).catch(error=>{tessScriptPromise=null;throw error;});
   return tessScriptPromise;
 }
+/* First-run OCR installer: download the Arabic/English trained data once and
+   persist it in Tesseract.js browser storage for subsequent sessions. */
+async function prepareOcrRuntime(onProgress){
+  await loadTess();
+  const langs=["ara","eng"],key=langs.slice().sort().join("+");
+  let cached=window.__alfalqiTessWorker;
+  const logger=message=>{
+    if(message&&typeof message.progress==="number"&&typeof onProgress==="function"){
+      onProgress({status:String(message.status||""),progress:message.progress});
+    }
+  };
+  if(!cached||cached.key!==key||!cached.worker){
+    if(cached&&cached.worker){try{await cached.worker.terminate()}catch(error){}}
+    window.__alfalqiTessWorker=null;
+    let worker;
+    const options={...window.GotPdfOcrRuntime.workerOptions(),logger};
+    worker=await Tesseract.createWorker(langs,1,options);
+    cached={key,worker};window.__alfalqiTessWorker=cached;
+  }
+  await cached.worker.setParameters({preserve_interword_spaces:"1",user_defined_dpi:"300",tessedit_pageseg_mode:"11"});
+  try{await navigator.storage?.persist?.();}catch(error){}
+  return {engine:"Tesseract",languages:langs,ready:true,cached:true};
+}
+window.imgPrepareOcr=prepareOcrRuntime;
 async function decode(f){
   const ext=((f.name||"").split(".").pop()||"").toLowerCase();
   try{if(window.createImageBitmap){const bm=await createImageBitmap(f);return{el:bm,w:bm.width,h:bm.height}}}catch(e){}
@@ -636,8 +664,7 @@ async function recognizePdfPageLocally(pdf,pageNumber,language="ara+eng",options
       if(cached&&cached.worker){try{await cached.worker.terminate()}catch(error){}}
       window.__alfalqiTessWorker=null;
       let worker;
-      try{worker=await Tesseract.createWorker(langs,1,{langPath:"https://tessdata.projectnaptha.com/4.0.0_best",logger})}
-      catch(error){worker=await Tesseract.createWorker(langs,1,{logger})}
+      worker=await Tesseract.createWorker(langs,1,{...window.GotPdfOcrRuntime.workerOptions(),logger})
       cached={key:workerKey,worker};
       window.__alfalqiTessWorker=cached;
     }
@@ -844,8 +871,7 @@ window.imgOcr=async function(pg,lang,auto,engine){
         if(cached&&cached.worker){try{await cached.worker.terminate()}catch(e){console.warn("Previous OCR worker cleanup failed",e)}}
         window.__alfalqiTessWorker=null;
         let worker;
-        try{worker=await Tesseract.createWorker(langs,1,{langPath:"https://tessdata.projectnaptha.com/4.0.0_best",logger:lg})}
-        catch(e){worker=await Tesseract.createWorker(langs,1,{logger:lg})}
+        worker=await Tesseract.createWorker(langs,1,{...window.GotPdfOcrRuntime.workerOptions(),logger:lg})
         cached={key:workerKey,worker};
         window.__alfalqiTessWorker=cached;
       }
@@ -965,7 +991,54 @@ window.imgOcr=async function(pg,lang,auto,engine){
     const tableCount=(pg.tables||[]).length;
     ocrSucceeded=true;
     toast(keep.length?"تم التعرّف على "+keep.length+" سطرًا"+(window.__ALFALQI_LAST_OCR_ENGINE?" باستخدام "+window.__ALFALQI_LAST_OCR_ENGINE:"")+(tableCount?" واكتشاف "+tableCount+" جدول. يمكنك تصديرها CSV من شريط الصفحة.":"")+". فعّل «تعديل النص» واضغط أي سطر لمراجعته.":"لم أجد نصًا واضحًا في الصورة. جرّب لغة أخرى أو ارفع الدقة.");
-  }catch(e){console.error(e);toast("تعذّر تحليل النص: يحتاج إنترنت ولا يعمل داخل تطبيق Claude، افتح الملف مباشرة من Safari. ("+((e&&e.message)||e)+")")}
+  }catch(e){
+    console.error("Browser-local OCR failed; checking the app-hosted local OCR fallback.",e);
+    const serviceBase=typeof apiBase==="function"?apiBase():"";
+    if(serviceBase&&pg.src?.blob&&confirm("تعذّر تشغيل OCR داخل المتصفح. يمكن استخدام محرك Tesseract العربي المثبّت على خادم البرنامج نفسه. ستُرسل صورة الصفحة إلى خادم Got-pdf فقط لمعالجتها، ولن تُرسل إلى مزوّد OCR خارجي. هل توافق؟")){
+      try{
+        toast("جارٍ تحليل الصفحة بمحرك Tesseract المثبّت في خادم البرنامج…");
+        const form=new FormData();
+        form.append("file",pg.src.blob,"scanned-page.png");
+        form.append("language",lang||"ara+eng");
+        form.append("engine","tesseract");
+        const response=await fetch(serviceBase+"/api/ocr/image",{method:"POST",body:form});
+        const payload=await response.json().catch(()=>({}));
+        if(!response.ok)throw new Error(payload.detail?.message||payload.detail||"تعذّر تشغيل محرك OCR في خادم البرنامج.");
+        const imageWidth=Math.max(1,Number(payload.image_width)||dw);
+        const imageHeight=Math.max(1,Number(payload.image_height)||dh);
+        const scaleX=dw/imageWidth,scaleY=dh/imageHeight;
+        const serverLines=(payload.lines||[]).map(line=>{
+          const box=line.bbox||[];
+          if(!Array.isArray(box)||box.length!==4)return null;
+          const values=box.map(Number);
+          if(!values.every(Number.isFinite))return null;
+          return {t:String(line.text||"").trim().replace(/\s+/g," "),c:Number(line.confidence)||0,
+            x0:ox+values[0]*scaleX,x1:ox+values[2]*scaleX,
+            y0:oy+values[1]*scaleY,y1:oy+values[3]*scaleY,
+            engine:"Tesseract على خادم Got-pdf"};
+        }).filter(line=>line&&line.t&&line.x1>line.x0&&line.y1>line.y0);
+        if(!serverLines.length)throw new Error("لم يستخرج المحرك نصًا واضحًا من الصفحة.");
+        pg.ocr=serverLines;
+        pg.tables=Array.isArray(payload.tables)?payload.tables:[];
+        pg.ocrQuality={score_type:"server_ocr_review_required",review_recommended:true,
+          warnings:["server_ocr_requires_manual_review"],metrics:{line_count:serverLines.length,
+          mean_confidence:Math.round(serverLines.reduce((sum,line)=>sum+line.c,0)/serverLines.length)}};
+        window.__ALFALQI_LAST_OCR_ENGINE="Tesseract المحلي على خادم Got-pdf";
+        window.__alfalqiLastOcrDiagnostics={stage:"complete",engine:"self-hosted-tesseract",
+          keptLines:serverLines.length,imageWidth,imageHeight,sourceWidth:dw,sourceHeight:dh};
+        render();
+        if(!editing)document.getElementById("edt").click();
+        ocrSucceeded=true;
+        toast("اكتمل OCR عبر Tesseract المثبّت في خادم البرنامج: "+serverLines.length+" سطرًا. راجع النصوص قبل التحرير.");
+        return;
+      }catch(serverError){
+        console.error("App-hosted OCR fallback failed.",serverError);
+        toast("تعذّر OCR المحلي والخادم: "+((serverError&&serverError.message)||serverError));
+      }
+    }else{
+      toast("تعذّر OCR داخل المتصفح: "+((e&&e.message)||e)+(serviceBase?" لم توافق على إرسال الصفحة إلى خادم البرنامج.":" لم يُضبط عنوان خادم البرنامج."));
+    }
+  }
   finally{window.GotPdfDevice?.reportOcrOutcome({success:ocrSucceeded,elapsedMs:Date.now()-ocrStartedAt});window.ocrBusy=false}
 };
 })();
@@ -2525,6 +2598,29 @@ async function load(files,recordHistory=true){
 async function fitW(){const pg=pages[0];if(!pg){render();return}const p=await docs[pg.d].pdf.getPage(pg.i),v=p.getViewport({scale:1,rotation:(pg.nat+pg.rot)%360});zoom=Math.min(1.4,Math.max(.4,(innerWidth-28)/v.width));render()}
 $("file").onchange=async e=>{const fs=[...(e.target.files||[])];e.target.value="";if(!fs.length)return;await load(fs)};
 function loadImgModule(){if(window.imgLoad)return;const s=document.createElement("script");s.textContent=$("imgmod").textContent;document.head.append(s)}
+/* On a device's first visit, offer a one-time OCR setup. It downloads the
+   runtime and Arabic/English language data into this browser's local cache. */
+(function setupFirstRunOcr(){
+ const start=async()=>{
+  if(!navigator.onLine){toast("إعداد OCR لأول مرة يحتاج اتصالًا بالإنترنت. سيظهر طلب الإعداد عند عودة الاتصال.");return;}
+  try{
+   loadImgModule();
+   if(typeof window.imgPrepareOcr!=="function")throw new Error("تعذّر تهيئة وحدة OCR.");
+   toast("إعداد OCR لأول مرة: جارٍ تنزيل المحرك وبيانات العربية والإنجليزية…");
+   await window.imgPrepareOcr(progress=>{
+    const percent=Math.max(0,Math.min(100,Math.round(progress.progress*100)));
+    const label=/load|init|download/i.test(progress.status)?"تحميل ملفات OCR":"تهيئة محرك OCR";
+    toast(label+" "+percent+"٪ …");
+   });
+   toast("اكتمل إعداد OCR على هذا الجهاز. بيانات العربية والإنجليزية محفوظة محليًا.");
+  }catch(error){
+   console.warn("First-run OCR setup failed; OCR can be retried later.",error);
+   toast("لم يكتمل إعداد OCR الأولي. يمكنك إعادة المحاولة عند استخدام زر OCR مع اتصال بالإنترنت.");
+  }
+ };
+ if(document.readyState==="complete")setTimeout(start,1200);
+ else window.addEventListener("load",()=>setTimeout(start,1200),{once:true});
+})();
 const fimg=$("fimg");if(fimg)fimg.onchange=async e=>{const fs=[...(e.target.files||[])];e.target.value="";if(!fs.length)return;try{loadImgModule();await imgLoad(fs)}catch(err){console.error(err);toast("تعذّر تحويل الصورة: "+((err&&err.message)||err))}};
 const cameraInput=$("fcam"),cameraFinish=$("camfinish"),cameraClear=$("camclear");let cameraBatch=[],cvPromise=null;
 function updateCameraBatch(){const active=cameraBatch.length>0;cameraFinish.style.display=active?"":"none";cameraClear.style.display=active?"":"none";$("cammodewrap").style.display=active?"inline-flex":"none";cameraFinish.textContent="إنهاء المسح ("+cameraBatch.length+")"}
@@ -5547,7 +5643,7 @@ decorate(document);
   closeButton.addEventListener("click",closeHelp);doneButton.addEventListener("click",closeHelp);
   help.addEventListener("click",event=>{if(event.target===help)closeHelp()});
   window.addEventListener("appinstalled",()=>{hideInstall();installPrompt=null;closeHelp();toast("تم تثبيت الفلقي PDF على جهازك.")});
-  if("serviceWorker" in navigator&&location.protocol==="https:"){
+  if("serviceWorker" in navigator&&(location.protocol==="https:"||location.hostname==="localhost"||location.hostname==="127.0.0.1")){
     navigator.serviceWorker.register("./sw.js",{scope:"./"}).catch(error=>{
       console.warn("تعذّر تسجيل عامل التطبيق:",error);
     });

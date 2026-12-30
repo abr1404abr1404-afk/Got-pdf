@@ -80,6 +80,16 @@ async function cachedExternalAsset(request) {
 }
 
 async function localAsset(request, url) {
+  // Integrity-verified OCR assets are activated as a separate versioned cache.
+  // Serve them before the general app-shell cache so an older copy cannot win.
+  if (url.origin === self.location.origin && url.pathname.includes("/static/vendor/ocr/")) {
+    const names = (await caches.keys()).filter(name => name.startsWith("alfalqi-ocr-assets-") && !name.endsWith("-staging"));
+    for (const name of names) {
+      const ocrCache = await caches.open(name);
+      const verifiedAsset = await ocrCache.match(request);
+      if (verifiedAsset) return verifiedAsset;
+    }
+  }
   const cache = await caches.open(CACHE_NAME);
   if (request.mode === "navigate") {
     try {
