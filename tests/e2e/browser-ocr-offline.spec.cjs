@@ -5,6 +5,14 @@ const path = require("node:path");
 const base = process.env.APP_URL || "http://127.0.0.1:4173";
 const imagePath = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-page1.png");
 
+function withTimeout(promise, ms, message) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); })
+  ]).finally(() => clearTimeout(timer));
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ serviceWorkers: "allow" });
@@ -13,11 +21,11 @@ const imagePath = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-pa
   const blockedExternal = [];
   try {
     await page.goto(base, { waitUntil: "domcontentloaded", timeout: 60000 });
-    await page.waitForFunction(() => typeof window.imgPrepareOcr === "function", { timeout: 120000 });
-    await page.waitForFunction(() => !!window.__alfalqiTessWorker?.worker, { timeout: 120000 });
+    await page.waitForFunction(() => typeof window.imgPrepareOcr === "function", null, { timeout: 120000 });
+    await page.waitForFunction(() => !!window.__alfalqiTessWorker?.worker, null, { timeout: 120000 });
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload({ waitUntil: "domcontentloaded", timeout: 60000 });
-    await page.waitForFunction(() => !!navigator.serviceWorker.controller, { timeout: 30000 });
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30000 });
 
     const origin = new URL(base).origin;
     await context.route("**/*", route => {
@@ -30,12 +38,12 @@ const imagePath = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-pa
     });
 
     await page.reload({ waitUntil: "domcontentloaded", timeout: 60000 });
-    await page.waitForFunction(() => typeof window.imgPrepareOcr === "function", { timeout: 120000 });
-    await page.waitForFunction(() => !!window.__alfalqiTessWorker?.worker, { timeout: 120000 });
+    await page.waitForFunction(() => typeof window.imgPrepareOcr === "function", null, { timeout: 120000 });
+    await page.waitForFunction(() => !!window.__alfalqiTessWorker?.worker, null, { timeout: 120000 });
 
     const imageBase64 = fs.readFileSync(imagePath).toString("base64");
     console.log("Offline OCR: starting recognition with the cached local worker.");
-    const recognized = await Promise.race([
+    const recognized = await withTimeout(
       page.evaluate(async encoded => {
         const image = new Image();
         image.src = "data:image/png;base64," + encoded;
@@ -43,8 +51,9 @@ const imagePath = path.join(process.cwd(), "tests/e2e/fixtures/real-dubai-law-pa
         const result = await window.__alfalqiTessWorker.worker.recognize(image);
         return String(result?.data?.text || "");
       }, imageBase64),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("Offline OCR recognition exceeded 90 seconds.")), 90000))
-    ]);
+      90000,
+      "Offline OCR recognition exceeded 90 seconds."
+    );
     console.log("Offline OCR: recognition finished.");
     const arabicCharacters = (recognized.match(/[\u0600-\u06ff]/g) || []).length;
     if (arabicCharacters < 5) {
