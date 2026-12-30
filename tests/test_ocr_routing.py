@@ -1,6 +1,6 @@
 import unittest
 
-from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, should_try_paddle_fallback, strategy_preserves_strokes
+from ocr_routing import classify_page_features, choose_available_engines, measure_central_gutter, should_route_nuqta, should_try_paddle_fallback, strategy_preserves_strokes
 
 
 class PageRoutingTests(unittest.TestCase):
@@ -92,6 +92,49 @@ class PageRoutingTests(unittest.TestCase):
 
     def test_explicit_tesseract_mode_does_not_start_paddle_fallback(self):
         self.assertFalse(should_try_paddle_fallback("tesseract", True, False, [], 0))
+
+    def test_paddle_fallback_treats_non_finite_confidence_as_weak(self):
+        rows = [{"text": "نص"}]
+        for confidence in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(confidence=confidence):
+                self.assertTrue(should_try_paddle_fallback("hybrid", True, False, rows, confidence))
+
+    def test_paddle_fallback_treats_non_finite_threshold_as_invalid(self):
+        self.assertTrue(should_try_paddle_fallback(
+            "hybrid", True, False, [{"text": "نص"}], 80.0, float("nan")
+        ))
+
+    def test_nuqta_routes_non_finite_confidence_conservatively(self):
+        for confidence in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(confidence=confidence):
+                self.assertTrue(should_route_nuqta(
+                    "ara", True, False, True, confidence
+                ))
+
+    def test_malformed_and_non_finite_features_fall_back_safely(self):
+        profile = classify_page_features({
+            "width": "not-a-number", "height": float("inf"),
+            "contrast": float("nan"), "ink_ratio": "invalid",
+            "component_count": -4, "column_gutter": float("inf"),
+        })
+        self.assertEqual(profile["features"]["aspect_ratio"], 1.0)
+        self.assertEqual(profile["features"]["contrast"], 0.0)
+        self.assertEqual(profile["features"]["ink_ratio"], 0.0)
+        self.assertEqual(profile["features"]["component_count"], 0)
+        self.assertEqual(profile["features"]["column_gutter"], 0.0)
+        self.assertEqual(profile["strategy"], "enhanced_sparse")
+
+    def test_gutter_projection_fails_closed_on_invalid_samples(self):
+        # Invalid samples must not be interpreted as blank paper: that could
+        # fabricate a central gutter and misroute the page as multi-column.
+        projection = [0.18] * 100
+        projection[40:60] = [float("nan"), float("inf"), "bad"] + [0.0] * 17
+        self.assertEqual(measure_central_gutter(projection), 0.0)
+
+    def test_gutter_projection_still_detects_valid_two_column_gap(self):
+        projection = [0.18] * 100
+        projection[40:60] = [0.0] * 20
+        self.assertGreaterEqual(measure_central_gutter(projection), 0.72)
 
     def test_handwriting_is_not_claimed_from_heuristics(self):
         profile = classify_page_features({
