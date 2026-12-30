@@ -53,7 +53,10 @@ jobs:
                   print(f"health attempt {attempt + 1}: {exc}")
               time.sleep(10)
           assert health and health.get("ok") is True, "Backend health did not become ready"
-          ocr_mode = str(health.get("mode") or "tesseract").strip().lower()
+          ocr_mode = str(health.get("mode") or "").strip().lower()
+          assert ocr_mode in {"tesseract", "hybrid", "paddleocr"}, (
+              f"Backend health did not report a valid explicit OCR mode: {health}"
+          )
           engine = "paddleocr" if ocr_mode == "paddleocr" else "tesseract"
           if engine == "tesseract":
               assert health.get("arabic_ocr_ready") is True, "Arabic Tesseract pack missing"
