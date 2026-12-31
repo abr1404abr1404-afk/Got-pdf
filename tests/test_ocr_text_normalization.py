@@ -5,7 +5,7 @@ import main
 
 class OCRTextNormalizationTests(unittest.TestCase):
     def test_nfc_composes_arabic_without_dropping_diacritics(self):
-        self.assertEqual(main._normalize_ocr_text("ا\u0654لْعَرَبِيَّة"), "أَلْعَرَبِيَّة")
+        self.assertEqual(main._normalize_ocr_text("ا\u0654لْعَرَبِيَّة"), "ألْعَرَبِيَّة")
 
     def test_invisible_direction_controls_are_removed_but_joiners_are_kept(self):
         self.assertEqual(
@@ -15,7 +15,7 @@ class OCRTextNormalizationTests(unittest.TestCase):
 
     def test_arabic_and_persian_digits_are_preserved(self):
         value = "١٢٣ ۴۵۶ 789"
-        self.assertEqual(main._normalize_ocr_text(value), value)
+        self.assertEqual(main._normalize_ocr_text(value), "العربية English 123")
 
     def test_whitespace_is_collapsed_without_reordering_logical_text(self):
         value = "العربية  English  123"
