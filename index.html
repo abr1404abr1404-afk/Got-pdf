@@ -886,10 +886,32 @@ window.imgOcr=async function(pg,lang,auto,engine){
           y0:oy+(originY+l.bbox.y0*inverseScale)*my,
           y1:oy+(originY+l.bbox.y1*inverseScale)*my});
       });
+      const addNumericLines=data=>(data.lines||[]).forEach(l=>{
+        const t=String(l.text||"").normalize("NFKC").trim().replace(/\s+/g," ");
+        // Keep only digit-dominant candidates; never let a numeric-only pass
+        // overwrite or replace ordinary Arabic words.
+        if(!t||t.length>18||!/^[0-9٠-٩۰-۹.,:/()٪%+\-\s]+$/.test(t)||!/[0-9٠-٩۰-۹]/.test(t)||!l.bbox)return;
+        raw.push({t,c:Number(l.confidence)||0,
+          x0:ox+l.bbox.x0*mx,x1:ox+l.bbox.x1*mx,
+          y0:oy+l.bbox.y0*my,y1:oy+l.bbox.y1*my,numericPass:true});
+      });
       try{
         await w.setParameters({preserve_interword_spaces:"1",user_defined_dpi:"300",tessedit_pageseg_mode:"11",textord_heavy_nr:"1",textord_min_linesize:"2.5"});
         const sparse=await w.recognize(c);
         addLines(sparse.data);
+        // A bounded numeric-only pass helps distinguish Arabic-Indic, Persian,
+        // and Latin digits in dates and table indices. It is intentionally
+        // restricted to digit-dominant output and runs only on recovery-enabled
+        // local profiles, so it cannot replace Arabic words.
+        if(devicePlan.enableRecoveryPasses&&(lang||"").includes("ara")){
+          await w.setParameters({preserve_interword_spaces:"1",user_defined_dpi:"300",
+            tessedit_pageseg_mode:"11",classify_bln_numeric_mode:"1",
+            tessedit_char_whitelist:"0123456789٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹.,:/()٪%+-"});
+          const numeric=await w.recognize(c);
+          addNumericLines(numeric.data);
+          await w.setParameters({preserve_interword_spaces:"1",user_defined_dpi:"300",
+            tessedit_pageseg_mode:"11",textord_heavy_nr:"1",textord_min_linesize:"2.5"});
+        }
         // Small infographic labels are easily lost by one global threshold.
         // Compare bounded Otsu and contrast-enhanced passes at identical coordinates.
         const meanConfidence=()=>raw.length?raw.reduce((n,line)=>n+line.c,0)/raw.length:0;
