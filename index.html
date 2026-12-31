@@ -801,6 +801,7 @@ function makeOcrRecoveryVariants(source){
 }
 window.addEventListener("pagehide",()=>{const cached=window.__alfalqiTessWorker;window.__alfalqiTessWorker=null;if(cached&&cached.worker){try{cached.worker.terminate()}catch(e){}}},{once:true});
 window.imgOcr=async function(pg,lang,auto,engine){
+  let ox=0,oy=0,dw=0,dh=0;
   const requestedEngine=engine==="paddle"?"paddle":engine==="tesseract"?"tesseract":"auto";
   window.__ALFALQI_LAST_OCR_ENGINE="";
   window.__ALFALQI_LAST_OCR_ENGINE_ERROR="";
@@ -823,7 +824,7 @@ window.imgOcr=async function(pg,lang,auto,engine){
       const sourceBlob=await new Promise((resolve,reject)=>sourceCanvas.toBlob(b=>b?resolve(b):reject(new Error("تعذّر تجهيز صورة الصفحة")),"image/png"));
       pg.src={blob:sourceBlob,ox:0,oy:0,dw:sourceViewport.width/renderScale,dh:sourceViewport.height/renderScale,fromPdf:true};
     }
-    const {ox=0,oy=0,dw,dh}=pg.src;
+    ({ox=0,oy=0,dw,dh}=pg.src);
     let raw=[], backendUsed=false, backendQuality=null;
     window.__alfalqiLastOcrDiagnostics={stage:"started",language:lang||"ara",sourceWidth:dw,sourceHeight:dh,blobBytes:pg.src.blob?.size||0,fromPdf:!!pg.src.fromPdf};
     // Strict local-only OCR: page images are never posted to a remote OCR endpoint.
