@@ -59,3 +59,18 @@ weak.api.reportOcrOutcome({ success: false });
 assert.equal(weak.api.getProfile().pressureLevel, 1);
 assert.equal(weak.api.getOcrPlan().tier, "conservative");
 console.log("adaptive device-runtime tests passed");
+
+
+// iOS Safari without data-saver gets a modest OCR-resolution increase while
+// retaining a single worker and conservative recovery policy.
+const iphone = loadRuntime({ hardwareConcurrency: 4, userAgent: "iPhone", maxTouchPoints: 5 });
+const iosPlan = iphone.api.getOcrPlan();
+assert.equal(iosPlan.tier, "conservative");
+assert.equal(iosPlan.maxWorkers, 1);
+assert.equal(iosPlan.maxImagePixels, 3500000);
+assert.equal(iosPlan.maxEdge, 1750);
+assert.equal(iosPlan.renderScale, 1.9);
+assert.equal(iosPlan.enableRecoveryPasses, false);
+
+const iphoneSaver = loadRuntime({ hardwareConcurrency: 4, userAgent: "iPhone", maxTouchPoints: 5, connection: { saveData: true } });
+assert.equal(iphoneSaver.api.getOcrPlan().maxImagePixels, 2500000, "data-saver devices keep the original low-memory plan");
