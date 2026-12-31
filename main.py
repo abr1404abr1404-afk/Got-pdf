@@ -1123,9 +1123,9 @@ def _normalize_ocr_text(value: str) -> str:
     # ZWJ/ZWNJ because they can be meaningful in Arabic-script text.
     text = "".join(
         char for char in text
-        if unicodedata.category(char) != "Cf" or char in {"\\u200c", "\\u200d"}
+        if unicodedata.category(char) != "Cf" or char in {"\u200c", "\u200d"}
     )
-    return re.sub(r"\\s+", " ", text).strip()
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def _normalize_line_angle(angle: float) -> float:
