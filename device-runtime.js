@@ -38,9 +38,16 @@
       ? (baseTier === "high" && pressure === 1 ? "balanced" : "conservative")
       : baseTier;
     const maxWorkers = tier === "high" ? clamp(Math.floor(cores / 3), 2, 3) : tier === "balanced" ? 2 : 1;
-    const maxImagePixels = tier === "high" ? 12_000_000 : tier === "balanced" ? 6_000_000 : 2_500_000;
-    const maxEdge = tier === "high" ? 2600 : tier === "balanced" ? 1900 : 1350;
-    const renderScale = tier === "high" ? 3 : tier === "balanced" ? 2.2 : 1.5;
+    // iOS Safari is classified conservatively because deviceMemory is usually hidden,
+    // but the old 2.5 MP / 1.5x cap often undersampled small Arabic table text.
+    // Use a measured middle step on iOS while retaining one worker and serial pages.
+    const iosSafeBoost = isIOS && pressure === 0 && !saveData;
+    const maxImagePixels = tier === "high" ? 12_000_000 : tier === "balanced" ? 6_000_000
+      : iosSafeBoost ? 3_500_000 : 2_500_000;
+    const maxEdge = tier === "high" ? 2600 : tier === "balanced" ? 1900
+      : iosSafeBoost ? 1750 : 1350;
+    const renderScale = tier === "high" ? 3 : tier === "balanced" ? 2.2
+      : iosSafeBoost ? 1.9 : 1.5;
     state.profile = {
       cores, memoryGB, memoryKnown, isIOS, wasm, worker, offscreenCanvas,
       webgpuApiAvailable, webgpuReady: false, indexedDB: hasIndexedDB, opfs,
