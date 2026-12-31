@@ -78,7 +78,7 @@
       maxImagePixels: p.maxImagePixels,
       maxEdge: p.maxEdge,
       renderScale: p.renderScale,
-      enableRecoveryPasses: p.profile !== "conservative",
+      enableRecoveryPasses: p.profile !== "conservative" || iosSafeBoost,
       enableLayoutTiles: p.profile === "high",
       allowPaddle: p.paddleAllowed,
       recommendPaddle: p.paddleRecommended,
