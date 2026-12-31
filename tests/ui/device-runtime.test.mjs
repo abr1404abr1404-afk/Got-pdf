@@ -70,7 +70,8 @@ assert.equal(iosPlan.maxWorkers, 1);
 assert.equal(iosPlan.maxImagePixels, 3500000);
 assert.equal(iosPlan.maxEdge, 1750);
 assert.equal(iosPlan.renderScale, 1.9);
-assert.equal(iosPlan.enableRecoveryPasses, false);
+assert.equal(iosPlan.enableRecoveryPasses, true, "iPhones without data saver get bounded low-confidence recovery passes");
 
 const iphoneSaver = loadRuntime({ hardwareConcurrency: 4, userAgent: "iPhone", maxTouchPoints: 5, connection: { saveData: true } });
 assert.equal(iphoneSaver.api.getOcrPlan().maxImagePixels, 2500000, "data-saver devices keep the original low-memory plan");
+assert.equal(iphoneSaver.api.getOcrPlan().enableRecoveryPasses, false, "data-saver devices avoid extra OCR passes");
