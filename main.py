@@ -1116,6 +1116,18 @@ def _decode_image(data: bytes) -> np.ndarray:
         raise HTTPException(415, "تعذّر قراءة الصورة. جرّب PNG أو JPG.") from exc
 
 
+def _normalize_ocr_text(value: str) -> str:
+    """Normalize OCR Unicode safely while preserving Arabic marks, joiners and digits."""
+    text = unicodedata.normalize("NFC", str(value or ""))
+    # Drop invisible layout controls that OCR engines sometimes inject. Keep
+    # ZWJ/ZWNJ because they can be meaningful in Arabic-script text.
+    text = "".join(
+        char for char in text
+        if unicodedata.category(char) != "Cf" or char in {"\u200c", "\u200d"}
+    )
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def _normalize_line_angle(angle: float) -> float:
     """Normalize a line angle to the shortest equivalent orientation."""
     while angle <= -90:
@@ -1455,6 +1467,11 @@ def _iou(a: list[int], b: list[int]) -> float:
 
 
 def _dedupe(rows: list[dict]) -> list[dict]:
+    for row in rows:
+        row["text"] = _normalize_ocr_text(row.get("text", ""))
+        for word in row.get("words", []) or []:
+            word["text"] = _normalize_ocr_text(word.get("text", ""))
+    rows = [row for row in rows if row["text"]]
     rows = sorted(rows, key=lambda r: r["confidence"], reverse=True)
     kept: list[dict] = []
     for row in rows:
