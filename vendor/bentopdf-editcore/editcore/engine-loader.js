@@ -1,5 +1,4 @@
-const ENGINE_BASE =
-  "https://cdn.jsdelivr.net/gh/abr1404abr1404-afk/bentopdf-pdfium-viewer@eec153dd/packages/pdfium/src/vendor/";
+const ENGINE_BASE = new URL("./pdfium/", import.meta.url).href;
 
 let factoryPromise;
 
@@ -8,24 +7,15 @@ async function loadFactory() {
     factoryPromise = (async () => {
       try {
         return (await import(ENGINE_BASE + "pdfium.js")).default;
-      } catch (firstError) {
-        const rawBase =
-          "https://raw.githubusercontent.com/abr1404abr1404-afk/bentopdf-pdfium-viewer/eec153dd/packages/pdfium/src/vendor/";
-        try {
-          return (await import(rawBase + "pdfium.js")).default;
-        } catch (secondError) {
-          throw new Error(
-            "Could not download the pinned BentoPDF PDFium engine. " +
-              String(secondError || firstError)
-          );
-        }
+      } catch (error) {
+        throw new Error("Could not load the bundled PDFium engine: " + String(error));
       }
     })();
   }
   return factoryPromise;
 }
 
-export const ENGINE_BUILD = "bentopdf-pdfium-fork@eec153dd";
+export const ENGINE_BUILD = "bentopdf-pdfium-local@eec153dd0b77d508f4de164c9839cfa855ae0bac";
 
 export async function createEngineModule(options) {
   const createModule = await loadFactory();

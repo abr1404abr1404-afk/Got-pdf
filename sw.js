@@ -2,11 +2,12 @@
    Cache public UI assets and pinned engine files for offline use; never cache API
    responses, OAuth tokens, user documents, or Drive content. */
 const CACHE_PREFIX = "alfalqi-pdf-";
-const CACHE_VERSION = "shell-v8";
+const CACHE_VERSION = "shell-v9";
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
-const PDFIUM_OWNER = "abr1404abr1404-afk";
-const PDFIUM_REPOSITORY = "bentopdf-pdfium-viewer";
-const PDFIUM_REVISION = "eec153dd";
+const REQUIRED_OFFLINE_ASSETS = [
+  "./vendor/bentopdf-editcore/editcore/pdfium/pdfium.js",
+  "./vendor/bentopdf-editcore/editcore/pdfium/pdfium.wasm"
+];
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -15,7 +16,8 @@ const APP_SHELL = [
   "./manifest.webmanifest",
   "./icon-192.png",
   "./icon-512.png",
-  "./privacy.html"
+  "./privacy.html",
+  ...REQUIRED_OFFLINE_ASSETS
 ];
 
 self.addEventListener("install", event => {
@@ -25,8 +27,13 @@ self.addEventListener("install", event => {
       const url = new URL(path, self.registration.scope);
       try {
         const response = await fetch(new Request(url, { cache: "reload" }));
-        if (response.ok) await cache.put(url, response);
-      } catch (_) {
+        if (response.ok) {
+          await cache.put(url, response);
+        } else if (REQUIRED_OFFLINE_ASSETS.includes(path)) {
+          throw new Error("Required offline asset failed: " + path);
+        }
+      } catch (error) {
+        if (REQUIRED_OFFLINE_ASSETS.includes(path)) throw error;
         // A failed optional shell resource must not block app installation.
       }
     }));
@@ -51,18 +58,7 @@ function isCacheableExternalAsset(url, request) {
   }
   if (url.hostname === "fonts.googleapis.com") return request.destination === "style";
   if (url.hostname === "fonts.gstatic.com") return request.destination === "font";
-  let pinnedPdfiumPath;
-  if (url.hostname === "cdn.jsdelivr.net") {
-    pinnedPdfiumPath = "/gh/" + PDFIUM_OWNER + "/" + PDFIUM_REPOSITORY + "@" + PDFIUM_REVISION +
-      "/packages/pdfium/src/vendor/";
-  } else if (url.hostname === "raw.githubusercontent.com") {
-    pinnedPdfiumPath = "/" + PDFIUM_OWNER + "/" + PDFIUM_REPOSITORY + "/" + PDFIUM_REVISION +
-      "/packages/pdfium/src/vendor/";
-  } else {
-    return false;
-  }
-  return url.pathname === pinnedPdfiumPath + "pdfium.js" ||
-    url.pathname === pinnedPdfiumPath + "pdfium.wasm";
+  return false;
 }
 
 async function cachedExternalAsset(request) {
