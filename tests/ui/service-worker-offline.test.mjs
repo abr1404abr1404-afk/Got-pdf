@@ -40,9 +40,32 @@ assert.ok(!indexHtml.includes("cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174"))
 assert.ok(!indexHtml.includes("cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1"));
 assert.ok(!indexHtml.includes("cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1"));
 const serviceWorkerSource = fs.readFileSync(new URL("../../sw.js", import.meta.url), "utf8");
-assert.ok(serviceWorkerSource.includes('const CACHE_VERSION = "shell-v10";'));
+assert.ok(serviceWorkerSource.includes('const CACHE_VERSION = "shell-v11";'));
 for (const [path] of localLibraries) {
   assert.ok(serviceWorkerSource.includes("./vendor/local-libs/" + path));
+}
+const requiredRuntimeAssets = [
+  "pdfjs-document-adapter.js",
+  "overlay-geometry.js",
+  "viewer-upgrade.js",
+  "experience-toolbar.js",
+  "render-tools.js"
+];
+for (const path of requiredRuntimeAssets) {
+  assert.ok(serviceWorkerSource.includes('"./' + path + '"'), `${path} must be a required offline runtime asset`);
+}
+const additionalShellAssets = [
+  "config.js",
+  "experience.css",
+  "viewer-upgrade.css",
+  "engine-inspection-report.css",
+  "browser-ocr-runtime.js",
+  "paddleocr-browser.js",
+  "device-runtime.js",
+  "engine-inspection-report.js"
+];
+for (const path of additionalShellAssets) {
+  assert.ok(serviceWorkerSource.includes('"./' + path + '"'), `${path} must be precached as an app-shell asset`);
 }
 
 const cacheEntries = new Map();
@@ -65,7 +88,7 @@ const self = {
 };
 const context = {
   self,
-  caches: { open: async () => cache, keys: async () => ["alfalqi-pdf-shell-v10"] },
+  caches: { open: async () => cache, keys: async () => ["alfalqi-pdf-shell-v11"] },
   URL,
   Request,
   Response,
@@ -94,13 +117,15 @@ await installPromise;
 const requiredLocalPaths = [
   "vendor/bentopdf-editcore/editcore/pdfium/pdfium.js",
   "vendor/bentopdf-editcore/editcore/pdfium/pdfium.wasm",
-  ...localLibraries.map(([path]) => "vendor/local-libs/" + path)
+  ...localLibraries.map(([path]) => "vendor/local-libs/" + path),
+  ...requiredRuntimeAssets
 ].map(path => new URL(path, scope).href);
-for (const path of requiredLocalPaths) {
+const precachedShellPaths = additionalShellAssets.map(path => new URL(path, scope).href);
+for (const path of [...requiredLocalPaths, ...precachedShellPaths]) {
   assert.ok(cacheEntries.has(path), `${path} must be cached during service-worker install`);
 }
 online = false;
-for (const path of requiredLocalPaths) {
+for (const path of [...requiredLocalPaths, ...precachedShellPaths]) {
   const cachedAsset = await dispatch(path, { destination: "script", mode: "same-origin" });
   assert.equal(await cachedAsset.text(), "asset:" + path, `${path} must remain available offline`);
 }
@@ -130,7 +155,7 @@ async function assertRequiredAssetFailure(suffix, message) {
   const failedInstallContext = {
     ...context,
     self: failedInstallSelf,
-    caches: { open: async () => cache, keys: async () => ["alfalqi-pdf-shell-v10"] },
+    caches: { open: async () => cache, keys: async () => ["alfalqi-pdf-shell-v11"] },
     fetch: async request => {
       if (request.url.endsWith(suffix)) throw new TypeError(message);
       return new Response("optional asset", { status: 200 });
@@ -144,5 +169,6 @@ async function assertRequiredAssetFailure(suffix, message) {
 }
 await assertRequiredAssetFailure("/pdfium.wasm", "required PDFium WASM unavailable");
 await assertRequiredAssetFailure("/jszip.min.js", "required JSZip unavailable");
+await assertRequiredAssetFailure("/overlay-geometry.js", "required overlay geometry unavailable");
 
-console.log("service-worker offline local PDF and library tests passed");
+console.log("service-worker offline complete app-shell tests passed");

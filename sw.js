@@ -2,7 +2,7 @@
    Cache public UI assets and pinned local libraries for offline use; never cache API
    responses, OAuth tokens, user documents, or Drive content. */
 const CACHE_PREFIX = "alfalqi-pdf-";
-const CACHE_VERSION = "shell-v10";
+const CACHE_VERSION = "shell-v11";
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
 const REQUIRED_OFFLINE_ASSETS = [
   "./vendor/bentopdf-editcore/editcore/pdfium/pdfium.js",
@@ -10,13 +10,24 @@ const REQUIRED_OFFLINE_ASSETS = [
   "./vendor/local-libs/pdfjs-3.11.174/pdf.min.js",
   "./vendor/local-libs/pdfjs-3.11.174/pdf.worker.min.js",
   "./vendor/local-libs/pdf-lib-1.17.1/pdf-lib.min.js",
-  "./vendor/local-libs/jszip-3.10.1/jszip.min.js"
+  "./vendor/local-libs/jszip-3.10.1/jszip.min.js",
+  "./pdfjs-document-adapter.js",
+  "./overlay-geometry.js",
+  "./viewer-upgrade.js",
+  "./experience-toolbar.js",
+  "./render-tools.js"
 ];
 const APP_SHELL = [
   "./",
   "./index.html",
   "./config.js",
   "./experience.css",
+  "./viewer-upgrade.css",
+  "./engine-inspection-report.css",
+  "./browser-ocr-runtime.js",
+  "./paddleocr-browser.js",
+  "./device-runtime.js",
+  "./engine-inspection-report.js",
   "./manifest.webmanifest",
   "./icon-192.png",
   "./icon-512.png",
