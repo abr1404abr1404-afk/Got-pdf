@@ -268,7 +268,7 @@ for (const feature of [
   "function richRunsHtml(runs)",
   "function richRunsFromEditor(root,base)",
   "function richTextPng(runs,o)",
-  "function applyInlineStyle(property,value)",
+  "const applyInlineStyle=(property,value)=>{",
   "const saveRichRuns=()=>{o.runs=richRunsFromEditor(t,o)",
   "o.runs=richRunsFromEditor(t,o)",
   "Array.isArray(o.runs)&&o.runs.length?richRunsHtml(o.runs)",
