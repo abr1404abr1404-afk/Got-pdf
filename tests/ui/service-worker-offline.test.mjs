@@ -21,7 +21,7 @@ const self = {
 };
 const context = {
   self,
-  caches: { open: async () => cache, keys: async () => ["alfalqi-pdf-shell-v7"] },
+  caches: { open: async () => cache, keys: async () => ["alfalqi-pdf-shell-v8"] },
   URL,
   Request,
   Response,
@@ -43,11 +43,12 @@ function dispatch(url, { destination = "", method = "GET", mode = "cors" } = {})
   return responsePromise;
 }
 
-const revision = "3f6b6114b166760de18923d9e737932a5c0adbcb";
-const cdnJs = `https://cdn.jsdelivr.net/gh/alam00000/bentopdf-pdfium-viewer@${revision}/packages/pdfium/src/vendor/pdfium.js`;
-const cdnWasm = `https://cdn.jsdelivr.net/gh/alam00000/bentopdf-pdfium-viewer@${revision}/packages/pdfium/src/vendor/pdfium.wasm`;
+const revision = "eec153dd";
+const cdnJs = `https://cdn.jsdelivr.net/gh/abr1404abr1404-afk/bentopdf-pdfium-viewer@${revision}/packages/pdfium/src/vendor/pdfium.js`;
+const cdnWasm = `https://cdn.jsdelivr.net/gh/abr1404abr1404-afk/bentopdf-pdfium-viewer@${revision}/packages/pdfium/src/vendor/pdfium.wasm`;
 const wrongRevision = cdnJs.replace(revision, "main");
-const rawJs = `https://raw.githubusercontent.com/alam00000/bentopdf-pdfium-viewer/${revision}/packages/pdfium/src/vendor/pdfium.js`;
+const rawJs = `https://raw.githubusercontent.com/abr1404abr1404-afk/bentopdf-pdfium-viewer/${revision}/packages/pdfium/src/vendor/pdfium.js`;
+const previousEngine = cdnJs.replace(revision, "3f6b6114b166760de18923d9e737932a5c0adbcb");
 
 const jsResponse = await dispatch(cdnJs, { destination: "script" });
 assert.ok(jsResponse, "pinned CDN engine JavaScript must be intercepted");
@@ -72,6 +73,8 @@ assert.equal(await cachedWasm.text(), "pinned engine asset", "cached WASM remain
 
 const beforeRejected = requested.length;
 assert.equal(dispatch(wrongRevision, { destination: "script" }), undefined, "unversioned/other revisions are not intercepted");
+assert.equal(dispatch(previousEngine, { destination: "script" }), undefined,
+  "the prior engine revision is not intercepted after the safety upgrade");
 assert.equal(dispatch("https://attacker.example/pdfium.js", { destination: "script" }), undefined);
 assert.equal(dispatch("https://app.example.test/api/pdf/workflow/session/1", { mode: "same-origin" }), undefined,
   "API responses are never handled by the cache layer");

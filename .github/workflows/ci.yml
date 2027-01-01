@@ -92,7 +92,7 @@ jobs:
           mkdir -p artifacts
           node tests/ui/emulate-toolbar.mjs
           node tests/ui/compare-local.mjs
-          node --test --test-reporter=spec tests/ui/overlay-preview-page.test.mjs tests/ui/editcore-arabic-roundtrip.test.mjs tests/ui/editcore-real-arabic-pdf.test.mjs
+          node --test --test-reporter=spec tests/ui/overlay-preview-page.test.mjs tests/ui/editcore-arabic-roundtrip.test.mjs tests/ui/editcore-real-arabic-pdf.test.mjs tests/ui/editcore-rollback-save-guard.test.mjs
       - name: Upload emulator screenshots
         if: always()
         uses: actions/upload-artifact@v4

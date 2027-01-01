@@ -2,9 +2,11 @@
    Cache public UI assets and pinned engine files for offline use; never cache API
    responses, OAuth tokens, user documents, or Drive content. */
 const CACHE_PREFIX = "alfalqi-pdf-";
-const CACHE_VERSION = "shell-v7";
+const CACHE_VERSION = "shell-v8";
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
-const PDFIUM_REVISION = "3f6b6114b166760de18923d9e737932a5c0adbcb";
+const PDFIUM_OWNER = "abr1404abr1404-afk";
+const PDFIUM_REPOSITORY = "bentopdf-pdfium-viewer";
+const PDFIUM_REVISION = "eec153dd";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -51,10 +53,10 @@ function isCacheableExternalAsset(url, request) {
   if (url.hostname === "fonts.gstatic.com") return request.destination === "font";
   let pinnedPdfiumPath;
   if (url.hostname === "cdn.jsdelivr.net") {
-    pinnedPdfiumPath = "/gh/alam00000/bentopdf-pdfium-viewer@" + PDFIUM_REVISION +
+    pinnedPdfiumPath = "/gh/" + PDFIUM_OWNER + "/" + PDFIUM_REPOSITORY + "@" + PDFIUM_REVISION +
       "/packages/pdfium/src/vendor/";
   } else if (url.hostname === "raw.githubusercontent.com") {
-    pinnedPdfiumPath = "/alam00000/bentopdf-pdfium-viewer/" + PDFIUM_REVISION +
+    pinnedPdfiumPath = "/" + PDFIUM_OWNER + "/" + PDFIUM_REPOSITORY + "/" + PDFIUM_REVISION +
       "/packages/pdfium/src/vendor/";
   } else {
     return false;

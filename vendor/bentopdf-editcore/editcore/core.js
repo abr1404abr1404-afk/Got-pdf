@@ -696,6 +696,9 @@ export class PdfEngine {
     }
     if (this.page) M._FPDF_ClosePage(this.page);
     if (this.session) M._ec_session_destroy(this.session);
+    if (this.doc && M._ec_document_forget_rollback_failure) {
+      M._ec_document_forget_rollback_failure(this.doc);
+    }
     if (this.doc) M._FPDF_CloseDocument(this.doc);
     if (this._docBuf) M._free(this._docBuf);
     this.page = this.session = this.doc = this._docBuf = 0;
@@ -2014,7 +2017,11 @@ export class PdfEngine {
     const hasT3 = this._t3seg && Object.keys(this._t3seg).length > 0;
     const incremental =
       !this._encrypted && ((opts && opts.incremental) || hasT3);
-    const outPtr = M._ec_save_document(this.doc, incremental ? 1 : 2, sizePtr);
+    const saveFlags = incremental ? 1 : 2;
+    const outPtr =
+      this.session && typeof M._ec_save_document_for_session === "function"
+        ? M._ec_save_document_for_session(this.session, saveFlags, sizePtr)
+        : M._ec_save_document(this.doc, saveFlags, sizePtr);
     const size = M.HEAPU32[sizePtr >> 2];
     M._free(sizePtr);
     if (!outPtr || !size) return null;
