@@ -9836,7 +9836,7 @@ function wireUI() {
     const wanted = [...new Set([...targetText]
       .filter((char) => !/\s/u.test(char))
       .map((char) => char.codePointAt(0)))];
-    const hasArabic = wanted.some((cp) => cp >= 0x0600 && cp <= 0x06ff);
+    const hasArabic = /\p{Script=Arabic}/u.test(targetText);
     const bytesFor = (family) => {
       if (PdfEngine.localFonts.has(family)) return PdfEngine.localFonts.get(family);
       for (const [key, bytes] of PdfEngine.localFonts) {
