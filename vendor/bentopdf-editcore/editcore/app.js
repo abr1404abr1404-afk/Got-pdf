@@ -9827,7 +9827,7 @@ function wireUI() {
         ? (state.selection.para.runs || []).map((run) => run.text || '').join('')
         : '';
     const wanted = [...new Set([...targetText]
-      .filter((char) => !/\\s/u.test(char))
+      .filter((char) => !/\s/u.test(char))
       .map((char) => char.codePointAt(0)))];
     const hasArabic = wanted.some((cp) => cp >= 0x0600 && cp <= 0x06ff);
     const bytesFor = (family) => {
