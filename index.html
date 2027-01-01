@@ -456,11 +456,12 @@ label.btn{position:relative}
 <div id="toolHint" role="status" aria-live="polite" aria-atomic="true"></div><div id="toast"></div>
 <div id="pwaInstallHelp" class="pwa-help-overlay" hidden role="presentation"><section class="pwa-help-card" role="dialog" aria-modal="true" aria-labelledby="pwaHelpTitle" aria-describedby="pwaHelpText"><header><h2 id="pwaHelpTitle">تحميل تطبيق الفلقي PDF</h2><button id="pwaHelpClose" type="button" aria-label="إغلاق نافذة التعليمات">×</button></header><div id="pwaHelpText" class="pwa-help-content"></div><div class="pwa-help-actions"><button id="pwaHelpAction" type="button" class="primary" hidden>تثبيت التطبيق</button><button id="pwaHelpDone" type="button">إغلاق</button></div></section></div>
 <script src="./config.js"></script>
-<script src="./device-runtime.js"></script>\n<script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="./device-runtime.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script src="./vendor/local-libs/pdfjs-3.11.174/pdf.min.js"></script>
 <script src="./pdfjs-document-adapter.js"></script>
 <script src="./engine-inspection-report.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="./vendor/local-libs/pdf-lib-1.17.1/pdf-lib.min.js"></script>
 <script src="./overlay-geometry.js"></script>
 <script type="text/plain" id="imgmod">
 (function(){
@@ -2467,7 +2468,7 @@ window.bcClean=async function(){
 </script>
 <script>
 var pdfObjectWorkflow=null;
-pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+pdfjsLib.GlobalWorkerOptions.workerSrc="./vendor/local-libs/pdfjs-3.11.174/pdf.worker.min.js";
 const $=id=>document.getElementById(id);
 const docs=[];            // {bytes, pdf}
 let pages=[];             // {d, i, rot, nat, sel, ov:[{x,y,t}]}
@@ -5214,7 +5215,7 @@ $("pdfImageApply").onclick=async()=>{
   }catch(error){console.error(error);toast(error.message||"تعذّر تعديل الصور.");}
   finally{button.disabled=false}
 };
-function jszipLoad(){if(window.JSZip)return Promise.resolve();return new Promise((res,rej)=>{const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";s.onload=res;s.onerror=()=>rej(new Error("تعذّر تحميل مكتبة الضغط"));document.head.append(s)})}
+function jszipLoad(){if(window.JSZip)return Promise.resolve();return new Promise((res,rej)=>{const s=document.createElement("script");s.src="./vendor/local-libs/jszip-3.10.1/jszip.min.js";s.onload=res;s.onerror=()=>rej(new Error("تعذّر تحميل مكتبة الضغط"));document.head.append(s)})}
 $("spl").onclick=()=>{if(!pages.length)return toast("افتح ملف PDF أولًا.");const n=pages.filter(p=>p.sel).length;$("spinfo").textContent=n?"سيُقسَّم المحدد فقط ("+n+" صفحة).":"سيُقسَّم الملف كله ("+pages.length+" صفحة). حدّد صفحات بالمربعات لتقسيمها وحدها.";$("spm").classList.add("on")};
 $("spx").onclick=()=>$("spm").classList.remove("on");
 $("spok").onclick=async()=>{

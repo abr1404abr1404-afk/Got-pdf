@@ -17,6 +17,34 @@ assert.ok(!engineJsText.includes("_ec_test_set_failpoint"), "production bundle m
 assert.ok(fs.existsSync(new URL("LICENSE", engineBase)));
 assert.ok(fs.existsSync(new URL("LICENSE.pdfium", engineBase)));
 
+const libraryBase = new URL("../../vendor/local-libs/", import.meta.url);
+const localLibraries = [
+  ["pdfjs-3.11.174/pdf.min.js", "5b5799e6f8c680663207ac5b42ee14eed2a406fa7af48f50c154f0c0b1566946"],
+  ["pdfjs-3.11.174/pdf.worker.min.js", "feabdf309770ed24bba31a5467836cdc8cf639c705af27d52b585b041bb8527b"],
+  ["pdf-lib-1.17.1/pdf-lib.min.js", "0f9a5cad07941f0826586c94e089d89b918c46e5c17cf2d5a3c6f666e3bc694f"],
+  ["jszip-3.10.1/jszip.min.js", "acc7e41455a80765b5fd9c7ee1b8078a6d160bbbca455aeae854de65c947d59e"]
+];
+for (const [relativePath, expectedHash] of localLibraries) {
+  const bytes = fs.readFileSync(new URL(relativePath, libraryBase));
+  assert.equal(sha256(bytes), expectedHash, `${relativePath} integrity`);
+}
+assert.ok(fs.existsSync(new URL("pdfjs-3.11.174/LICENSE", libraryBase)));
+assert.ok(fs.existsSync(new URL("pdf-lib-1.17.1/LICENSE.md", libraryBase)));
+assert.ok(fs.existsSync(new URL("jszip-3.10.1/LICENSE.markdown", libraryBase)));
+const indexHtml = fs.readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+assert.ok(indexHtml.includes("./vendor/local-libs/pdfjs-3.11.174/pdf.min.js"));
+assert.ok(indexHtml.includes("./vendor/local-libs/pdf-lib-1.17.1/pdf-lib.min.js"));
+assert.ok(indexHtml.includes("./vendor/local-libs/pdfjs-3.11.174/pdf.worker.min.js"));
+assert.ok(indexHtml.includes("./vendor/local-libs/jszip-3.10.1/jszip.min.js"));
+assert.ok(!indexHtml.includes("cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174"));
+assert.ok(!indexHtml.includes("cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1"));
+assert.ok(!indexHtml.includes("cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1"));
+const serviceWorkerSource = fs.readFileSync(new URL("../../sw.js", import.meta.url), "utf8");
+assert.ok(serviceWorkerSource.includes('const CACHE_VERSION = "shell-v10";'));
+for (const [path] of localLibraries) {
+  assert.ok(serviceWorkerSource.includes("./vendor/local-libs/" + path));
+}
+
 const cacheEntries = new Map();
 const cache = {
   async match(request) { return cacheEntries.get(request.url || String(request)) || null; },
@@ -37,7 +65,7 @@ const self = {
 };
 const context = {
   self,
-  caches: { open: async () => cache, keys: async () => ["alfalqi-pdf-shell-v9"] },
+  caches: { open: async () => cache, keys: async () => ["alfalqi-pdf-shell-v10"] },
   URL,
   Request,
   Response,
@@ -48,7 +76,7 @@ const context = {
   },
   Promise
 };
-vm.runInNewContext(fs.readFileSync(new URL("../../sw.js", import.meta.url), "utf8"), context);
+vm.runInNewContext(serviceWorkerSource, context);
 
 function dispatch(url, { destination = "", method = "GET", mode = "cors" } = {}) {
   let responsePromise;
@@ -63,44 +91,58 @@ let installPromise;
 listeners.get("install")({ waitUntil(promise) { installPromise = promise; } });
 await installPromise;
 
-const localJs = new URL("vendor/bentopdf-editcore/editcore/pdfium/pdfium.js", scope).href;
-const localWasm = new URL("vendor/bentopdf-editcore/editcore/pdfium/pdfium.wasm", scope).href;
-assert.ok(cacheEntries.has(localJs), "PDFium JS must be cached during service-worker install");
-assert.ok(cacheEntries.has(localWasm), "PDFium WASM must be cached during service-worker install");
+const requiredLocalPaths = [
+  "vendor/bentopdf-editcore/editcore/pdfium/pdfium.js",
+  "vendor/bentopdf-editcore/editcore/pdfium/pdfium.wasm",
+  ...localLibraries.map(([path]) => "vendor/local-libs/" + path)
+].map(path => new URL(path, scope).href);
+for (const path of requiredLocalPaths) {
+  assert.ok(cacheEntries.has(path), `${path} must be cached during service-worker install`);
+}
 online = false;
-const cachedJs = await dispatch(localJs, { destination: "script", mode: "same-origin" });
-assert.equal(await cachedJs.text(), "asset:" + localJs, "local PDFium JS remains available offline");
-const cachedWasm = await dispatch(localWasm, { mode: "same-origin" });
-assert.equal(await cachedWasm.text(), "asset:" + localWasm, "local PDFium WASM remains available offline");
+for (const path of requiredLocalPaths) {
+  const cachedAsset = await dispatch(path, { destination: "script", mode: "same-origin" });
+  assert.equal(await cachedAsset.text(), "asset:" + path, `${path} must remain available offline`);
+}
 
 const beforeRejected = requested.length;
 const oldCdn = "https://cdn.jsdelivr.net/gh/abr1404abr1404-afk/bentopdf-pdfium-viewer@eec153dd/packages/pdfium/src/vendor/pdfium.wasm";
 const oldRaw = "https://raw.githubusercontent.com/abr1404abr1404-afk/bentopdf-pdfium-viewer/eec153dd/packages/pdfium/src/vendor/pdfium.js";
+const oldPdfJsCdn = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+const oldPdfLibCdn = "https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js";
+const oldJsZipCdn = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
 assert.equal(dispatch(oldCdn), undefined, "PDFium must no longer depend on the external CDN");
 assert.equal(dispatch(oldRaw, { destination: "script" }), undefined, "PDFium must not fall back to raw GitHub");
+assert.equal(dispatch(oldPdfJsCdn, { destination: "script" }), undefined, "PDF.js must be local");
+assert.equal(dispatch(oldPdfLibCdn, { destination: "script" }), undefined, "pdf-lib must be local");
+assert.equal(dispatch(oldJsZipCdn, { destination: "script" }), undefined, "JSZip must be local");
 assert.equal(dispatch("https://attacker.example/pdfium.js", { destination: "script" }), undefined);
 assert.equal(dispatch(scope + "api/pdf/workflow/session/1", { mode: "same-origin" }), undefined,
   "API responses are never handled by the cache layer");
 assert.equal(requested.length, beforeRejected, "external engine and API requests are not fetched by the cache handler");
 
-const failedInstallListeners = new Map();
-const failedInstallSelf = {
-  ...self,
-  addEventListener(name, listener) { failedInstallListeners.set(name, listener); }
-};
-const failedInstallContext = {
-  ...context,
-  self: failedInstallSelf,
-  caches: { open: async () => cache, keys: async () => ["alfalqi-pdf-shell-v9"] },
-  fetch: async request => {
-    if (request.url.endsWith("/pdfium.wasm")) throw new TypeError("required PDFium WASM unavailable");
-    return new Response("optional asset", { status: 200 });
-  }
-};
-vm.runInNewContext(fs.readFileSync(new URL("../../sw.js", import.meta.url), "utf8"), failedInstallContext);
-let failedInstallPromise;
-failedInstallListeners.get("install")({ waitUntil(promise) { failedInstallPromise = promise; } });
-await assert.rejects(failedInstallPromise, /required PDFium WASM unavailable/,
-  "service-worker install must fail instead of claiming offline-ready without the engine");
+async function assertRequiredAssetFailure(suffix, message) {
+  const failedInstallListeners = new Map();
+  const failedInstallSelf = {
+    ...self,
+    addEventListener(name, listener) { failedInstallListeners.set(name, listener); }
+  };
+  const failedInstallContext = {
+    ...context,
+    self: failedInstallSelf,
+    caches: { open: async () => cache, keys: async () => ["alfalqi-pdf-shell-v10"] },
+    fetch: async request => {
+      if (request.url.endsWith(suffix)) throw new TypeError(message);
+      return new Response("optional asset", { status: 200 });
+    }
+  };
+  vm.runInNewContext(serviceWorkerSource, failedInstallContext);
+  let failedInstallPromise;
+  failedInstallListeners.get("install")({ waitUntil(promise) { failedInstallPromise = promise; } });
+  await assert.rejects(failedInstallPromise, new RegExp(message),
+    `service-worker install must fail when ${suffix} is unavailable`);
+}
+await assertRequiredAssetFailure("/pdfium.wasm", "required PDFium WASM unavailable");
+await assertRequiredAssetFailure("/jszip.min.js", "required JSZip unavailable");
 
-console.log("service-worker local PDFium offline tests passed");
+console.log("service-worker offline local PDF and library tests passed");

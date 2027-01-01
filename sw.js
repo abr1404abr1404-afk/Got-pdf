@@ -1,12 +1,16 @@
 /* Alfalqi PDF app-shell service worker.
-   Cache public UI assets and pinned engine files for offline use; never cache API
+   Cache public UI assets and pinned local libraries for offline use; never cache API
    responses, OAuth tokens, user documents, or Drive content. */
 const CACHE_PREFIX = "alfalqi-pdf-";
-const CACHE_VERSION = "shell-v9";
+const CACHE_VERSION = "shell-v10";
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
 const REQUIRED_OFFLINE_ASSETS = [
   "./vendor/bentopdf-editcore/editcore/pdfium/pdfium.js",
-  "./vendor/bentopdf-editcore/editcore/pdfium/pdfium.wasm"
+  "./vendor/bentopdf-editcore/editcore/pdfium/pdfium.wasm",
+  "./vendor/local-libs/pdfjs-3.11.174/pdf.min.js",
+  "./vendor/local-libs/pdfjs-3.11.174/pdf.worker.min.js",
+  "./vendor/local-libs/pdf-lib-1.17.1/pdf-lib.min.js",
+  "./vendor/local-libs/jszip-3.10.1/jszip.min.js"
 ];
 const APP_SHELL = [
   "./",
@@ -51,11 +55,6 @@ self.addEventListener("activate", event => {
 });
 
 function isCacheableExternalAsset(url, request) {
-  if (url.hostname === "cdnjs.cloudflare.com") {
-    return request.destination === "script" &&
-      (url.pathname === "/ajax/libs/pdf.js/3.11.174/pdf.min.js" ||
-       url.pathname === "/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js");
-  }
   if (url.hostname === "fonts.googleapis.com") return request.destination === "style";
   if (url.hostname === "fonts.gstatic.com") return request.destination === "font";
   return false;
