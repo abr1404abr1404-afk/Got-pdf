@@ -9814,16 +9814,67 @@ function wireUI() {
   });
 
   $('fFamily').addEventListener('change', async (e) => {
-    const fam = e.target.value;
+    let fam = e.target.value;
     const bundled = ARABIC_FONT_LIBRARY.some((font) => font.family === fam);
     if (bundled) {
       const loaded = await ensureArabicFontAsset(fam);
       if (!loaded) {
         toast('Could not load this Arabic font. Check your connection and try again.');
+        updateChrome();
         return;
       }
     } else {
       await ensureLocalFontBytes(fam);
+    }
+    // Verify actual glyph coverage before applying a font to Arabic paragraph text.
+    // Keep the existing style when coverage cannot be proven.
+    const targetText = state.editing
+      ? state.editing.editable.textContent || ''
+      : state.selection?.kind === 'para'
+        ? (state.selection.para.runs || []).map((run) => run.text || '').join('')
+        : '';
+    const wanted = [...new Set([...targetText]
+      .filter((char) => !/\s/u.test(char))
+      .map((char) => char.codePointAt(0)))];
+    const hasArabic = /\p{Script=Arabic}/u.test(targetText);
+    const bytesFor = (family) => {
+      if (PdfEngine.localFonts.has(family)) return PdfEngine.localFonts.get(family);
+      for (const [key, bytes] of PdfEngine.localFonts) {
+        if (key.startsWith(family + '|')) return bytes;
+      }
+      return null;
+    };
+    const selectedBytes = bytesFor(fam);
+    if (hasArabic && (!selectedBytes || !sfntCovers(selectedBytes, wanted))) {
+      const preferred = ['Amiri', 'Noto Naskh Arabic', 'Scheherazade New',
+        'Noto Sans Arabic', 'Cairo', 'Tajawal'];
+      let fallback = null;
+      for (const candidate of preferred) {
+        if (candidate === fam) continue;
+        if (!(await ensureArabicFontAsset(candidate))) continue;
+        const candidateBytes = bytesFor(candidate);
+        if (candidateBytes && sfntCovers(candidateBytes, wanted)) {
+          fallback = candidate;
+          break;
+        }
+      }
+      if (!fallback) {
+        toast('The selected font does not cover every Arabic character. No safe fallback was found; the font was not changed.');
+        updateChrome();
+        return;
+      }
+      const accepted = window.confirm(
+        'The selected font does not contain every character in this text.\n\n' +
+        'A local Arabic font (' + fallback + ') covers the required characters. ' +
+        'Applying it may change appearance and spacing.\n\nApply this alternative font?'
+      );
+      if (!accepted) {
+        updateChrome();
+        return;
+      }
+      fam = fallback;
+      setSelectValue($('fFamily'), fam);
+      toast('Using ' + fam + ' after confirming Arabic character coverage.');
     }
     styleTargetRuns((s) => {
       s.family = fam;
