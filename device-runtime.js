@@ -79,7 +79,9 @@
       maxEdge: p.maxEdge,
       renderScale: p.renderScale,
       enableRecoveryPasses: p.profile !== "conservative" || (p.isIOS && p.pressureLevel === 0 && !p.saveData),
-      enableLayoutTiles: p.profile === "high",
+      // Balanced/high profiles can afford pixel-bounded poster recovery;
+      // conservative and data-saver profiles retain their lighter OCR plan.
+      enableLayoutTiles: !p.saveData && p.profile !== "conservative",
       allowPaddle: p.paddleAllowed,
       recommendPaddle: p.paddleRecommended,
       pageConcurrency: 1,

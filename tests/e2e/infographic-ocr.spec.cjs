@@ -28,23 +28,45 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
         const x=35+col*350,y=190+row*285;
         ctx.fillStyle="#ffffff";ctx.fillRect(x,y,315,245);
         ctx.strokeStyle="#0b8276";ctx.lineWidth=5;ctx.strokeRect(x,y,315,245);
-        ctx.fillStyle="#087f72";ctx.font="bold 32px Arial";ctx.textAlign="center";ctx.direction="rtl";
-        ctx.fillText(label,x+157,y+92);
-        ctx.fillStyle="#24333a";ctx.font="24px Arial";
-        ctx.fillText("التواصل والتعلم والمشاركة",x+157,y+150);
+        ctx.fillStyle="#087f72";ctx.textAlign="center";ctx.direction="rtl";
+        if(index===5){
+          ctx.font="bold 28px Arial";
+          ["استراتيجية الواتساب","للتواصل والتعزيز التعليمي"].forEach((part,line)=>
+            ctx.fillText(part,x+157,y+70+line*38,280));
+        }else{
+          ctx.font="bold 38px Arial";
+          ctx.fillText(label,x+157,y+96,280);
+        }
+        ctx.fillStyle="#24333a";ctx.font="26px Arial";
+        ctx.fillText("التواصل والتعلم والمشاركة",x+157,y+174,280);
       });
       return canvas.toDataURL("image/png");
     });
     const buffer=Buffer.from(dataUrl.split(",")[1],"base64");
     await page.locator("#focr").setInputFiles({name:"arabic-infographic-layout-test.png",mimeType:"image/png",buffer});
     await page.getByRole("button",{name:"مراجعة النص"}).first().waitFor({state:"visible",timeout:180000});
+    // This fixture is raster-only, so buildDet exposes OCR-derived candidates
+    // as .det nodes. Clicking one promotes that candidate into an editable overlay.
     const detectedLines=await page.locator(".det").count();
+    await page.locator(".det").first().waitFor({state:"visible"});
     await page.locator(".det").first().click();
     // Pin the exact DOM node selected before editing. Playwright's .first()
     // locator is live and can point at a different OCR line after the overlay
     // list changes; that would report a false position regression.
     const initialOverlay=page.locator(".ov.ocr-line").first();
-    await initialOverlay.waitFor({state:"visible"});
+    try{
+      await initialOverlay.waitFor({state:"visible",timeout:30000});
+    }catch(error){
+      const diagnostic=await page.evaluate(()=>({
+        ocr:window.__alfalqiLastOcrDiagnostics||null,
+        engine:window.__ALFALQI_LAST_OCR_ENGINE||"",
+        engineError:window.__ALFALQI_LAST_OCR_ENGINE_ERROR||"",
+        pages:(window.pages||[]).map(pg=>({ocrLines:pg.ocr?.length||0,ocrQuality:pg.ocrQuality||null})),
+        toast:document.querySelector("#toast")?.textContent||""
+      }));
+      throw new Error("OCR overlays did not appear: "+JSON.stringify(diagnostic)+"; "+error.message);
+    }
+    await initialOverlay.click();
     await initialOverlay.evaluate(el=>el.setAttribute("data-e2e-selected-overlay","true"));
     const firstOverlay=page.locator('[data-e2e-selected-overlay="true"]');
     const sampledInk=await firstOverlay.locator(".t").evaluate(el=>getComputedStyle(el).color);
@@ -75,11 +97,14 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     const extracted=await review.inputValue();
     const arabicChars=(extracted.match(/[\u0600-\u06ff]/g)||[]).length;
     const normalize=value=>(value||"").normalize("NFC").replace(/[\u064B-\u065F\u0670\u0640]/g,"").replace(/\s+/g,"");
-    const anchors=fs.readFileSync("tests/e2e/fixtures/user-arabic-infographic-reference.txt","utf8")
-      .split(/\r?\n/).filter(line=>line.startsWith("- ")).map(line=>line.slice(2).trim());
+    const reference=fs.readFileSync("tests/e2e/fixtures/user-arabic-infographic-reference.txt","utf8").split(/\r?\n/);
+    const headingStart=reference.indexOf("Verified visible headings:"),notesStart=reference.indexOf("Evaluation notes:");
+    const anchors=reference.slice(headingStart+1,notesStart>headingStart?notesStart:undefined)
+      .filter(line=>line.startsWith("- ")).map(line=>line.slice(2).trim());
     const matchedAnchors=anchors.filter(anchor=>normalize(extracted).includes(normalize(anchor)));
-    if(detectedLines<4||arabicChars<30||matchedAnchors.length<3)
-      throw new Error("Infographic ROI OCR returned too little verified text: "+JSON.stringify({detectedLines,arabicChars,matchedAnchors,extracted}));
+    const anchorCoverage=matchedAnchors.length/anchors.length;
+    if(detectedLines<4||arabicChars<30||matchedAnchors.length<5)
+      throw new Error("Infographic ROI OCR returned too little verified text: "+JSON.stringify({detectedLines,arabicChars,matchedAnchors,anchorCoverage,ocr:await page.evaluate(()=>window.__alfalqiLastOcrDiagnostics||null),extracted}));
     const changed=extracted+" [ROI-EDIT-VERIFIED]";
     await review.fill(changed);
     await page.locator("#ocrReviewSave").click();
@@ -124,10 +149,18 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
       return {changedPixels:changed,totalPixels:total,changedRatio:total?changed/total:0,region:{x0,y0,x1,y1}};
     },{sourceBase64:Buffer.from(sourceArray).toString("base64"),savedBase64:savedBytes.toString("base64"),roi:{...beforeBox,wrapWidth:wrapSize.width,wrapHeight:wrapSize.height}});
     if(visualDiff.changedRatio<0.003)throw new Error("Saved PDF did not visually preserve the edited OCR overlay: "+JSON.stringify(visualDiff));
+    const ocrRecovery=await page.evaluate(()=>{
+      const d=window.__alfalqiLastOcrDiagnostics||{};
+      return {deviceTier:d.deviceTier||null,layoutTilesEnabled:!!d.layoutTilesEnabled,
+        layoutTileCount:d.layoutTileCount||0,layoutTilePassCount:d.layoutTilePassCount||0,
+        rawLines:d.rawBeforeFilter||0,keptLines:d.keptLines||0};
+    });
     const report={status:"passed",fixture:"deterministic six-card Arabic infographic generated in browser",
       detected_lines:detectedLines,extracted_chars:extracted.length,arabic_chars:arabicChars,
       review_edit_persisted:true,overlay_edit_persisted:true,saved_pdf_valid:true,saved_pdf_contains_edited_overlay_visually:true, saved_pdf_overlay_pixel_diff:visualDiff,
-      overlay_bounds_before:beforeBox,overlay_bounds_after:afterBox,sampled_ink_color:sampledInk,matched_reference_anchors:matchedAnchors,extracted_text:extracted.slice(0,5000)};
+      overlay_bounds_before:beforeBox,overlay_bounds_after:afterBox,sampled_ink_color:sampledInk,
+      matched_reference_anchors:matchedAnchors,anchor_coverage:anchorCoverage,anchor_total:anchors.length,
+      ocr_recovery:ocrRecovery,extracted_text:extracted.slice(0,5000)};
     fs.writeFileSync("infographic-ocr-e2e-results.json",JSON.stringify(report,null,2));
     console.log(JSON.stringify(report,null,2));
   } finally { await browser.close(); }

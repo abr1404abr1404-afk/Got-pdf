@@ -40,7 +40,7 @@ assert.equal(strong.api.getProfile().localOcrReady, true);
 const medium = loadRuntime({ hardwareConcurrency: 6, deviceMemory: 4, userAgent: "Android Chrome" });
 assert.equal(medium.api.getOcrPlan().tier, "balanced");
 assert.equal(medium.api.getOcrPlan().allowPaddle, false, "4 GB devices keep the lightweight Tesseract baseline");
-assert.equal(medium.api.getOcrPlan().enableLayoutTiles, false);
+assert.equal(medium.api.getOcrPlan().enableLayoutTiles, true, "balanced devices use bounded tile recovery for low-confidence poster OCR");
 
 const weak = loadRuntime({
   hardwareConcurrency: 2, deviceMemory: 1, userAgent: "iPhone",
@@ -71,7 +71,9 @@ assert.equal(iosPlan.maxImagePixels, 3500000);
 assert.equal(iosPlan.maxEdge, 1750);
 assert.equal(iosPlan.renderScale, 1.9);
 assert.equal(iosPlan.enableRecoveryPasses, true, "iPhones without data saver get bounded low-confidence recovery passes");
+assert.equal(iosPlan.enableLayoutTiles, false, "conservative iPhones keep the lighter single-page OCR plan");
 
 const iphoneSaver = loadRuntime({ hardwareConcurrency: 4, userAgent: "iPhone", maxTouchPoints: 5, connection: { saveData: true } });
 assert.equal(iphoneSaver.api.getOcrPlan().maxImagePixels, 2500000, "data-saver devices keep the original low-memory plan");
 assert.equal(iphoneSaver.api.getOcrPlan().enableRecoveryPasses, false, "data-saver devices avoid extra OCR passes");
+assert.equal(iphoneSaver.api.getOcrPlan().enableLayoutTiles, false, "data-saver devices avoid layout-tile OCR passes");

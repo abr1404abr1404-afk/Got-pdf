@@ -935,18 +935,28 @@ window.imgOcr=async function(pg,lang,auto,engine){
         // card regions, upscale each independently, and map every box back to
         // the original page. This recovers small labels without moving overlays.
         const layoutTiles=devicePlan.enableLayoutTiles?makeOcrLayoutTiles(c):[];
+        let layoutTilePassCount=0;
+        window.__alfalqiLastOcrDiagnostics={...(window.__alfalqiLastOcrDiagnostics||{}),
+          deviceTier:devicePlan.tier,layoutTilesEnabled:!!devicePlan.enableLayoutTiles,layoutTileCount:layoutTiles.length};
         if(layoutTiles.length&&(raw.length<55||meanConfidence()<78)){
           for(const tile of layoutTiles){
             await w.setParameters({preserve_interword_spaces:"1",user_defined_dpi:"300",
               tessedit_pageseg_mode:"6",textord_heavy_nr:"1",textord_min_linesize:"1.5"});
             const blockResult=await w.recognize(tile.canvas);
             addLines(blockResult.data,tile.x,tile.y,tile.inverseScale);
-            await w.setParameters({preserve_interword_spaces:"1",user_defined_dpi:"300",
-              tessedit_pageseg_mode:"11",textord_heavy_nr:"1",textord_min_linesize:"1.5"});
-            const sparseResult=await w.recognize(tile.canvas);
-            addLines(sparseResult.data,tile.x,tile.y,tile.inverseScale);
+            layoutTilePassCount++;
+            // Keep the bounded three-tile recovery available on low-memory
+            // devices, but avoid a second recognition mode for each tile.
+            if(devicePlan.tier!=="conservative"){
+              await w.setParameters({preserve_interword_spaces:"1",user_defined_dpi:"300",
+                tessedit_pageseg_mode:"11",textord_heavy_nr:"1",textord_min_linesize:"1.5"});
+              const sparseResult=await w.recognize(tile.canvas);
+              addLines(sparseResult.data,tile.x,tile.y,tile.inverseScale);
+              layoutTilePassCount++;
+            }
           }
         }
+        window.__alfalqiLastOcrDiagnostics={...(window.__alfalqiLastOcrDiagnostics||{}),layoutTilePassCount};
       }catch(recognitionError){
         // A failed worker must not poison subsequent pages; discard it and retry cleanly next time.
         if(window.__alfalqiTessWorker===cached)window.__alfalqiTessWorker=null;
