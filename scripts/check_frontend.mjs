@@ -263,6 +263,21 @@ if (pdfBuildStart < 0 || pdfBuildEnd < 0) {
     failures.push("Failed cleanup-image embedding must stop export instead of silently losing image detail.");
   }
 }
+// Rich text overlays must retain safe per-run styles through editing and PDF export.
+for (const feature of [
+  "function richRunsHtml(runs)",
+  "function richRunsFromEditor(root,base)",
+  "function richTextPng(runs,o)",
+  "function applyInlineStyle(property,value)",
+  "const saveRichRuns=()=>{o.runs=richRunsFromEditor(t,o)",
+  "o.runs=richRunsFromEditor(t,o)",
+  "Array.isArray(o.runs)&&o.runs.length?richRunsHtml(o.runs)",
+  "Array.isArray(o.runs)&&o.runs.length?await richTextPng(o.runs,o):await textPng(o.t,o)",
+  "esc=text.replace(/&/g",
+  "css.push(\"font-weight:700\")"
+]) {
+  if (!html.includes(feature)) failures.push("Rich text overlay editing/export contract is missing: " + feature);
+}
 // Other explicitly server-backed tools still need their configured service URL; OCR itself is local-only.
 if (!html.includes('window.ALFALQI_API_BASE||"https://got-pdf.onrender.com"')) {
   failures.push("Server-dependent optional tools must have a working default service URL.");
