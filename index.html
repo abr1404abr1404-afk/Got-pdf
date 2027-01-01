@@ -3749,7 +3749,6 @@ async function richTextPng(runs,o){
   const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));
   return{data:new Uint8Array(await blob.arrayBuffer()),w:canvas.width/K,h:canvas.height/K};
 }
-      const im=Array.isArray(o.runs)&&o.runs.length?await richTextPng(o.runs,o):await textPng(o.t,o),img=await out.embedPng(im.data);
 async function textPng(txt,o){
   try{await document.fonts.load((o.b?"700 ":"")+"28px "+FONTS[eff(o,txt)][1],txt)}catch(e){}
   const K=4,f=o.s*K,lh=f*1.2,lines=txt.replace(/\s+$/,"").split("\n"),c=document.createElement("canvas"),g=c.getContext("2d");
