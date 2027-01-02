@@ -3420,6 +3420,7 @@ async function buildDet(wrap,pg,page,s){
       }catch(e2){}
       const off=(1.2*sz-(asc+dsc))/2+asc;
       const bgc=sampleBg(wrap,g,W,top,bh),cimg=(await inpaintHi(page,g.l-1,top-1,g.r-g.l+2,bh+2,bgc))||inpaint(wrap,W,g.l-1,top-1,g.r-g.l+2,bh+2,bgc),o={x:(rtl?g.r:g.l)/W,an:rtl?"r":"l",y:(g.b-off)/H,t:text,f:fi,af:afi,c:(g.style&&g.style.ink_color)||sampleC(wrap,g,W,top,bh,bgc),b:!!(g.style&&g.style.bold)||isBold(page,g.fn)||/bold|black|heavy|demi|semibold/i.test(rn+" "+((tc.styles[g.fn]||{}).fontFamily||"")),s:sz,key,style:g.style||null,rtl,cover:{x:(g.l-1)/W,y:(top-1)/H,w:(g.r-g.l+2)/W,h:(bh+2)/H,bg:bgc,img:cimg},cleanupBBox:[g.l-1,top-1,g.r+1,top+bh+1],cleanupPageSize:[W,H],nativeFont:!ocr,ocrBoxW:(g.r-g.l)/W,ocrRTL:rtl,ocrBaseSize:sz};
+      if(g.ocrSource)Object.defineProperty(o,"ocrSource",{value:g.ocrSource,writable:true,configurable:true});
       pg.ov.push(o);d.remove();
       const el=mkOv(pg,o,s,wrap);wrap.append(el);el.focus();
     };
