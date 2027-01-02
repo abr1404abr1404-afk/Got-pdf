@@ -632,6 +632,12 @@ async function prep(blob,plan){
   }catch(e){}
   return c;
 }
+function ocrPlanForSource(plan,fromPdf){
+  if(!fromPdf||plan?.tier!=="balanced")return plan;
+  // Real A4 PDF text benefits from a measured 2200px edge on balanced devices;
+  // keep raster posters at 1900px because that larger resize hurt anchor recall.
+  return {...plan,maxEdge:Math.max(Number(plan.maxEdge)||1900,2200)};
+}
 async function recognizePdfPageLocally(pdf,pageNumber,language="ara+eng",options={}){
   if(window.ocrBusy)throw new Error("هناك عملية OCR أخرى قيد التشغيل؛ انتظر حتى تنتهي.");
   window.ocrBusy=true;
@@ -650,7 +656,7 @@ async function recognizePdfPageLocally(pdf,pageNumber,language="ara+eng",options
     if(!context)throw new Error("تعذّر تجهيز صفحة PDF محليًا.");
     await page.render({canvasContext:context,viewport}).promise;
     const blob=await new Promise((resolve,reject)=>sourceCanvas.toBlob(value=>value?resolve(value):reject(new Error("تعذّر تحويل الصفحة إلى صورة محلية.")),"image/png"));
-    processed=await prep(blob,plan);
+    processed=await prep(blob,ocrPlanForSource(plan,true));
     await loadTess();
     const langs=String(language||"ara+eng").split("+").map(value=>value.trim()).filter(Boolean);
     const workerKey=langs.slice().sort().join("+");
@@ -827,10 +833,11 @@ window.imgOcr=async function(pg,lang,auto,engine){
     }
     ({ox=0,oy=0,dw,dh}=pg.src);
     let raw=[], backendUsed=false, backendQuality=null;
-    window.__alfalqiLastOcrDiagnostics={stage:"started",language:lang||"ara",sourceWidth:dw,sourceHeight:dh,blobBytes:pg.src.blob?.size||0,fromPdf:!!pg.src.fromPdf};
+    const prepPlan=ocrPlanForSource(devicePlan,!!pg.src.fromPdf);
+    window.__alfalqiLastOcrDiagnostics={stage:"started",language:lang||"ara",sourceWidth:dw,sourceHeight:dh,blobBytes:pg.src.blob?.size||0,fromPdf:!!pg.src.fromPdf,preprocessMaxEdge:prepPlan.maxEdge};
     // Strict local-only OCR: page images are never posted to a remote OCR endpoint.
     if(!backendUsed){
-      const c=await prep(pg.src.blob,devicePlan);
+      const c=await prep(pg.src.blob,prepPlan);
       let paddleUsed=false,engineUsed="";
       if(requestedEngine==="paddle"){
         try{
