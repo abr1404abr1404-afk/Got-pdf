@@ -97,6 +97,8 @@ const base = process.env.APP_URL || "http://127.0.0.1:4173";
     const extracted=await review.inputValue();
     const arabicChars=(extracted.match(/[\u0600-\u06ff]/g)||[]).length;
     const normalize=value=>(value||"").normalize("NFC").replace(/[\u064B-\u065F\u0670\u0640]/g,"").replace(/\s+/g,"");
+    if(!normalize(extracted).includes(normalize("تقرير استراتيجية الواتساب المعدل")))
+      throw new Error("Visual OCR overlay edit did not synchronize to the OCR review text");
     const reference=fs.readFileSync("tests/e2e/fixtures/user-arabic-infographic-reference.txt","utf8").split(/\r?\n/);
     const headingStart=reference.indexOf("Verified visible headings:"),notesStart=reference.indexOf("Evaluation notes:");
     const anchors=reference.slice(headingStart+1,notesStart>headingStart?notesStart:undefined)
