@@ -249,7 +249,8 @@ if (pdfBuildStart < 0 || pdfBuildEnd < 0) {
   const pdfBuildCode = html.slice(pdfBuildStart, pdfBuildEnd);
   const cleanupImageAt = pdfBuildCode.indexOf("out.embedPng(Uint8Array.from(atob(encoded)");
   const cleanupDrawAt = pdfBuildCode.indexOf("cp.drawImage(ie", cleanupImageAt);
-  const textDrawAt = pdfBuildCode.indexOf("const im=await textPng(o.t,o)", cleanupDrawAt);
+  const textDrawCandidates = [pdfBuildCode.indexOf("const im=await textPng(o.t,o)", cleanupDrawAt), pdfBuildCode.indexOf("const im=Array.isArray(o.runs)", cleanupDrawAt)].filter((at) => at >= 0);
+  const textDrawAt = textDrawCandidates.length ? Math.min(...textDrawCandidates) : -1;
   if (cleanupImageAt < 0 || cleanupDrawAt < cleanupImageAt) {
     failures.push("Approved OCR cleanup image must be embedded and drawn into the exported PDF.");
   }
@@ -262,6 +263,23 @@ if (pdfBuildStart < 0 || pdfBuildEnd < 0) {
   if (!pdfBuildCode.includes("أُوقف التصدير لتجنب استبدالها بتعبئة لونية")) {
     failures.push("Failed cleanup-image embedding must stop export instead of silently losing image detail.");
   }
+}
+// Rich text overlays must retain safe per-run styles through editing and PDF export.
+for (const feature of [
+  "function richRunsHtml(runs)",
+  "function richRunsFromEditor(root,base)",
+  "function richTextPng(runs,o)",
+  "const applyInlineStyle=(property,value)=>{",
+  "const saveRichRuns=()=>{o.runs=richRunsFromEditor(t,o)",
+  "o.runs=richRunsFromEditor(t,o)",
+  "Array.isArray(o.runs)&&o.runs.length?richRunsHtml(o.runs)",
+  "Array.isArray(o.runs)&&o.runs.length?await richTextPng(o.runs,o):await textPng(o.t,o)",
+  "esc=text.replace(/&/g",
+  "css.push(\"font-weight:700\")",
+  "const previousRuns=Array.isArray(o.runs)?JSON.parse(JSON.stringify(o.runs)):null",
+  "o.runs=previousRuns;if(Array.isArray(previousRuns))t.innerHTML=richRunsHtml(previousRuns)"
+]) {
+  if (!html.includes(feature)) failures.push("Rich text overlay editing/export contract is missing: " + feature);
 }
 // Other explicitly server-backed tools still need their configured service URL; OCR itself is local-only.
 if (!html.includes('window.ALFALQI_API_BASE||"https://got-pdf.onrender.com"')) {
